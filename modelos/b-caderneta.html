@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123d2e">
+<meta name="color-scheme" content="light">
+<title>Meu Estoque: caderneta</title>
+<link rel="icon" href="data:,">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bitter:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--capa:#123d2e;--capa2:#0b2b1f;--capa-suave:#c4dbd0;--texto:#15201b;--suave:#46524a;--fio:#dbe1de;--leve:#f2f5f4;
+--tinta:#1c3f9e;--tinta-leve:#e8eefb;--vermelho:#a81d15;--vermelho-leve:#fdeeec;--pauta-cor:#cbe0f3;--margem:#e59a93;--pauta:2rem;--mg:56px;
+--titulo:"Bitter",Rockwell,"Roboto Slab",Georgia,serif;--corpo:"Atkinson Hyperlegible Next","Segoe UI",Roboto,system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--corpo);font-size:1.0625rem;line-height:1.4;color:var(--texto);background:#d8dedb;font-variant-numeric:tabular-nums;overflow:hidden}
+::selection{background:#c9d6fa}
+#app{position:relative;display:flex;flex-direction:column;max-width:430px;height:100vh;height:100dvh;margin:0 auto;background:#fff;overflow:hidden}
+h1,h2,.val{font-family:var(--titulo);font-variant-numeric:tabular-nums lining-nums;overflow-wrap:anywhere}
+h1{font-size:1.625rem;line-height:1.18;font-weight:800;text-wrap:balance}
+h2{font-size:1.1875rem;font-weight:700;line-height:1.3}
+p{text-wrap:pretty}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;text-align:inherit}
+svg{display:block;flex:none}
+:focus-visible{outline:3px solid var(--tinta);outline-offset:2px}
+header :focus-visible,nav :focus-visible{outline-color:#fff}
+header{background:var(--capa);color:#fff;padding:14px 16px 16px;flex:none}
+header .sub{color:var(--capa-suave);font-size:1rem;margin-top:3px}
+.voltar{display:inline-flex;align-items:center;gap:6px;min-height:48px;margin:-10px 0 0 -6px;padding:0 14px 0 4px;font-weight:700}
+.linha-capa{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.seta{display:flex;align-items:center;justify-content:center;gap:4px;min-height:48px;min-width:48px;padding:0 12px 0 8px;border:1.5px solid #5d8a77;border-radius:8px;font-weight:700;flex:none}
+.passos{display:flex;gap:6px;margin-top:12px}.passos i{height:5px;flex:1;background:#3b6b57;border-radius:3px}.passos i.on{background:#fff}
+.troca{display:flex;gap:4px;margin-top:12px;background:var(--capa2);border-radius:10px;padding:4px}
+.troca button{flex:1;min-height:48px;border-radius:7px;font-weight:700;color:var(--capa-suave);text-align:center}
+.troca button[aria-pressed=true]{background:#fff;color:var(--capa)}
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.bloco{padding:14px 16px}.bloco>*+*{margin-top:10px}
+.pe{flex:none;border-top:1px solid var(--fio);padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.pe:empty{display:none}
+nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);background:var(--capa);padding:5px}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;color:var(--capa-suave);font-size:.875rem;font-weight:600;border-radius:10px}
+nav button[aria-current=page]{color:var(--capa);background:#fff;font-weight:700}
+.btn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:52px;width:100%;padding:6px 12px;border-radius:10px;border:2px solid #9aabd6;color:var(--tinta);font-weight:700;line-height:1.2;text-align:center}
+.btn.forte{background:var(--tinta);border-color:var(--tinta);color:#fff;font-size:1.25rem;min-height:60px}
+.btn.perigo{color:var(--vermelho);border-color:#dfa29d}
+.par{display:flex;gap:8px}.par>*{flex:1 1 0;min-width:0}
+.link{display:inline-flex;align-items:center;gap:6px;min-height:48px;min-width:48px;color:var(--tinta);font-weight:700;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.link.perigo{color:var(--vermelho)}
+.links{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:20px}
+
+/* pagina pautada: so onde ha anotacao */
+.folha{line-height:var(--pauta);background-image:linear-gradient(90deg,transparent var(--mg),var(--margem) var(--mg),var(--margem) calc(var(--mg) + 1.5px),transparent 0),repeating-linear-gradient(to bottom,transparent 0 25px,var(--pauta-cor) 25px 26.5px,transparent 26.5px var(--pauta))}
+.linha{display:grid;grid-template-columns:var(--mg) minmax(0,1fr);width:100%;min-height:calc(var(--pauta)*2);position:relative}
+.m{display:flex;justify-content:center;align-items:flex-start;padding-top:9px}
+.m svg{width:44px;height:44px}
+.c{padding:0 16px 0 12px;min-width:0}
+.duas{display:flex;justify-content:space-between;align-items:baseline;column-gap:12px;flex-wrap:wrap}
+.duas .val{margin-left:auto;font-weight:700;font-size:1.1875rem;color:var(--tinta);white-space:nowrap}
+.tx{display:block;color:var(--tinta);font-weight:700}
+.det{display:block;color:var(--suave);font-size:1rem}
+.soma{display:grid;grid-template-columns:var(--mg) 1fr}
+.soma>div{grid-column:2;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;padding:0 16px 0 12px;min-height:calc(var(--pauta)*2);border-top:2px solid var(--texto)}
+.soma .val{font-size:1.875rem;font-weight:800;color:var(--tinta);margin-left:auto;border-bottom:4px double currentColor;line-height:var(--pauta)}
+.cabeca{padding:0 16px 0 calc(var(--mg) + 12px);min-height:var(--pauta)}
+.riscada .tx,.riscada .val{text-decoration:line-through;text-decoration-thickness:2px;color:var(--suave)}
+.nova{background:#e6edfd}
+.carimbo-ok{position:absolute;right:22px;top:-6px;width:124px;height:124px;transform:rotate(-10deg);pointer-events:none}
+
+.bilhete{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:12px 16px 0;padding:6px 14px;min-height:56px;border-radius:4px;background:var(--leve);line-height:1.3}
+.bilhete>span{flex:1;min-width:0}
+.bilhete.urgente{background:var(--vermelho-leve);color:var(--vermelho);font-weight:700}
+.bilhete+.folha{margin-top:10px}
+.alerta{color:var(--vermelho);font-weight:700;display:block}
+.nota{color:var(--suave);font-size:1rem}
+
+.lista{list-style:none}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:6px 16px;border-bottom:1px solid var(--fio);line-height:1.3}
+.item>svg{width:60px;height:60px}
+.item .t{flex:1;min-width:0}.item .t b{display:block}
+.item .t span{display:block;color:var(--suave);font-size:1rem}.item .t span.alerta{color:var(--vermelho)}
+.item .fim{font-family:var(--titulo);font-weight:700;margin-left:auto;text-align:right;white-space:nowrap}
+.secao{padding:18px 16px 6px;border-bottom:2px solid var(--texto)}
+.barrinha{display:block;height:6px;margin-top:6px;background:var(--leve);border-radius:3px}.barrinha i{display:block;height:100%;background:var(--capa);border-radius:3px}
+
+.busca{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border:2px solid #77847e;border-radius:10px}
+.busca input{border:0;outline:0;width:100%;min-height:48px}
+.busca input::placeholder{color:#525e57}
+label.rot{display:block;font-weight:700;margin-bottom:3px}
+.campo{display:block;width:100%;min-height:52px;padding:8px 14px;border:2px solid #77847e;border-radius:10px;font-size:1.125rem}
+
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 16px}
+.prod{display:flex;flex-direction:column;border-radius:12px;background:var(--leve);border:2.5px solid transparent;line-height:1.25;min-width:0}
+.prod.sel{border-color:var(--tinta);background:var(--tinta-leve)}
+.prod .toca{display:flex;flex-direction:column;gap:2px;padding:8px 10px;flex:1;min-height:56px}
+.prod .toca svg{width:72px;height:72px;align-self:center}
+.prod .val{font-weight:700}.prod small{font-size:.9375rem;color:var(--suave)}.prod small.alerta{color:var(--vermelho)}
+.passo{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.passo button{width:48px;height:48px;border-radius:10px;border:2px solid var(--tinta);color:var(--tinta);background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.passo output{font-family:var(--titulo);font-weight:800;font-size:1.375rem;color:var(--tinta);min-width:28px;text-align:center}
+.prod .passo{padding:0 8px 8px}
+.total{display:flex;justify-content:space-between;align-items:baseline}
+.total .val{font-size:1.625rem;font-weight:800}
+
+.ajuste{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+.ajuste .passo{justify-content:flex-start}
+.preco{display:flex;align-items:center;gap:6px;color:var(--suave);font-size:1rem}
+.preco input{width:92px;min-height:48px;border:0;border-bottom:2px solid var(--tinta);background:var(--tinta-leve);color:var(--tinta);font-family:var(--titulo);font-weight:700;font-size:1.125rem;padding:0 8px;border-radius:4px 4px 0 0}
+.conf .ajuste{height:64px;margin:0;flex-wrap:nowrap}
+.conf .linha .duas{min-height:64px;align-items:center}
+.conf .det{min-height:32px}
+
+.nome{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:8px 16px;border-bottom:1px solid var(--fio);line-height:1.3}
+.nome .t{flex:1}.nome b{display:block;font-family:var(--titulo);font-size:1.3125rem;color:var(--tinta)}
+.nome small{display:block;font-size:1rem;color:var(--suave)}
+.aberta{background:var(--leve);border-bottom:2px solid var(--texto);padding:14px 16px 6px}
+.aberta>*+*{margin-top:10px}
+.aberta .nome{padding:0;border:0;min-height:48px}
+
+.retrato{display:flex;justify-content:center;padding:14px 0 0}
+.retrato>svg{width:112px;height:112px}
+dl div{display:flex;justify-content:space-between;column-gap:12px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--fio)}
+dt{color:var(--suave)}dd{font-family:var(--titulo);font-weight:700;margin-left:auto;text-align:right}
+.filtros{display:flex;flex-wrap:wrap;gap:8px}
+.filtros button{min-height:48px;min-width:48px;padding:0 14px;border-radius:24px;border:1.5px solid #86928c;font-weight:600;text-align:center}
+.filtros button[aria-pressed=true]{background:var(--texto);border-color:var(--texto);color:#fff}
+
+.conta{padding:6px 0}
+.conta .p{display:grid;grid-template-columns:var(--mg) 1fr}
+.conta .s{text-align:center;font-family:var(--titulo);font-weight:800;font-size:1.5rem;line-height:var(--pauta)}
+.conta .c{display:flex;justify-content:space-between;align-items:baseline;min-height:var(--pauta)}
+.conta .val{font-size:1.3125rem;font-weight:700}
+.conta .res .c{border-top:2.5px solid var(--texto);min-height:calc(var(--pauta)*2);align-content:flex-start}
+.conta .res .val{font-size:1.875rem;font-weight:800;color:var(--tinta);border-bottom:4px double currentColor;line-height:var(--pauta)}
+.frase{font-family:var(--titulo);font-size:1.3125rem;line-height:1.4;font-weight:600}
+.meses{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:10px 16px 4px;align-items:end}
+.meses button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-height:48px;font-size:.875rem;border-radius:8px;padding:4px 0;text-align:center}
+.meses i{display:block;width:62%;background:#9db3ab;border-radius:3px 3px 0 0}
+.meses [aria-pressed=true]{background:var(--tinta-leve);font-weight:700}.meses [aria-pressed=true] i{background:var(--tinta)}
+
+.tira{position:absolute;left:8px;right:8px;display:flex;align-items:center;gap:12px;background:var(--texto);color:#fff;border-radius:10px;padding:6px 8px 6px 14px;box-shadow:0 8px 18px rgba(0,0,0,.24);line-height:1.3;z-index:5}
+.tira span{flex:1}
+.tira button{min-height:48px;padding:0 14px;border-radius:8px;background:#fff;color:var(--tinta);font-weight:700}
+.fundo{position:absolute;inset:0;background:rgba(10,24,18,.55);display:flex;align-items:flex-end;z-index:10}
+.gaveta{width:100%;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px}
+.gaveta>*+*{margin-top:10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="dados.js"></script>
+<script>
+(() => {
+'use strict';
+const D = window.D, e = D.esc, R = D.reais, P = (id) => D.produto(id), app = document.getElementById('app');
+
+const IC = {
+  hoje:'<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 3v18M11 8h5M11 12h5"/>',
+  produtos:'<path d="M7 9h10v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM9 9V6h6v3M10 3h4v3M7 14h10"/>',
+  clientes:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.500-7 8-7s8 2.500 8 7"/>',
+  contas:'<path d="M5 6h8M9 2v8M15 8h5M4 14h16M7 19h10"/>',
+  volta:'<path d="M15 5l-7 7 7 7"/>', frente:'<path d="M9 5l7 7-7 7"/>', mais:'<path d="M12 5v14M5 12h14"/>', menos:'<path d="M5 12h14"/>', ok:'<path d="M4 13l5 5L20 6"/>',
+  busca:'<circle cx="11" cy="11" r="7"/><path d="M16.500 16.500L21 21"/>',
+  codigo:'<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10.500 8v8M14 8v8M17 8v8"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  foto:'<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.500" r="3.500"/>',
+  galeria:'<path d="M4 4h16v16H4zM4 17l5-5 4 4 3-3 4 4"/><circle cx="15.500" cy="8.500" r="1.500"/>',
+  sino:'<path d="M12 3l10 18H2zM12 10v5M12 18v.5"/>', lapis:'<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>'
+};
+const ic = (n, t = 24) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+/* carimbos: uma tinta chapada, contorno escuro e hachura de xilogravura */
+const CORES = { p1:'#e98f7a', p2:'#4f8fb5', p3:'#d9a32b', p4:'#c4332b', p5:'#d9a32b', p6:'#d9a32b', p7:'#b5763c', p8:'#e2788a', p9:'#8fa9b5', p10:'#3f8f8a', p11:'#e0b84a', p12:'#3b5f9e', k1:'#c4463c', k2:'#2f7d5b' };
+const T0 = '#14261f';
+function carimbo(x) {
+  const kit = !!x.itens, tipo = kit ? 'kit' : x.desenho, n = x.nome.toLowerCase(), c = CORES[x.id] || '#4f8fb5';
+  const o = `stroke="${T0}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"`;
+  const h = (d) => `<path d="${d}" stroke="${T0}" stroke-width="1.3" stroke-linecap="round" fill="none"/>`;
+  const br = (d) => `<path d="${d}" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/>`;
+  let g;
+  if (tipo === 'creme' && /hidratante/.test(n)) g = `<path ${o} fill="${c}" d="M19 27c0-4 4-6 8-6h10c4 0 8 2 8 6v28c0 2-2 3-4 3H23c-2 0-4-1-4-3z"/><path ${o} fill="#fff" d="M28 21v-6h8v6M30 15V8h-9v4h9"/><path ${o} fill="#fff" d="M19 34h26v15H19z"/>${h('M24 40h16M27 44h10M40 25l3 3M40 29l3 3M40 53l3 3M37 53l5 4')}${br('M23 28v4M23 52v2')}`;
+  else if (tipo === 'creme' && /facial/.test(n)) g = `<path ${o} fill="${c}" d="M11 33h42v18c0 5-4 7-9 7H20c-5 0-9-2-9-7z"/><path ${o} fill="#fff" d="M14 22h36c2 0 3 1 3 3v8H11v-8c0-2 1-3 3-3z"/>${h('M17 23v9M22 23v9M42 23v9M47 23v9M44 39l6 6M44 45l6 6M41 49l5 5')}<circle ${o} cx="30" cy="45" r="7" fill="#fff"/><path d="M33 41a5 5 0 1 0 0 8a4 4 0 0 1 0-8z" fill="${T0}"/>${br('M16 37v12')}`;
+  else if (tipo === 'creme') g = `<path ${o} fill="${c}" d="M17 8h30l-4 40H21z"/><path ${o} fill="#fff" d="M21 48h22v10H21z"/>${h('M17 12h30M19 8v4M23 8v4M27 8v4M31 8v4M35 8v4M39 8v4M43 8v4M26 49v8M31 49v8M36 49v8M39 18l4 3M38 23l4 3M38 28l3 3')}<path ${o} fill="#fff" d="M32 21c5 6 7 9 7 12a7 7 0 0 1-14 0c0-3 2-6 7-12z"/>${br('M22 17l2 24')}`;
+  else if (tipo === 'perfume' && /feminino/.test(n)) g = `<path ${o} fill="${c}" d="M32 22c12 0 20 9 20 19s-9 17-20 17-20-7-20-17 8-19 20-19z"/><path ${o} fill="#fff" d="M28 15h8v7h-8z"/><path ${o} fill="#d9a32b" d="M32 3l8 6-8 6-8-6z"/>${h('M44 34l4 5M41 38l7 8M39 43l7 8M36 48l6 6')}<path ${o} fill="#fff" d="M23 35h15v11H23z"/>${h('M26 39h9M28 42h5')}${br('M18 42c0-5 2-9 5-11')}`;
+  else if (tipo === 'perfume') g = `<path ${o} fill="${c}" d="M14 24h36v32c0 1-1 2-2 2H16c-1 0-2-1-2-2z"/><path ${o} fill="#fff" d="M25 17h14v7H25z"/><path ${o} fill="#3a4a44" d="M22 6h20v11H22z"/>${h('M42 28l5 5M39 29l8 8M39 45l8 8M40 51l5 5')}<path ${o} fill="#fff" d="M20 33h18v17H20z"/>${h('M23 38h12M23 42h12M23 46h7')}${br('M18 29v24')}`;
+  else if (tipo === 'colar' && /pulseira/.test(n)) g = `<ellipse cx="32" cy="27" rx="23" ry="16" fill="none" stroke="${T0}" stroke-width="6.5"/><ellipse cx="32" cy="27" rx="23" ry="16" fill="none" stroke="${c}" stroke-width="3" stroke-dasharray="5 1.5"/><path ${o} fill="#c4463c" d="M17 40c4-3 7 2 0 9-7-7-4-12 0-9z"/><circle ${o} cx="32" cy="50" r="6" fill="#fff"/><path ${o} fill="#d9a32b" d="M47 40l2 4 5 1-4 3 1 5-4-3-4 3 1-5-4-3 5-1z"/>`;
+  else if (tipo === 'colar') g = `<path d="M9 5c2 22 14 34 23 34S53 27 55 5" fill="none" stroke="${T0}" stroke-width="5"/><path d="M9 5c2 22 14 34 23 34S53 27 55 5" fill="none" stroke="${c}" stroke-width="2.2" stroke-dasharray="4 2"/>` + (/coração/.test(n) ? `<path ${o} fill="#c4463c" d="M32 59c-9-6-13-10-13-15 0-7 10-9 13-2 3-7 13-5 13 2 0 5-4 9-13 15z"/>${br('M23 44c0-2 2-4 4-3')}${h('M38 50l4-4M35 54l6-6')}` : `<path ${o} fill="#fff" d="M32 39l11 9-11 13-11-13z"/><path ${o} fill="#cfe6f5" d="M26 48l6-5 6 5-6 8z"/>${h('M10 46l5 2M54 46l-5 2M12 57l5-3M52 57l-5-3')}`);
+  else if (tipo === 'brinco') g = `<g fill="none"><circle cx="19" cy="38" r="13" stroke="${T0}" stroke-width="9"/><circle cx="19" cy="38" r="13" stroke="${c}" stroke-width="4.5"/><circle cx="45" cy="38" r="13" stroke="${T0}" stroke-width="9"/><circle cx="45" cy="38" r="13" stroke="${c}" stroke-width="4.5"/></g><path ${o} fill="none" d="M19 25V13c0-6 8-6 8 0M45 25V13c0-6 8-6 8 0"/>${br('M10.5 35c1-4 3-6 5-7M36.5 35c1-4 3-6 5-7')}${h('M8 58h22M34 58h22')}`;
+  else if (tipo === 'anel') g = `<circle cx="32" cy="41" r="17" fill="none" stroke="${T0}" stroke-width="10"/><circle cx="32" cy="41" r="17" fill="none" stroke="${c}" stroke-width="5.5"/><path ${o} fill="#cfe6f5" d="M24 14l5-7h6l5 7-8 11z"/>${h('M24 14h16M29 7l-1 7 4 11 4-11-1-7M13 9l5 3M51 9l-5 3M11 18h6M53 18h-6')}${br('M20 37c1-4 3-6 6-8')}`;
+  else if (tipo === 'batom' && /rímel/.test(n)) g = `<g transform="rotate(20 32 32)"><path ${o} fill="${c}" d="M15 26h15v32H15z"/><path ${o} fill="#fff" d="M17 19h11v7H17z"/><path ${o} fill="${c}" d="M39 4h11v24H39z"/><path ${o} fill="none" d="M44.5 28v26"/>${h('M39 34l11 3M39 39l11 3M39 44l11 3M39 49l11 3M26 30v24')}${br('M19 31v12M43 8v12')}</g>`;
+  else if (tipo === 'batom') g = `<path ${o} fill="${c}" d="M24 30V16l16-10v24z"/><path ${o} fill="#d9a32b" d="M21 30h22v9H21z"/><path ${o} fill="#3a4a44" d="M18 39h28v19H18z"/>${h('M26 30v9M31 30v9M36 9v19M33 11v18')}${br('M23 43v11M28 19v8')}`;
+  else g = `<path ${o} fill="${c}" d="M10 28h44v30H10z"/><path ${o} fill="${c}" d="M7 19h50v11H7z"/><path ${o} fill="#fff" d="M27 19h10v39H27z"/><path ${o} fill="#fff" d="M32 19C25 2 9 8 17 16c3 3 9 3 15 3zM32 19C39 2 55 8 47 16c-3 3-9 3-15 3z"/>${h('M41 34l12 12M41 42l12 12M46 31l7 7M13 34v18M17 34v10M7 30h50')}`;
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${g}${h('M10 60h44M18 62.5h20')}</svg>`;
+}
+const S = (id) => carimbo(D.kit(id) || P(id));
+
+/* pecas */
+const Maius = (t) => t[0].toUpperCase() + t.slice(1);
+const dia = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+const extenso = (n) => Maius(dia(n).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }));
+const nomeMes = (atras) => Maius(D.mes(atras).nome);
+const voltar = `<button class="voltar">${ic('volta')}Voltar</button>`;
+const cab = (t, sub = '', extra = '', volta = true) => `${volta ? voltar : ''}<h1>${t}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}${extra}`;
+const passos = (n) => `<div class="passos" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
+const troca = (l, on = 0) => `<div class="troca">${l.map((n, i) => `<button aria-pressed="${i === on}">${n}</button>`).join('')}</div>`;
+const passo = (q) => `<div class="passo"><button aria-label="Tirar um">${ic('menos')}</button><output>${q}</output><button aria-label="Pôr mais um">${ic('mais')}</button></div>`;
+const secao = (t) => `<h2 class="secao">${t}</h2>`;
+const linha = (id, o, det, valor, cls = '', extra = '') => `<button class="linha ${cls}"><span class="m">${S(id)}</span><span class="c"><span class="tx">${o}</span><span class="duas"><span class="det">${det}</span>${valor ? `<span class="val">${valor}</span>` : ''}</span>${extra}</span></button>`;
+const soma = (rot, v) => `<div class="soma"><div><b>${rot}</b><span class="val">${v}</span></div></div>`;
+const item = (id, nome, linhas, fim = ic('frente')) => `<button class="item">${S(id)}<span class="t"><b>${nome}</b>${linhas}</span><span class="fim">${fim}</span></button>`;
+const tira = (txt) => `<div class="tira"><span>${txt}</span><button>Desfazer</button></div>`;
+
+const hoje = () => D.operacoes.filter((o) => o.tipo === 'venda' && o.data.toDateString() === new Date().toDateString());
+const textoOp = (o) => o.linhas.map((l) => `${l.qtd > 1 ? l.qtd + ' × ' : ''}${e(l.nome)}`).join(', ');
+const linhaOp = (o, cls) => linha(o.linhas[0].id, textoOp(o), o.cliente ? 'para ' + e(D.cliente(o.cliente).nome) : 'sem cliente', R(D.total(o)), cls);
+
+function inicio(concluida) {
+  const todas = hoje(), nova = concluida ? todas[0] : null;
+  const ops = todas.filter((o) => o !== nova).sort((a, b) => a.data - b.data).concat(nova || []), tot = ops.reduce((s, o) => s + D.total(o), 0);
+  return {
+    aba: 0,
+    capa: `<div class="linha-capa"><div><h1>${Maius(dia(0).toLocaleDateString('pt-BR', { weekday: 'long' }))},<br>${dia(0).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}</h1></div><button class="seta" aria-label="Ver o dia de ontem">${ic('volta', 20)}Ontem</button></div>`,
+    meio: `${concluida ? '' : `<button class="bilhete">${ic('lapis')}<span><b>Chegada não terminada</b><br>2 itens. Toque para continuar.</span>${ic('frente', 20)}</button><button class="bilhete urgente">${ic('sino')}<span>2 produtos acabando, 1 vencendo</span>${ic('frente', 20)}</button>`}
+      <div class="folha" style="margin-top:${concluida ? 0 : 10}px">${concluida ? '<div class="cabeca">&nbsp;</div>' : ''}${ops.map((o) => linhaOp(o, o === nova ? 'nova' : '')).join('')}${soma('Soma de hoje', R(tot))}</div>
+      <div class="bloco" style="position:relative"><button class="link">Ver dias anteriores</button>${concluida ? `<svg class="carimbo-ok" viewBox="0 0 120 120" role="img" aria-label="Anotado"><g fill="none" stroke="#1c6b4a"><circle cx="60" cy="60" r="56" stroke-width="4"/><circle cx="60" cy="60" r="48" stroke-width="1.5"/><path d="M42 44l13 13 25-28" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g><text x="60" y="87" text-anchor="middle" font-family="Bitter,serif" font-weight="800" font-size="21" fill="#1c6b4a">Anotado</text></svg>` : ''}</div>`,
+    pe: `<button class="btn forte">${ic('lapis')}Anotar venda</button><div class="par"><button class="btn">Chegou mercadoria</button><button class="btn">Outras anotações</button></div>`,
+    fim: nova ? tira(`Venda de <b>${R(D.total(nova))}</b> anotada para ${e(D.cliente(nova.cliente).nome.split(' ')[0])}.`) : ''
+  };
+}
+
+const tile = (x, q = 0) => `<div class="prod${q ? ' sel' : ''}"><button class="toca">${carimbo(x)}<b>${e(x.nome)}</b><span class="val">${R(x.itens ? D.precoKit(x) : x.preco)}</span>${x.itens ? '<small>Kit com ' + x.itens.reduce((s, i) => s + i.qtd, 0) + ' produtos</small>' : `<small class="${x.qtd <= 1 ? 'alerta' : ''}">${x.qtd === 1 ? 'Só tem 1' : 'Tem ' + x.qtd}</small>`}</button>${q ? passo(q) : ''}</div>`;
+
+const TELAS = {
+  '01-inicio': () => inicio(false),
+  '02-venda': () => ({ aba: 0, capa: cab('O que você vendeu?', 'Passo 1 de 3. Pode marcar vários.', passos(1)),
+    meio: `<div class="bloco"><div class="par"><button class="btn">${ic('codigo')}Escanear</button><button class="btn">${ic('mic')}Falar</button></div><div class="busca">${ic('busca')}<input placeholder="Procurar pelo nome" aria-label="Procurar produto"></div></div>
+      ${secao('Os que mais saem')}<div class="grade">${tile(P('p1'), 2)}${tile(P('p3'), 1)}${tile(P('p4'))}${tile(P('p2'))}</div>
+      ${secao('Kits')}<div class="grade">${D.kits.map((k) => tile(k)).join('')}</div>
+      <div class="bloco"><button class="btn">${ic('mais')}Cadastrar produto novo</button><button class="btn">${ic('mais')}Montar um kit novo</button></div>`,
+    pe: `<div class="total"><span>3 itens</span><span class="val">${R(2 * 2590 + 8990)}</span></div><button class="btn forte">Continuar</button>` }),
+
+  '03-venda-conferir': () => {
+    const k = D.kit('k1'), br = P('p5');
+    const ln = (x, q, rot, v, extra = '') => `<div class="linha"><span class="m">${carimbo(x)}</span><div class="c"><span class="tx">${e(x.nome)}</span>${x.itens ? `<span class="det">1 Kaiak Masculino, 2 Creme para mãos</span>` : ''}<div class="ajuste">${passo(q)}<label class="preco">${rot}<input value="${(v / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" aria-label="${rot} de ${e(x.nome)}"></label></div>${extra}</div></div>`;
+    const tot = 21900 + 2 * 5500;
+    return { aba: 0, capa: cab('Está certo?', 'Passo 3 de 3. Pode mudar o que quiser.', passos(3)),
+      meio: `<div class="folha conf"><div class="cabeca duas" style="min-height:64px;align-items:center"><span>Para <b class="tx" style="display:inline">${e(D.clientes[1].nome)}</b></span><button class="link">Trocar</button></div>
+        ${ln(k, 1, 'kit R$', 21900, `<div class="duas"><button class="link">Mudar produtos</button><span class="val">${R(21900)}</span></div>`)}
+        ${ln(br, 2, 'cada R$', 5500, `<div class="duas"><span class="alerta">Só tem 1 no estoque.</span><span class="val">${R(11000)}</span></div>`)}
+        ${soma('Total', R(tot))}</div>
+        <div class="bloco links" style="padding-top:2px;padding-bottom:2px"><button class="link">${ic('mais')}Mais um produto</button><button class="link perigo">Descartar</button></div>`,
+      pe: `<button class="btn forte">${ic('ok')}Guardar mesmo assim</button>` };
+  },
+
+  '04-venda-concluida': () => {
+    D.registrar('venda', [D.linhaKit('k1', 1, 21900)], 'c2');
+    return inicio(true);
+  },
+
+  '05-produtos': () => ({ aba: 1, capa: cab('Produtos', '12 produtos no seu estoque', troca(['Produtos', 'Kits']), false),
+    meio: `<div class="bloco"><div class="busca">${ic('busca')}<input placeholder="Nome, marca ou código" aria-label="Procurar produto"></div><div class="filtros">${['Todos', 'Cremes', 'Perfumes', 'Semijoias', 'Joias', 'Maquiagem'].map((t, i) => `<button aria-pressed="${!i}">${t}</button>`).join('')}</div></div>
+      <div class="lista">${[['p7', `<span>Tem 5</span><span class="alerta">Vence em janeiro de 2027</span>`], ['p5', `<span class="alerta">Só tem 1, está acabando</span>`], ['p9', `<span class="alerta">Acabou</span>`], ['p8', '<span>Tem 2</span>'], ['p3', '<span>Tem 6</span>'], ['p1', '<span>Tem 12</span>'], ['p6', '<span>Tem 3</span>'], ['p4', '<span>Tem 8</span>'], ['p10', '<span>Tem 7</span>']].map(([id, l]) => item(id, e(P(id).nome), l, R(P(id).preco))).join('')}</div>`,
+    pe: `<div class="par"><button class="btn forte" style="flex:1.6">${ic('mais')}Cadastrar</button><button class="btn">${ic('codigo')}Escanear</button></div>` }),
+
+  '06-produto': () => {
+    const p = P('p7');
+    return { aba: 1, capa: cab(e(p.nome), 'Natura, cremes'),
+      meio: `<div class="retrato">${carimbo(p)}</div><div class="bloco"><dl>
+        <div><dt>Preço de venda</dt><dd>${R(p.preco)}</dd></div><div><dt>Custo</dt><dd>${R(p.custo)}</dd></div><div><dt>No estoque</dt><dd>${p.qtd} peças</dd></div>
+        <div><dt>Vencem em janeiro de 2027</dt><dd class="alerta">3 peças</dd></div><div><dt>Vencem em agosto de 2027</dt><dd>2 peças</dd></div>
+        <div><dt>Avisar quando sobrar</dt><dd>1</dd></div><div><dt>Apelido no ditado</dt><dd>castanha</dd></div><div><dt>Códigos</dt><dd>7891000000007</dd></div></dl>
+        <div class="par"><button class="btn">Corrigir quantidade</button><button class="btn">${ic('lapis')}Editar produto</button></div>
+        <div class="par" style="margin-top:22px"><button class="btn">${ic('codigo')}Adicionar código</button><button class="btn">Saiu sem vender</button></div></div>
+        ${secao('Últimas movimentações')}<div class="folha">${linha('p7', '2 × Hidratante de castanha', 'vendido para Tereza Nunes', R(14980))}${linha('p7', '1 Hidratante de castanha', 'perda ou quebra', 'saiu 1')}</div>
+        <div class="bloco"><button class="link perigo">Apagar produto</button></div>`,
+      pe: `<div class="par"><button class="btn forte">Vender este</button><button class="btn forte" style="background:#fff;color:var(--tinta)">Dar entrada</button></div>` };
+  },
+
+  '07-cadastro': () => {
+    const campo = (r, v, ph = '') => `<div><label class="rot">${r}<input class="campo" value="${v}" placeholder="${ph}"></label></div>`;
+    return { aba: 1, capa: cab('Produto novo', 'Só o nome é obrigatório'),
+      meio: `<div class="bloco"><button class="btn">${ic('codigo')}Escanear o código</button><p class="nota">Código lido: <b>7899990000123</b>. Também dá para digitar.</p>
+        <div class="retrato" style="padding:14px 0 12px">${carimbo({ id: 'p10', nome: 'Creme facial', desenho: 'creme' })}</div>
+        <div class="par"><button class="btn">${ic('foto')}Tirar foto</button><button class="btn">${ic('galeria')}Galeria</button></div>
+        ${campo('Nome', 'Creme facial dia')}<p class="alerta">Parecido com "Creme facial noite". Confira antes de guardar.</p>
+        ${campo('Marca', 'Avon')}${campo('Tipo', 'Cremes')}<div class="par">${campo('Preço de venda', '49,90')}${campo('Seu custo', '25,00')}</div><div class="par">${campo('Quantidade', '3')}${campo('Validade', '08/2027')}</div>
+        ${campo('Avisar quando sobrar', '1')}${campo('Apelido, como você fala', '', 'Ex.: creminho')}</div>`,
+      pe: `<button class="btn forte">${ic('ok')}Guardar produto</button>` };
+  },
+
+  '08-kit': () => {
+    const k = D.kit('k2');
+    return { aba: 1, capa: cab('Kit Presente', 'Três produtos por um preço só'),
+      meio: `<div class="retrato" style="padding-top:8px">${carimbo(k).replace('<svg ', '<svg style="width:88px;height:88px" ')}</div>
+        ${secao('O que vem dentro')}<div class="lista">${k.itens.map((i) => item(i.id, `${i.qtd} × ${e(P(i.id).nome)}`, P(i.id).qtd <= 1 ? '<span class="alerta">Só tem 1</span>' : `<span>Tem ${P(i.id).qtd}</span>`)).join('')}</div>
+        <div class="bloco"><dl><div><dt>Preço do kit</dt><dd><label class="preco">R$<input value="149,90" aria-label="Preço do kit"></label></dd></div><div><dt>Separado daria</dt><dd>${R(16970)}</dd></div><div><dt>Você ganha</dt><dd>${R(14990 - 6600)}</dd></div><div><dt>Dá para montar</dt><dd>1</dd></div></dl>
+        <div class="par"><button class="btn">${ic('codigo')}Pôr escaneando</button><button class="btn">${ic('lapis')}Editar kit</button></div><button class="link perigo">Apagar kit</button></div>`,
+      pe: `<button class="btn forte">Vender este kit</button>` };
+  },
+
+  '09-clientes': () => {
+    const compras = (id) => D.operacoes.filter((o) => o.tipo === 'venda' && o.cliente === id);
+    const tot = (id) => compras(id).reduce((s, o) => s + D.total(o), 0);
+    const j = D.clientes[0];
+    return { aba: 2, capa: cab('Clientes', 'Toque no nome para ver as compras', '', false),
+      meio: `<div class="aberta"><button class="nome"><span class="t"><b>${e(j.nome)}</b><small>${R(tot(j.id))} em ${compras(j.id).length} compras</small></span></button>
+        <p>Telefone: <b>(37) 9 0000-0000</b><br><span class="nota">Prefere receber à tarde.</span></p>
+        <button class="btn forte">${ic('lapis')}Vender para Joana</button><div class="links"><button class="link">Ver compras</button><button class="link">Editar</button><button class="link perigo">Apagar</button></div></div>
+        ${D.clientes.slice(1).map((c) => `<button class="nome"><span class="t"><b>${e(c.nome)}</b><small>${R(tot(c.id))} em ${compras(c.id).length} ${compras(c.id).length === 1 ? 'compra' : 'compras'}</small></span>${ic('frente')}</button>`).join('')}`,
+      pe: `<button class="btn">${ic('mais')}Cliente nova</button>` };
+  },
+
+  '10-historico': () => ({ aba: 0, capa: cab('Dias anteriores', 'Toque numa anotação para ver ou desfazer', troca(['Tudo', 'Vendas', 'Saídas', 'Entradas'])),
+    meio: `${secao(extenso(1))}<div class="folha">${linha('p1', '10 × Creme para mãos e mais 6', 'chegou mercadoria', 'entrou 16')}
+      ${linha('k1', 'Kit Dia das Mães', 'para Maria das Dores', R(21900), '', '<span class="det">Dentro: 1 Kaiak, 2 Creme para mãos</span>')}${soma('Vendido', R(21900))}</div>
+      ${secao(extenso(3))}<div class="folha">${linha('p2', 'Kaiak Masculino 100ml', 'para Joana Ribeiro', R(15990))}${linha('p4', 'Batom vermelho', 'para Cida Lopes. <b>Desfeita</b>', R(1990), 'riscada')}${soma('Vendido', R(15990))}</div>
+      ${secao(extenso(4))}<div class="folha">${linha('p7', 'Hidratante de castanha 400ml', '<span style="color:var(--vermelho);font-weight:700">perda ou quebra</span>', 'saiu 1')}</div>` }),
+
+  '11-resultado': () => {
+    const m = D.mes(0), a = D.mes(1);
+    const p = (s, r, v, cls = '') => `<div class="p ${cls}"><span class="s" aria-hidden="true">${s}</span><span class="c"><b>${r}</b><span class="val">${v}</span></span></div>`;
+    const meses = [5, 4, 3, 2, 1, 0].map((n) => D.mes(n)), maior = Math.max(...meses.map((x) => x.vendido), 1);
+    const rank = (id, nome, det, fim, parte) => item(id, nome, `<span>${det}</span>${parte ? `<span class="barrinha"><i style="width:${parte}%"></i></span>` : ''}`, fim);
+    return { aba: 3, capa: cab('Contas de ' + m.nome, `${m.vendas} vendas até agora`, troca(['Mês', 'Ano', 'Tudo']), false),
+      meio: `<div class="bloco"><p class="frase">Em ${m.nome} sobraram ${R(m.lucro)} para você.</p><p class="nota">Em ${a.nome} sobraram ${R(a.lucro)}.</p></div>
+        <div class="folha conta">${p('', 'Vendi', R(m.vendido))}${p('−', 'O que custou', R(m.custo))}${p('−', 'Perdas', R(m.perdas))}${p('=', 'Sobrou', R(m.lucro), 'res')}</div>
+        <div class="bloco links"><button class="link">${ic('volta', 20)}${nomeMes(1)}</button><button class="link">Ver outro mês</button></div>
+        <div class="bloco"><p>Você usou R$ 19,90 em produtos para você. Isso não entra na conta.</p><p class="alerta">Falta o custo de 1 produto, então a sobra real é menor.</p><button class="link">Ver quais são</button></div>
+        ${secao('Vendido mês a mês, em reais')}<div class="meses">${meses.map((x, i) => `<button aria-pressed="${i === 5}"><span>${x.vendido ? Math.round(x.vendido / 100) : ''}</span><i style="height:${Math.round(x.vendido / maior * 90)}px"></i><span>${x.ini.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')}</span></button>`).join('')}</div>
+        ${secao('Mais vendidos')}<div class="bloco"><div class="filtros"><button aria-pressed="true">Por quantidade</button><button aria-pressed="false">Por lucro</button></div></div>${m.maisVendidos.slice(0, 3).map((x, i) => rank(x.produto.id, e(x.produto.nome), 'lucro ' + R((x.produto.preco - (x.produto.custo || 0)) * x.qtd), x.qtd + ' un.', [100, 70, 45][i])).join('')}
+        ${secao('Kits mais vendidos')}${rank('k1', 'Kit Dia das Mães', 'lucro ' + R(9500), '1 un.')}
+        ${secao('Quem mais comprou')}${m.quemComprou.slice(0, 3).map((c) => `<button class="nome"><span class="t"><b>${e(c.cliente.nome)}</b><small>${R(c.total)} em ${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}</small></span>${ic('frente')}</button>`).join('')}<p class="bloco nota">${R(1990)} em vendas sem cliente anotada.</p>
+        ${secao('Parados há mais de 2 meses')}${rank('p10', 'Creme facial noite', 'há 98 dias, tem 7', R(17500))}
+        ${secao('No estoque agora')}<div class="bloco"><dl><div><dt>Peças</dt><dd>${D.produtos.reduce((s, x) => s + x.qtd, 0)}</dd></div><div><dt>Quanto custaram</dt><dd>${R(D.produtos.reduce((s, x) => s + x.qtd * (x.custo || 0), 0))}</dd></div><div><dt>Valem para venda</dt><dd>${R(D.produtos.reduce((s, x) => s + x.qtd * x.preco, 0))}</dd></div></dl></div>` };
+  },
+
+  '12-mais': () => {
+    const op = (id, n, d) => item(id, n, `<span>${d}</span>`);
+    return { aba: 0, capa: cab('Outras anotações', 'Para o que não é venda'),
+      meio: `${secao('Saiu sem vender')}${op('p4', 'Usei para mim', 'Não desconta do lucro')}${op('p7', 'Perdeu ou quebrou', 'Entra na conta como perda')}${op('p2', 'Devolvi ao fornecedor', 'Sai do estoque')}
+        ${secao('Voltou ou contei')}${op('p3', 'Cliente devolveu', 'Com o nome dela e o preço')}${op('p6', 'Contei errado', 'Acertar a quantidade')}
+        ${secao('Cuidar da caderneta')}<div class="bloco"><p>Última cópia de segurança: <b>há 9 dias</b>.</p><button class="btn forte">Fazer cópia agora</button><div class="par"><button class="btn">Recuperar cópia</button><button class="btn">Desfazer a volta</button></div><button class="link">Ajuda para falar sem internet</button></div>` };
+  },
+
+  /* folhas, fora da prancha */
+  'x-codigo': () => ({ ...TELAS['02-venda'](), fim: `<div class="fundo"><div class="gaveta" role="dialog" aria-label="Produto ainda não cadastrado"><h2>Produto ainda não cadastrado</h2><p class="nota">Código 7899990000123</p><button class="btn forte">Cadastrar este produto</button><button class="btn">É um produto que já tenho</button><button class="btn">Cancelar</button></div></div>` }),
+  'x-falar': () => ({ ...TELAS['02-venda'](), fim: `<div class="fundo"><div class="gaveta" role="dialog" aria-label="Qual produto é?"><h2>Qual produto é?</h2><p>Você disse: "2 cremes para a Joana".</p><div>${item('p1', 'Creme para mãos', '<span>Tem 12</span>')}${item('p10', 'Creme facial noite', '<span>Tem 7</span>')}</div><button class="btn">Cancelar</button></div></div>` })
+};
+
+const nome = location.hash.slice(1) || '01-inicio';
+const t = (TELAS[nome] || TELAS['01-inicio'])();
+app.innerHTML = `<header>${t.capa}</header><main>${t.meio}</main><div class="pe">${t.pe || ''}</div><nav aria-label="Partes do app">${[['hoje', 'Hoje'], ['produtos', 'Produtos'], ['clientes', 'Clientes'], ['contas', 'Contas']].map(([k, n], i) => `<button${i === t.aba ? ' aria-current="page"' : ''}>${ic(k)}${n}</button>`).join('')}</nav>${t.fim || ''}`;
+const ti = app.querySelector('.tira'); if (ti) ti.style.bottom = (app.querySelector('.pe').offsetHeight + app.querySelector('nav').offsetHeight + 8) + 'px';
+addEventListener('hashchange', () => location.reload());
+})();
+</script>
+</body>
+</html>

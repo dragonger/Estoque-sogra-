@@ -1,0 +1,61 @@
+// Ponte com o Android. No navegador (para testar no computador) cada parte tem um substituto simples.
+const P = () => window.Capacitor?.Plugins || {};
+
+/** @returns codigo lido, null se cancelou, ou undefined se nao ha leitor (navegador) */
+export async function escanear() {
+  if (!P().Leitor) return undefined;
+  return (await P().Leitor.escanear()).codigo ?? null;
+}
+
+// false so quando o Android responde que a camera nao esta liberada
+export async function cameraLiberada() {
+  try { const r = await P().Leitor?.checkPermissions?.(); return !r || r.camera === 'granted'; } catch { return true; }
+}
+
+const ERROS_VOZ = {
+  permissao: 'O microfone está bloqueado. Libere em Configurações › Aplicativos › Meu Estoque › Permissões.',
+  indisponivel: 'Este celular não tem reconhecimento de voz. Você pode escrever a frase.',
+  idioma: 'Falta baixar o português para usar a voz sem internet. Veja em Backup e ajuda › Voz sem internet.',
+  rede: 'A voz precisa de internet neste celular. Veja em Backup e ajuda › Voz sem internet, ou escreva a frase.',
+  microfone: 'Não consegui usar o microfone. Veja se outro aplicativo está usando.',
+  ocupado: 'O microfone está ocupado. Tente de novo.',
+};
+export const temVoz = () => !!P().DitadoVoz;
+
+export async function ouvir({ aoTexto, aoEstado, aoErro }) {
+  const v = P().DitadoVoz;
+  const erro = (c) => aoErro(ERROS_VOZ[c] || 'Não consegui ouvir. Tente de novo ou escreva a frase.');
+  const ligados = await Promise.all([
+    v.addListener('resultado', (r) => aoTexto(r.texto)),
+    v.addListener('estado', (r) => aoEstado(r.pronto)),
+    v.addListener('erro', (r) => erro(r.codigo)),
+  ]);
+  const soltar = () => ligados.forEach((l) => l?.remove?.());
+  try { await v.iniciar({ idioma: 'pt-BR' }); } catch (e) { soltar(); erro(e.message); return null; }
+  return {
+    async parar() { await v.parar().catch(() => {}); await new Promise((r) => setTimeout(r, 700)); await v.encerrar().catch(() => {}); soltar(); },
+    async cancelar() { await v.encerrar().catch(() => {}); soltar(); },
+  };
+}
+
+export async function guardarArquivo(nome, texto) {
+  const a = P().Arquivo;
+  if (!a) {
+    const l = document.createElement('a');
+    l.href = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
+    l.download = nome;
+    l.click();
+    setTimeout(() => URL.revokeObjectURL(l.href), 5000);
+    return;
+  }
+  const PARTE = 400000;
+  for (let i = 0; i < texto.length || i === 0; ) {
+    let fim = Math.min(i + PARTE, texto.length);
+    // nao corta um caractere de dois codigos (emoji) ao meio
+    if (fim < texto.length && /[\uD800-\uDBFF]/.test(texto[fim - 1])) fim++;
+    await a.escrever({ nome, texto: texto.slice(i, fim), novo: i === 0 });
+    i = fim;
+    if (!texto.length) break;
+  }
+  await a.compartilhar({ nome });
+}
