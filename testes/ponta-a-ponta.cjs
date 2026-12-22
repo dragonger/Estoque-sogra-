@@ -65,6 +65,39 @@ const srv=http.createServer((q,r)=>{const f=path.join(W,q.url==='/'?'index.html'
  const antes=await dump(); await p.goto('http://localhost:8123/#/produtos'); await p.locator('.linha',{hasText:'Batom'}).click(); await btn('Editar').click(); await btn('Apagar produto').click(); await p.locator('#folha .btn.perigo').click(); await p.waitForSelector('text=Produto apagado'); assert.notEqual(await dump(),antes);
  await p.locator('#barra').getByRole('button',{name:'Início'}).click(); await p.getByRole('button',{name:'Backup',exact:true}).click(); await p.setInputFiles('#arqB',S+'b.json'); await foto('11-restaurar'); await btn('Recuperar').last?.call; await p.locator('#folha .btn').first().click(); await p.waitForSelector('text=Backup recuperado'); assert.equal(await dump(),antes);
  await p.setInputFiles('#arqB',{name:'x.json',mimeType:'application/json',buffer:Buffer.from('oi')}); await p.waitForSelector('text=não é um backup');
+ // codigo de barras no cadastro, foto pela camera e busca por codigo
+ await p.setViewportSize({width:390,height:844});
+ const cod=c=>p.evaluate(c=>window.__cod=c,c); const campo=()=>p.inputValue('[name=codigos]'); const nomes=()=>p.evaluate(()=>new Promise(o=>{const r=indexedDB.open('meu-estoque');r.onsuccess=()=>{r.result.transaction('produtos').objectStore('produtos').getAll().onsuccess=e=>o(e.target.result.map(x=>x.nome))}}));
+ const novo=async nome=>{await p.goto('http://localhost:8123/#/inicio');await p.goto('http://localhost:8123/#/novo');await p.fill('[name=nome]',nome)};
+ const folhaCod=()=>p.waitForSelector('#folha >> text=Esse código já está cadastrado'); const naFolha=n=>p.locator('#folha').getByRole('button',{name:n});
+ await novo('Pulseira'); assert.equal(await p.evaluate(()=>document.querySelector('#fp input').name),'codigos');
+ await cod('111'); await p.locator('#lerCod').click(); await p.waitForFunction(()=>document.querySelector('[name=codigos]').value==='111'); assert.equal(await p.inputValue('[name=nome]'),'Pulseira');
+ await p.locator('#lerCod').click(); await p.waitForSelector('text=Esse código já está aqui.'); assert.equal(await campo(),'111');
+ await cod('222'); await p.locator('#lerCod').click(); await p.waitForFunction(()=>document.querySelector('[name=codigos]').value==='111, 222');
+ // codigo de outro produto: voltar, usar tambem, abrir o outro
+ await cod('7891000000012'); await p.locator('#lerCod').click(); await folhaCod(); await naFolha('Voltar').click(); assert.equal(await campo(),'111, 222');
+ await p.locator('#lerCod').click(); await folhaCod(); await naFolha('Usar também neste produto').click(); await p.waitForFunction(()=>document.querySelector('[name=codigos]').value==='111, 222, 7891000000012'); assert.equal(await p.inputValue('[name=nome]'),'Pulseira');
+ await btn('Salvar').click(); await p.waitForSelector('text=No estoque'); assert.equal(await p.locator('#folha:visible').count(),0); assert((await nomes()).includes('Pulseira'));
+ await novo('Tornozeleira'); await p.locator('#lerCod').click(); await folhaCod(); await p.locator('#folha .linha',{hasText:'Pulseira'}).click(); await p.waitForSelector('h1:text-is("Pulseira")'); assert(!(await nomes()).includes('Tornozeleira'));
+ // digitado a mao: conferido ao salvar
+ await novo('Pingente'); await p.fill('[name=codigos]','111'); await btn('Salvar').click(); await folhaCod(); await naFolha('Voltar').click(); assert.equal(await campo(),'111'); assert(!(await nomes()).includes('Pingente'));
+ await btn('Salvar').click(); await folhaCod(); await naFolha('Usar também neste produto').click(); await p.waitForSelector('text=No estoque'); assert((await nomes()).includes('Pingente'));
+ await btn('Editar').click(); await btn('Salvar').click(); await p.waitForSelector('text=Alterações salvas.'); assert.equal(await p.locator('#folha:visible').count(),0);
+ // cadastro aberto no meio de uma venda: tocar no outro produto poe ele no item
+ await p.goto('http://localhost:8123/#/ditar'); await p.fill('#frase','vendi 1 chaveiro'); await btn('Continuar').click(); await btn('Cadastrar').click(); await cod('222'); await p.locator('#lerCod').click(); await folhaCod(); await p.locator('#folha .linha',{hasText:'Pulseira'}).click(); await p.waitForSelector('text=Confirmar venda'); await p.locator('.item b:text-is("Pulseira")').waitFor(); assert(!(await nomes()).includes('Chaveiro'));
+ await btn('Descartar').click(); await p.locator('#folha').getByRole('button',{name:'Descartar'}).click();
+ // camera e galeria
+ await novo('Com foto'); assert.equal(await p.getAttribute('#arqCamera','capture'),'environment'); assert.equal(await p.getAttribute('#arqFoto','capture'),null);
+ await p.setInputFiles('#arqCamera',S+'5-inicio.png'); await p.waitForSelector('#previa:visible'); await p.waitForSelector('text=Tirar outra'); assert.equal(await p.inputValue('#arqCamera'),'');
+ await btn('Remover foto').click(); await p.waitForSelector('text=Tirar foto'); await p.setInputFiles('#arqFoto',S+'5-inicio.png'); await p.waitForSelector('#previa:visible');
+ await p.evaluate(()=>window.Capacitor.Plugins.Leitor.checkPermissions=async()=>({camera:'denied'})); await p.dispatchEvent('#arqCamera','cancel'); await p.waitForSelector('text=A câmera está bloqueada.');
+ // busca pelo codigo na tela Produtos
+ await p.goto('http://localhost:8123/#/produtos'); await cod('7891000000012'); await btn('Buscar pelo código de barras').click(); await p.locator('#folha .linha',{hasText:'mãos'}).click(); await p.waitForSelector('h1:text-is("Creme para mãos")');
+ await p.goto('http://localhost:8123/#/produtos'); await cod('222'); await btn('Buscar pelo código de barras').click(); await p.waitForSelector('h1:text-is("Pulseira")');
+ // tela estreita e letra grande
+ await p.setViewportSize({width:320,height:640});
+ for(const f of ['','30px'])for(const r of ['novo','produtos']){await p.goto('http://localhost:8123/#/'+r);await p.evaluate(f=>document.documentElement.style.fontSize=f,f);const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);assert(o<=0,r+' '+f+' transborda '+o);const fora=await p.evaluate(()=>[...document.querySelectorAll('.comBotao>*,.fotos>*')].filter(e=>{const x=e.getBoundingClientRect();return x.left<0||x.right>innerWidth+.5||x.height<48}).length);assert.equal(fora,0,r+' '+f);await foto('16-'+r+f)}
+ await p.evaluate(()=>document.documentElement.style.fontSize='');
  await p.goto('http://localhost:8123/#/novo/789');await p.setViewportSize({width:320,height:640});await p.evaluate(()=>document.documentElement.style.fontSize='30px');await p.waitForTimeout(200);await foto('12-letra-grande');await p.goto('http://localhost:8123/#/inicio');await p.waitForTimeout(200);await foto('13-letra-grande');await p.evaluate(()=>document.documentElement.style.fontSize='');for(const r of ['inicio','vendas','produtos','clientes','historico','movimento','ditar','mais','avisos','novo']){await p.goto('http://localhost:8123/#/'+r);await p.setViewportSize({width:320,height:640});const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);assert(o<=0,r+' transborda '+o)}
  assert.deepEqual(erros,[]); console.log('E2E OK, capturas em '+S); await b.close(); srv.close();
 })().catch(e=>{console.error(e);process.exit(1)});

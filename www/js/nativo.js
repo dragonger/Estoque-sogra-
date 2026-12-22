@@ -7,6 +7,11 @@ export async function escanear() {
   return (await P().Leitor.escanear()).codigo ?? null;
 }
 
+// false so quando o Android responde que a camera nao esta liberada
+export async function cameraLiberada() {
+  try { const r = await P().Leitor?.checkPermissions?.(); return !r || r.camera === 'granted'; } catch { return true; }
+}
+
 const ERROS_VOZ = {
   permissao: 'O microfone está bloqueado. Libere em Configurações › Aplicativos › Meu Estoque › Permissões.',
   indisponivel: 'Este celular não tem reconhecimento de voz. Você pode escrever a frase.',

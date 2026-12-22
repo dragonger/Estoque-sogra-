@@ -47,7 +47,6 @@ button.linha:active,.mes:active,.secundario:active{background:var(--claro)}
 .selo.bom{background:var(--bomclaro);color:var(--bom)}.selo.ruim{background:var(--ruimclaro);color:var(--ruim)}.selo.alerta{background:var(--alertaclaro);color:var(--alerta)}
 .nota{border-radius:var(--raio);padding:12px 14px;background:var(--alertaclaro);color:var(--alerta);display:flex;gap:10px;align-items:center;width:100%}
 .nota.ruim{background:var(--ruimclaro);color:var(--ruim)}
-.nota.bom{background:var(--bomclaro);color:var(--bom)}
 label{display:block;font-weight:600;margin-bottom:14px}
 label .suave{font-weight:400}
 .campo{display:block;width:100%;min-height:54px;padding:10px 14px;margin-top:6px;border:1.5px solid #8f7d85;border-radius:12px;background:#fff;font-weight:400}
@@ -139,6 +138,18 @@ h2+.escolha{margin-bottom:12px}
 .medida{display:block;height:4px;margin-top:6px;border-radius:2px;background:var(--linha);overflow:hidden}
 .medida i{display:block;height:100%;background:var(--meio)}
 .depois{margin-top:10px}
+/* campo com botao ao lado; o botao desce quando nao cabe */
+.comBotao{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end;margin-bottom:14px}
+.comBotao .campo{min-width:0}
+.rotulo{margin:0}
+.codigo .campo{flex:999 1 9rem}
+.codigo .btn{flex:1 0 auto;width:auto;min-height:54px;padding-block:8px}
+.buscaCod{flex-wrap:nowrap;align-items:stretch}
+.buscaCod .campo{flex:1;margin:0}
+.buscaCod .btn{flex:none;width:60px;min-height:54px;padding:0}
+.fotos{margin-bottom:14px}
+#fp .par.fotos{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr));align-items:stretch}
+.fotos .btn{margin:0;padding-inline:10px}
 /* historico */
 .dia{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;margin:28px 0 8px;font-size:1.05rem}
 .dia span+span{margin-left:auto;font-size:.86rem;font-weight:400;color:var(--suave)}

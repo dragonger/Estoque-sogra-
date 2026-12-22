@@ -16,6 +16,8 @@ const DESENHOS = {
   codigo: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
   lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  imagem: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/>',
   casa: '<path d="m3 11 9-8 9 8M5 10v10h14V10"/>',
   caixa: '<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>',
   gente: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -163,10 +165,11 @@ function mudarMotivo(m) {
 }
 
 // ---------- escanear ----------
+const CAMERA_BLOQUEADA = 'A câmera está bloqueada. Libere em Configurações › Aplicativos › Meu Estoque › Permissões.';
 async function lerCodigo() {
   let c;
   try { c = await nativo.escanear(); } catch (e) {
-    avisar(e.message === 'permissao' ? 'A câmera está bloqueada. Libere em Configurações › Aplicativos › Meu Estoque › Permissões.' : 'Não consegui abrir a câmera.');
+    avisar(e.message === 'permissao' ? CAMERA_BLOQUEADA : 'Não consegui abrir a câmera.');
     c = undefined;
   }
   if (c === undefined) c = await folha(h`<h2>Digite o código</h2><form><input class="campo" name="c" inputmode="numeric" autocomplete="off" aria-label="Código de barras"><p></p><button class="btn">Continuar</button></form>`,
@@ -388,7 +391,7 @@ T.produtos = () => {
   const cats = [...new Set(produtos().map((p) => p.categoria).filter(Boolean))].sort();
   if (filtroP.c && !cats.includes(filtroP.c)) filtroP.c = '';
   return h`<div class="topo"><h1>Produtos</h1><button class="link" data-ir="novo">+ Novo</button></div>
-  <input class="campo busca" id="busca" type="search" placeholder="Nome, marca ou código" aria-label="Buscar produto" value="${filtroP.t}">
+  <div class="comBotao buscaCod"><input class="campo" id="busca" type="search" placeholder="Nome, marca ou código" aria-label="Buscar produto" value="${filtroP.t}"><button class="btn sec" data-a="buscarCodigo" aria-label="Buscar pelo código de barras">${ic('codigo')}</button></div>
   ${cats.length ? h`<div class="fichas">${['', ...cats].map((c) => h`<button  class="ficha ${c === filtroP.c ? 'sim' : ''}" aria-pressed="${String(c === filtroP.c)}" data-a="cat" data-c="${c}">${c || 'Todos'}</button>`)}</div>` : ''}
   <div id="res"></div>`;
 };
@@ -426,6 +429,23 @@ T.sumiu = () => h`${topo('Não encontrado')}<p>Este registro foi apagado.</p>`;
 // destino do cadastro quando ele foi aberto no meio de uma movimentacao: indice do item
 let voltaItem = null;
 let fotoNova; // undefined = nao mexeu, null = tirou
+// devolve o produto ao item da movimentacao que abriu o cadastro; false se nao veio de uma
+function voltarAoItem(p) {
+  const i = voltaItem != null && rasc.itens[voltaItem];
+  if (!i) return false;
+  Object.assign(i, { produtoId: p.id, valor: i.valor ?? valorPadrao(p), frase: null, opcoes: null });
+  voltaItem = null;
+  guardarRasc();
+  troca('movimento');
+  return true;
+}
+// codigo que ja e de outro produto: true = usar tambem neste; false = voltou ou foi para o outro
+async function usarRepetido(c, outros) {
+  const v = await folha(h`<h2>Esse código já está cadastrado</h2><p class="suave">Código ${c}</p><div class="lista">${outros.map((p) => linhaProduto(p, `data-v="${p.id}"`))}</div><p></p><div class="pilha"><button class="btn" data-v="usar">Usar também neste produto</button><button class="btn sec" data-v="">Voltar</button></div>`, carregarFotos);
+  if (v === 'usar') return true;
+  if (v && !voltarAoItem(produto(v))) troca('produto/' + v);
+  return false;
+}
 function formProduto(p, codigo) {
   fotoNova = undefined;
   const novo = !p.id;
@@ -434,7 +454,14 @@ function formProduto(p, codigo) {
   const comQtd = novo && !(voltaItem != null && rasc.tipo === 'entrada');
   return h`${topo(novo ? 'Novo produto' : 'Editar produto')}
   <form id="fp" autocomplete="off">
-    ${codigo ? h`<div class="nota bom" style="margin-bottom:14px">${ic('codigo')}<span>Código lido: <b>${codigo}</b></span></div>` : ''}
+    <label class="rotulo" for="codigos">Código de barras <span class="suave">(se tiver)</span></label>
+    <div class="comBotao codigo"><input class="campo" id="codigos" name="codigos" value="${(p.codigos || (codigo ? [codigo] : [])).join(', ')}"><button type="button" class="btn sec" id="lerCod">${ic('codigo')}Escanear</button></div>
+    <img class="capa" id="previa" alt="Foto do produto" ${new Pronto(p.temFoto ? `data-foto="${p.id}"` : 'hidden')}>
+    <div class="par fotos">
+      <label class="btn sec">${ic('camera')}<span id="rotCamera">${p.temFoto ? 'Tirar outra' : 'Tirar foto'}</span><input type="file" accept="image/*" capture="environment" id="arqCamera" class="oculto"></label>
+      <label class="btn sec">${ic('imagem')}Galeria<input type="file" accept="image/*" id="arqFoto" class="oculto"></label>
+    </div>
+    <button type="button" class="link centro" id="tirarFoto" ${new Pronto(p.temFoto ? '' : 'hidden')}>Remover foto</button>
     <label>Nome<input class="campo" name="nome" required maxlength="120" value="${p.nome || ''}" placeholder="Ex.: Creme para mãos"></label>
     <label>Marca<input class="campo" name="marca" list="marcas" maxlength="60" value="${p.marca || ''}" placeholder="Ex.: Avon"></label>
     <datalist id="marcas">${marcas.map((m) => h`<option value="${m}">`)}</datalist>
@@ -445,13 +472,9 @@ function formProduto(p, codigo) {
       ${comQtd ? h`<label>Quantidade<input class="campo" name="qtd" type="number" inputmode="numeric" min="0" step="1" value="1"></label>` : ''}
     </div>
     ${comQtd ? h`<label>Validade <span class="suave">(se tiver)</span><input class="campo" name="validade" type="month"></label>` : ''}
-    <img class="capa" id="previa" alt="Foto do produto" ${new Pronto(p.temFoto ? `data-foto="${p.id}"` : 'hidden')}>
-    <label class="btn sec">Tirar ou escolher foto<input type="file" accept="image/*" id="arqFoto" class="oculto"></label>
-    <button type="button" class="link centro" id="tirarFoto" ${new Pronto(p.temFoto ? '' : 'hidden')}>Remover foto</button>
     <details class="opcoes" ${new Pronto(novo ? '' : 'open')}><summary>Mais opções</summary>
       <label>Quanto custou para você<input class="campo" name="custo" inputmode="decimal" value="${N.dinheiroCampo(p.custo)}" placeholder="0,00"></label>
       <label>Avisar quando sobrar <span class="suave">(0 = não avisar)</span><input class="campo" name="minimo" type="number" inputmode="numeric" min="0" step="1" value="${p.minimo ?? 1}"></label>
-      <label>Código de barras <span class="suave">(pode ficar vazio)</span><input class="campo" name="codigos" value="${(p.codigos || (codigo ? [codigo] : [])).join(', ')}"></label>
       <label>Apelido para o ditado <span class="suave">(como você costuma falar)</span><input class="campo" name="apelidos" value="${(p.apelidos || []).join(', ')}"></label>
     </details>
     <div class="pilha">
@@ -467,22 +490,47 @@ T.novo.depois = T.editar.depois = (id) => {
   const f = $('#fp');
   if (!f) return;
   const atual = location.hash.startsWith('#/editar/') ? produto(id) : null;
-  $('#arqFoto').onchange = async (e) => {
+  const lista = (t) => [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
+  // codigos repetidos que pedem confirmacao: nem os que ja eram deste produto, nem os ja aceitos
+  const aceitos = new Set(atual?.codigos || []);
+  const podeUsar = async (c) => {
+    const outros = aceitos.has(c) ? [] : comCodigo(c).filter((x) => x.id !== atual?.id);
+    if (outros.length && !(await usarRepetido(c, outros))) return false;
+    aceitos.add(c);
+    return true;
+  };
+  $('#lerCod').onclick = async () => {
+    const c = await lerCodigo();
+    if (!c || !f.isConnected) return;
+    const campo = f.elements.codigos;
+    if (lista(campo.value).map(N.normalizarCodigo).includes(c)) return avisar('Esse código já está aqui.');
+    if (await podeUsar(c)) campo.value = [...lista(campo.value), c].join(', ');
+  };
+  for (const s of ['#arqCamera', '#arqFoto']) $(s).onchange = async (e) => {
     const a = e.target.files[0];
     if (!a) return;
-    try { fotoNova = await reduzir(a); $('#previa').src = fotoNova; $('#previa').hidden = $('#tirarFoto').hidden = false; } catch { avisar('Não consegui abrir essa foto.'); }
+    try {
+      fotoNova = await reduzir(a);
+      $('#previa').src = fotoNova;
+      $('#previa').hidden = $('#tirarFoto').hidden = false;
+      $('#rotCamera').textContent = 'Tirar outra';
+    } catch { avisar('Não consegui abrir essa foto.'); }
+    e.target.value = ''; // deixa escolher a mesma foto de novo
   };
-  $('#tirarFoto').onclick = () => { fotoNova = null; $('#previa').hidden = $('#tirarFoto').hidden = true; };
+  // sem permissao o Android so fecha o pedido, sem explicar
+  $('#arqCamera').oncancel = async () => { if (!(await nativo.cameraLiberada())) avisar(CAMERA_BLOQUEADA); };
+  $('#tirarFoto').onclick = () => { fotoNova = null; $('#previa').hidden = $('#tirarFoto').hidden = true; $('#rotCamera').textContent = 'Tirar foto'; };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f));
     const nome = v.nome.trim();
     if (!nome) return apontar('[name=nome]', 'Escreva o nome do produto.');
-    const lista = (t) => [...new Set(t.split(',').map((x) => x.trim()).filter(Boolean))];
+    const codigos = [...new Set(lista(v.codigos).map(N.normalizarCodigo))];
+    for (const c of codigos) if (!(await podeUsar(c))) return;
     const p = {
       lotes: [], criado: new Date().toISOString(), ...atual, id: atual?.id || N.novoId(), nome,
       marca: v.marca.trim(), categoria: v.categoria.trim(), preco: N.lerDinheiro(v.preco), custo: N.lerDinheiro(v.custo),
-      minimo: Math.max(0, parseInt(v.minimo) || 0), codigos: lista(v.codigos).map(N.normalizarCodigo), apelidos: lista(v.apelidos),
+      minimo: Math.max(0, parseInt(v.minimo) || 0), codigos, apelidos: lista(v.apelidos),
     };
     const igual = !atual && produtos().find((x) => N.semAcento(x.nome) === N.semAcento(nome) && N.semAcento(x.marca) === N.semAcento(p.marca));
     if (igual && !(await perguntar('Já existe um produto assim', `“${igual.nome}” já está cadastrado. Quer criar outro mesmo assim?`, 'Criar outro'))) return;
@@ -497,13 +545,8 @@ T.novo.depois = T.editar.depois = (id) => {
     await tentar(async () => {
       await gravar(g);
       avisar(atual ? 'Alterações salvas.' : 'Produto cadastrado.');
-      if (voltaItem != null && rasc.itens[voltaItem]) {
-        const i = rasc.itens[voltaItem];
-        Object.assign(i, { produtoId: p.id, valor: i.valor ?? valorPadrao(p), frase: null, opcoes: null });
-        voltaItem = null;
-        guardarRasc();
-        troca('movimento');
-      } else if (atual) voltar();
+      if (voltarAoItem(p)) return;
+      if (atual) voltar();
       else troca('produto/' + p.id);
     });
   };
@@ -739,6 +782,11 @@ const A = {
     if (v === 's') comecar(p, 'venda');
     if (v === 'e') comecar(p, 'compra');
     if (v === 'v') vai('produto/' + p.id);
+  },
+  async buscarCodigo() {
+    const c = await lerCodigo();
+    const p = c && (await produtoDoCodigo(c));
+    if (p) vai('produto/' + p.id);
   },
   async porNome() {
     if (!dados.produtos.size) { avisar('Cadastre o primeiro produto.'); return vai('novo'); }
