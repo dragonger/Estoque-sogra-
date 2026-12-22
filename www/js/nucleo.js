@@ -171,6 +171,150 @@ export function resumo(produtos, operacoes, hoje = new Date()) {
   };
 }
 
+// ---- painel de vendas (centavos inteiros, datas no horario local) ----
+const diaLocal = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const diasEntre = (a, b) => Math.round((diaLocal(b) - diaLocal(a)) / 864e5);
+const diasNoMes = (a, m) => new Date(a, m + 1, 0).getDate();
+
+/** [ini, fim) do periodo. Em 'tudo', sem limites. */
+export function periodo(tipo, ref) {
+  const a = ref.getFullYear(), m = ref.getMonth();
+  if (tipo === 'mes') return { ini: new Date(a, m, 1), fim: new Date(a, m + 1, 1) };
+  if (tipo === 'ano') return { ini: new Date(a, 0, 1), fim: new Date(a + 1, 0, 1) };
+  return { ini: new Date(-8.64e15), fim: new Date(8.64e15) };
+}
+
+// Periodo anterior. Se o atual ainda esta correndo, vai so ate o mesmo dia (ou o ultimo, em mes curto).
+function periodoAnterior(tipo, ref, hoje) {
+  const atual = periodo(tipo, ref);
+  const antes = periodo(tipo, tipo === 'mes' ? new Date(ref.getFullYear(), ref.getMonth() - 1, 1) : new Date(ref.getFullYear() - 1, 0, 1));
+  const incompleto = hoje >= atual.ini && hoje < atual.fim;
+  if (incompleto) {
+    const a = antes.ini.getFullYear(), m = tipo === 'mes' ? antes.ini.getMonth() : hoje.getMonth();
+    antes.fim = new Date(a, m, Math.min(hoje.getDate(), diasNoMes(a, m)) + 1);
+  }
+  return { ...antes, incompleto };
+}
+
+const feitas = (operacoes) => operacoes.filter((o) => !o.desfeita);
+export function primeiraData(operacoes) {
+  let menor = null;
+  for (const o of feitas(operacoes)) { const d = new Date(o.data); if (!menor || d < menor) menor = d; }
+  return menor;
+}
+
+// Soma as vendas, devolucoes, perdas e uso proprio de um intervalo.
+function somar(produtos, operacoes, ini, fim) {
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+  const r = { vendas: 0, pecas: 0, receita: 0, custo: 0, perdas: 0, usoProprio: 0, semCliente: 0 };
+  const prods = new Map(), clis = new Map(), perdidos = new Map(); // perdidos: perda sem custo conhecido
+  for (const o of feitas(operacoes)) {
+    const d = new Date(o.data);
+    if (d < ini || d >= fim) continue;
+    const sinal = o.motivo === 'venda' ? 1 : o.motivo === 'devolucao_cliente' ? -1 : 0;
+    if (!sinal && o.motivo !== 'perda' && o.motivo !== 'uso') continue;
+    if (sinal === 1) r.vendas++;
+    let totalOp = 0;
+    for (const i of o.itens) {
+      const custo = i.custo ?? porId.get(i.produtoId)?.custo ?? null;
+      if (o.motivo === 'perda') {
+        if (custo == null) perdidos.set(i.produtoId, { id: i.produtoId, nome: porId.get(i.produtoId)?.nome ?? i.nome });
+        r.perdas += (custo || 0) * i.qtd;
+        continue;
+      }
+      if (o.motivo === 'uso') { r.usoProprio += (custo || 0) * i.qtd; continue; }
+      const q = sinal * i.qtd, valor = (i.valor || 0) * q;
+      totalOp += valor;
+      r.pecas += q;
+      r.receita += valor;
+      const x = prods.get(i.produtoId) || { id: i.produtoId, nome: porId.get(i.produtoId)?.nome ?? i.nome, qtd: 0, receita: 0, custo: 0, semCusto: 0, receitaSemCusto: 0, semPreco: 0 };
+      x.qtd += q;
+      x.receita += valor;
+      if (custo == null) { x.semCusto += q; x.receitaSemCusto += valor; } else { x.custo += custo * q; r.custo += custo * q; }
+      if (i.valor == null) x.semPreco += q;
+      prods.set(i.produtoId, x);
+    }
+    if (!sinal) continue;
+    if (!o.clienteId) { r.semCliente += totalOp; continue; }
+    const c = clis.get(o.clienteId) || { id: o.clienteId, nome: o.clienteNome, total: 0, compras: 0, ultima: null };
+    c.total += totalOp;
+    if (sinal === 1) { c.compras++; if (!c.ultima || d > new Date(c.ultima)) c.ultima = o.data; }
+    clis.set(o.clienteId, c);
+  }
+  r.lucro = r.receita - r.custo - r.perdas;
+  return { r, prods: [...prods.values()], clis: [...clis.values()], perdidos };
+}
+
+// Com estoque, sem venda e sem entrada ha 60 dias ou mais. Nao depende do periodo escolhido.
+function parados(produtos, operacoes, hoje, limite = 60) {
+  const ultima = new Map(); // id -> { venda, entrada }
+  for (const o of feitas(operacoes)) {
+    const d = new Date(o.data);
+    for (const i of o.itens) {
+      const u = ultima.get(i.produtoId) || {};
+      if (o.motivo === 'venda' && !(u.venda >= d)) u.venda = d;
+      if (o.tipo === 'entrada' && !(u.entrada >= d)) u.entrada = d;
+      ultima.set(i.produtoId, u);
+    }
+  }
+  return produtos.flatMap((p) => {
+    const qtd = estoque(p), u = ultima.get(p.id);
+    const desde = u && [u.venda, u.entrada].filter(Boolean).sort((a, b) => b - a)[0];
+    if (!qtd || !desde) return [];
+    const dias = diasEntre(desde, hoje);
+    return dias >= limite ? [{ produto: p, dias, qtd, valor: p.custo == null ? null : p.custo * qtd }] : [];
+  }).sort((a, b) => (b.valor ?? -1) - (a.valor ?? -1));
+}
+
+export function painel(produtos, clientes, operacoes, { tipo = 'mes', ref }, hoje = new Date()) {
+  ref ||= hoje;
+  const { ini, fim } = periodo(tipo, ref);
+  const { r, prods, clis, perdidos } = somar(produtos, operacoes, ini, fim);
+  const nomes = new Map(clientes.map((c) => [c.id, c.nome]));
+  const lista = (campo) => prods.filter((p) => p[campo] > 0).map((p) => ({ id: p.id, nome: p.nome }));
+
+  let comparacao = null;
+  if (tipo !== 'tudo') {
+    const a = periodoAnterior(tipo, ref, hoje);
+    const antes = somar(produtos, operacoes, a.ini, a.fim).r;
+    if (antes.vendas) comparacao = { lucro: r.lucro - antes.lucro, ini: a.ini, ate: new Date(a.fim - 1), incompleto: a.incompleto };
+  }
+
+  return {
+    ...r, tipo, ini, fim, comparacao,
+    media: r.vendas ? Math.round(r.receita / r.vendas) : null,
+    semCusto: { produtos: [...new Map([...perdidos, ...lista('semCusto').map((p) => [p.id, p])]).values()], receita: prods.reduce((s, p) => s + (p.semCusto > 0 ? p.receitaSemCusto : 0), 0) },
+    semPreco: { produtos: lista('semPreco') },
+    produtos: prods.filter((p) => p.qtd > 0).map((p) => ({ id: p.id, nome: p.nome, qtd: p.qtd, receita: p.receita, lucro: p.semCusto > 0 ? null : p.receita - p.custo })),
+    clientes: clis.filter((c) => c.compras > 0).map((c) => ({ ...c, nome: nomes.get(c.id) ?? c.nome })).sort((a, b) => b.total - a.total),
+    parados: parados(produtos, operacoes, hoje),
+  };
+}
+
+/** Receita e lucro de cada mes da lista (Date em qualquer dia do mes). */
+export const serieMensal = (produtos, operacoes, meses) => meses.map((mes) => {
+  const { ini, fim } = periodo('mes', mes);
+  const { r } = somar(produtos, operacoes, ini, fim);
+  return { mes: ini, receita: r.receita, lucro: r.lucro };
+});
+
+// Desenho da miniatura de um produto sem foto: primeiro pelo nome, depois pela categoria.
+const DESENHO_DE = [
+  ['brinco', /\b(brincos?|argolas?)\b/],
+  ['anel', /\b(anel|aneis|alianca|aliancas)\b/],
+  ['colar', /\b(colar|colares|corrente|gargantilha|pingente|pulseiras?|tornozeleira|semi ?joias?|joias?|bijuterias?)\b/],
+  ['batom', /\b(batom|batons|gloss|rimel|maquiagem|po compacto|delineador|esmalte)\b/],
+  ['creme', /\b(cremes?|hidratante|locao|sabonete|shampoo|condicionador|oleo)\b/],
+  ['perfume', /\b(perfumes?|perfumaria|colonia|desodorante|body splash)\b/],
+];
+export function tipoDesenho(p) {
+  for (const t of [semAcento(p.nome), semAcento(p.categoria)]) {
+    const achado = DESENHO_DE.find(([, r]) => r.test(t));
+    if (achado) return achado[0];
+  }
+  return 'caixa';
+}
+
 // ---- backup ----
 export const FORMATO = 'meu-estoque';
 export function validarBackup(b) {

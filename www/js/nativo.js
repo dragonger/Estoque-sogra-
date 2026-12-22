@@ -10,8 +10,8 @@ export async function escanear() {
 const ERROS_VOZ = {
   permissao: 'O microfone está bloqueado. Libere em Configurações › Aplicativos › Meu Estoque › Permissões.',
   indisponivel: 'Este celular não tem reconhecimento de voz. Você pode escrever a frase.',
-  idioma: 'Falta baixar o português para usar a voz sem internet. Veja em Mais › Voz sem internet.',
-  rede: 'A voz precisa de internet neste celular. Veja em Mais › Voz sem internet, ou escreva a frase.',
+  idioma: 'Falta baixar o português para usar a voz sem internet. Veja em Backup e ajuda › Voz sem internet.',
+  rede: 'A voz precisa de internet neste celular. Veja em Backup e ajuda › Voz sem internet, ou escreva a frase.',
   microfone: 'Não consegui usar o microfone. Veja se outro aplicativo está usando.',
   ocupado: 'O microfone está ocupado. Tente de novo.',
 };

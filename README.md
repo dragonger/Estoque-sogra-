@@ -6,8 +6,18 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Escaneia o código de barras (funciona sem internet) para cadastrar, vender, tirar ou dar entrada.
 - Entende frases faladas ou escritas, como "2 cremes para mãos da Avon para a Maria". Na dúvida, pergunta. Nada é salvo sem conferir.
 - Clientes e o que cada um comprou.
+- Tela **Vendas**: quanto vendeu e o lucro por mês, ano ou desde o começo, gráfico mês a mês, produtos mais vendidos (por quantidade ou por lucro), quem mais comprou e produtos parados há mais de 2 meses.
 - Validade por lote (sai primeiro o que vence antes), aviso de estoque baixo e de vencimento.
 - Histórico com desfazer, fotos e backup em arquivo.
+
+## Como o lucro é calculado
+**Lucro = vendido − custo dos produtos vendidos − perdas e quebras.**
+- O custo de cada peça é o que estava gravado na venda; se não havia, o custo atual do produto. Sem nenhum dos dois, a tela avisa que o lucro real é menor (custo zero conta como zero).
+- Devolução de cliente tira o valor, o custo e a quantidade no mês em que aconteceu.
+- Uso próprio aparece à parte e não entra na conta. Movimentações desfeitas são ignoradas.
+- A comparação de um mês ou ano ainda em andamento usa o mesmo trecho do período anterior (até o mesmo dia).
+
+A fonte é a Atkinson Hyperlegible Next (licença OFL, em `www/fontes/`).
 
 O mesmo código pode estar em mais de um produto (etiqueta de joia): nesse caso o app pergunta qual é.
 
@@ -38,3 +48,6 @@ O arquivo sai em `android/app/build/outputs/apk/release/`. A cada versão nova, 
 - Voz com e sem internet. Sem internet, o português precisa estar baixado no Android; no Android 12 ou mais novo o app tenta primeiro a voz do próprio aparelho.
 - Enviar o backup ao Google Drive ou WhatsApp e recuperar.
 - Foto pela câmera e campo de validade.
+
+## Fonte
+`www/fontes/atkinson.woff2` é a Atkinson Hyperlegible Next (licença OFL, na mesma pasta), adaptada: o zero perdeu o corte no meio, para os preços ficarem mais limpos.
