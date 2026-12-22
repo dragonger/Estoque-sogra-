@@ -1,0 +1,5 @@
+node_modules/
+assinatura/
+*.apk
+*.keystore
+entrega/

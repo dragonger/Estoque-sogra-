@@ -1,0 +1,75 @@
+// Guarda tudo dentro do celular (IndexedDB). Produtos, clientes e movimentacoes ficam tambem na memoria.
+let bd;
+export const dados = { produtos: new Map(), clientes: new Map(), operacoes: [], config: {} };
+
+const pedir = (r) => new Promise((ok, erro) => { r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
+const LOJAS = ['produtos', 'clientes', 'operacoes', 'fotos', 'config'];
+
+function transacao(fazer) {
+  return new Promise((ok, erro) => {
+    const t = bd.transaction(LOJAS, 'readwrite', { durability: 'strict' });
+    t.oncomplete = () => ok();
+    t.onerror = t.onabort = () => erro(t.error || new Error('Não consegui gravar no celular.'));
+    try { fazer((loja) => t.objectStore(loja)); } catch (e) { t.abort(); erro(e); }
+  });
+}
+
+export async function abrir() {
+  const r = indexedDB.open('meu-estoque', 1);
+  r.onupgradeneeded = () => { for (const l of LOJAS) r.result.createObjectStore(l, { keyPath: l === 'fotos' || l === 'config' ? 'k' : 'id' }); };
+  bd = await pedir(r);
+  navigator.storage?.persist?.().catch(() => {});
+  await carregar();
+}
+
+async function carregar() {
+  const t = bd.transaction(LOJAS);
+  const [p, c, o, f] = await Promise.all(['produtos', 'clientes', 'operacoes', 'config'].map((l) => pedir(t.objectStore(l).getAll())));
+  dados.produtos = new Map(p.map((x) => [x.id, x]));
+  dados.clientes = new Map(c.map((x) => [x.id, x]));
+  dados.operacoes = o.sort((a, b) => b.data.localeCompare(a.data));
+  dados.config = Object.fromEntries(f.map((x) => [x.k, x.v]));
+}
+
+/** Grava tudo de uma vez: ou entra tudo, ou nao entra nada. A memoria so muda depois de gravado. */
+export async function gravar({ produtos = [], clientes = [], operacoes = [], fotos = {}, config = {}, apagarProdutos = [], apagarClientes = [] }) {
+  await transacao((loja) => {
+    produtos.forEach((x) => loja('produtos').put(x));
+    clientes.forEach((x) => loja('clientes').put(x));
+    operacoes.forEach((x) => loja('operacoes').put(x));
+    for (const [k, v] of Object.entries(fotos)) v ? loja('fotos').put({ k, v }) : loja('fotos').delete(k);
+    for (const [k, v] of Object.entries(config)) loja('config').put({ k, v });
+    apagarProdutos.forEach((id) => { loja('produtos').delete(id); loja('fotos').delete(id); });
+    apagarClientes.forEach((id) => loja('clientes').delete(id));
+  });
+  produtos.forEach((x) => dados.produtos.set(x.id, x));
+  clientes.forEach((x) => dados.clientes.set(x.id, x));
+  apagarProdutos.forEach((id) => dados.produtos.delete(id));
+  apagarClientes.forEach((id) => dados.clientes.delete(id));
+  for (const o of operacoes) {
+    const i = dados.operacoes.findIndex((x) => x.id === o.id);
+    if (i >= 0) dados.operacoes[i] = o; else dados.operacoes.unshift(o);
+  }
+  dados.operacoes.sort((a, b) => b.data.localeCompare(a.data));
+  Object.assign(dados.config, config);
+}
+
+export const foto = async (id) => (await pedir(bd.transaction('fotos').objectStore('fotos').get(id)))?.v || null;
+
+export async function exportar() {
+  const fotos = await pedir(bd.transaction('fotos').objectStore('fotos').getAll());
+  return {
+    formato: 'meu-estoque', versao: 1, data: new Date().toISOString(),
+    produtos: [...dados.produtos.values()], clientes: [...dados.clientes.values()], operacoes: dados.operacoes,
+    fotos: Object.fromEntries(fotos.map((f) => [f.k, f.v])),
+  };
+}
+
+export async function restaurar(b) {
+  await transacao((loja) => {
+    for (const l of ['produtos', 'clientes', 'operacoes', 'fotos']) loja(l).clear();
+    for (const l of ['produtos', 'clientes', 'operacoes']) b[l].forEach((x) => loja(l).put(x));
+    for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
+  });
+  await carregar();
+}

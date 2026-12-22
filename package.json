@@ -1,0 +1,17 @@
+{
+  "name": "meu-estoque",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Estoque de joias, perfumes e cremes no celular, com leitor de codigo de barras e ditado",
+  "scripts": {
+    "test": "node --test testes/*.test.js",
+    "test:telas": "node testes/ponta-a-ponta.cjs",
+    "sincronizar": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  }
+}

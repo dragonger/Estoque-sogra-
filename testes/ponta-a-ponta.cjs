@@ -1,0 +1,53 @@
+const { chromium } = require('playwright'); const http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
+const W=path.join(__dirname,'../www'), S=fs.mkdtempSync(path.join(require('os').tmpdir(),'estoque-'))+'/';
+const srv=http.createServer((q,r)=>{const f=path.join(W,q.url==='/'?'index.html':q.url.split('?')[0]);if(!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(f)]||'text/plain'});r.end(fs.readFileSync(f))}).listen(8123);
+(async()=>{
+ const b=await chromium.launch(); const c=await b.newContext({viewport:{width:390,height:844},locale:'pt-BR',acceptDownloads:true}); const p=await c.newPage(); p.setDefaultTimeout(5000);
+ const erros=[]; p.on('pageerror',e=>erros.push(e.message)); p.on('console',m=>m.type()==='error'&&!/favicon|404/.test(m.text())&&erros.push(m.text()));
+ // finge o Android
+ await p.addInitScript(()=>{const L={};window.__cod='7891000000012';window.Capacitor={Plugins:{Leitor:{escanear:async()=>({codigo:window.__cod})},
+  DitadoVoz:{addListener:(e,f)=>{L[e]=f;return Promise.resolve({remove(){}})},iniciar:async()=>{setTimeout(()=>{L.estado({pronto:true});L.resultado({texto:window.__fala})},50)},parar:async()=>{},encerrar:async()=>{}}}}});
+ const foto=n=>p.screenshot({path:S+n+'.png'}); const t=s=>p.getByText(s,{exact:true}).first(); const btn=s=>p.getByRole('button',{name:s}).first();
+ const cad=async(nome,marca,cat,preco,q,val)=>{await p.fill('[name=nome]',nome);await p.fill('[name=marca]',marca);await p.fill('[name=categoria]',cat);await p.fill('[name=preco]',preco);await p.evaluate(()=>document.querySelector('details').open=true);await p.fill('[name=custo]','10');if(q!=null)await p.fill('[name=qtd]',q);if(val)await p.fill('[name=validade]',val);await btn('Salvar').click();await p.waitForSelector('text=No estoque')};
+ await p.goto('http://localhost:8123/');
+ await btn('Escanear produto').click(); await btn('Cadastrar este produto').click();
+ assert.equal(await p.inputValue('[name=codigos]'),'7891000000012'); await foto('1-cadastro');
+ await cad('Creme para mãos','Avon','Cremes','25,90','5','2027-01');
+ for(const a of [['Creme facial noite','Avon','Cremes','49,90','3'],['Batom vermelho','Avon','Maquiagem','19,90','4'],['Colar coração','Bravanel','Semijoias','89,90','2'],['Brinco argola <b>x</b>','Bravanel','Semijoias','59,90','1']]){await p.goto('http://localhost:8123/#/novo');await cad(...a)}
+ // voz: ambiguo + cliente novo
+ await btn('Início').click(); await btn('Falar ou escrever').click(); await p.evaluate(()=>window.__fala='2 cremes da Avon e um colar para a Joana');
+ await p.click('#mic'); await p.waitForFunction(()=>document.querySelector('#frase').value.length>5); await foto('2-voz'); await p.click('#mic');
+ await p.waitForSelector('text=Qual produto é?'); await foto('3-pergunta');
+ await btn('Confirmar venda').click(); await p.waitForSelector('text=Falta dizer qual'); assert(await p.locator('.item.falta.errado').count());
+ await p.locator('[data-a=itemEscolher]',{hasText:'mãos'}).click(); await foto('4-conferencia'); await p.locator('[data-a=qtd][data-d="1"]').first().click(); assert.equal(await p.evaluate(()=>document.activeElement.dataset.d),'1'); await p.locator('[data-a=qtd][data-d="-1"]').first().click(); await btn('Por nome').click(); assert(await p.evaluate(()=>document.querySelector('#tela').inert&&document.querySelector('#folha').contains(document.activeElement))); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(()=>document.activeElement.dataset.a),'itemNome');
+ assert.equal(await p.textContent('#total'),'R$ 141,70');
+ await btn('Confirmar venda').click(); await p.waitForSelector('.principal'); await foto('5-inicio');
+ // estoque insuficiente
+ await p.evaluate(()=>window.__fala='vendi 3 brincos para Joana'); await btn('Falar ou escrever').click(); await p.click('#mic'); await p.waitForFunction(()=>document.querySelector('#frase').value.length>5); await p.click('#mic');
+ await btn('Confirmar venda').click(); await p.waitForSelector('text=O estoque não bate'); await btn('Acertar e continuar').click(); await p.waitForSelector('.principal');
+ // aprende nome
+ await p.goto('http://localhost:8123/#/ditar'); await p.fill('#frase','chegaram 4 riniu'); await btn('Continuar').click(); await btn('Procurar').click(); await p.locator('#folha .linha',{hasText:'facial'}).click();
+ await btn('Confirmar entrada').click(); await p.waitForSelector('.principal');
+ await p.goto('http://localhost:8123/#/ditar'); await p.fill('#frase','chegaram 2 riniu'); await btn('Continuar').click(); await p.waitForSelector('text=tem 7 no estoque'); 
+ await p.reload(); await p.waitForSelector('text=tem 7 no estoque'); // rascunho sobrevive
+ await p.waitForTimeout(100); await foto('6-entrada'); await btn('Descartar').click(); await p.locator('#folha').getByRole('button',{name:'Descartar'}).click();
+ // produto novo no meio da venda
+ await p.goto('http://localhost:8123/#/ditar'); await p.fill('#frase','vendi 1 sabonete para Joana'); await btn('Continuar').click(); await btn('Cadastrar').click();
+ assert.equal(await p.inputValue('[name=nome]'),'Sabonete'); await p.fill('[name=preco]','8'); await btn('Salvar').click(); await p.waitForSelector('text=Confirmar venda'); assert.equal(await p.textContent('#total'),'R$ 8,00'); await btn('Confirmar venda').click(); await p.waitForSelector('.principal');
+ // historico e desfazer
+ await btn('Histórico').click(); await foto('7-historico'); await p.locator('.linha',{hasText:'Creme para mãos'}).first().click(); await btn('Desfazer esta').click(); await p.locator('#folha .btn.perigo').click(); await p.waitForSelector('text=Movimentação desfeita');
+ await btn('Produtos').click(); await foto('8-produtos'); await p.locator('.linha',{hasText:'mãos'}).click(); await p.waitForSelector('text=5 peças'); 
+ assert.equal(await p.evaluate(()=>window.voltarApp()),true);
+ // foto
+ await p.goto('http://localhost:8123/#/produtos'); await p.locator('.linha',{hasText:'mãos'}).click(); await btn('Editar').click(); await p.setInputFiles('#arqFoto',S+'5-inicio.png'); await p.waitForSelector('#previa:visible'); await btn('Salvar').click(); await p.waitForSelector('img.capa[src]'); await foto('9-produto');
+ // clientes
+ await btn('Clientes').click(); await p.locator('.linha',{hasText:'Joana'}).click(); await foto('10-cliente');
+ // backup e restauro
+ await btn('Mais').click(); const [d]=await Promise.all([p.waitForEvent('download'),btn('Fazer backup agora').click()]); await d.saveAs(S+'b.json'); await p.waitForTimeout(200);
+ const dump=()=>p.evaluate(()=>new Promise(o=>{const r=indexedDB.open('meu-estoque');r.onsuccess=()=>{const t=r.result.transaction(['produtos','operacoes','fotos']);const x={};for(const l of ['produtos','operacoes','fotos'])t.objectStore(l).getAll().onsuccess=e=>x[l]=e.target.result;t.oncomplete=()=>o(JSON.stringify(x))}}));
+ const antes=await dump(); await p.goto('http://localhost:8123/#/produtos'); await p.locator('.linha',{hasText:'Batom'}).click(); await btn('Editar').click(); await btn('Apagar produto').click(); await p.locator('#folha .btn.perigo').click(); await p.waitForSelector('text=Produto apagado'); assert.notEqual(await dump(),antes);
+ await btn('Mais').click(); await p.setInputFiles('#arqB',S+'b.json'); await foto('11-restaurar'); await btn('Recuperar').last?.call; await p.locator('#folha .btn').first().click(); await p.waitForSelector('text=Backup recuperado'); assert.equal(await dump(),antes);
+ await p.setInputFiles('#arqB',{name:'x.json',mimeType:'application/json',buffer:Buffer.from('oi')}); await p.waitForSelector('text=não é um backup');
+ await p.goto('http://localhost:8123/#/novo/789');await p.setViewportSize({width:320,height:640});await p.evaluate(()=>document.documentElement.style.fontSize='30px');await p.waitForTimeout(200);await foto('12-letra-grande');await p.goto('http://localhost:8123/#/inicio');await p.waitForTimeout(200);await foto('13-letra-grande');await p.evaluate(()=>document.documentElement.style.fontSize='');for(const r of ['inicio','produtos','movimento','ditar','mais','avisos','novo']){await p.goto('http://localhost:8123/#/'+r);await p.setViewportSize({width:320,height:640});const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);assert(o<=0,r+' transborda '+o)}
+ assert.deepEqual(erros,[]); console.log('E2E OK, capturas em '+S); await b.close(); srv.close();
+})().catch(e=>{console.error(e);process.exit(1)});

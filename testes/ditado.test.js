@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { entender } from '../www/js/ditado.js';
+
+const P = [
+  ['maos', 'Creme para mãos', 'Avon', 'Cremes'], ['facial', 'Creme facial noite', 'Avon', 'Cremes'],
+  ['kaiak', 'Kaiak 100 ml', 'Natura', 'Perfumes'], ['vip', '212 VIP', 'Carolina Herrera', 'Perfumes'],
+  ['dolce', 'Dolce e Gabbana Light Blue', '', 'Perfumes'], ['batom', 'Batom vermelho', 'Avon', 'Maquiagem'],
+  ['brinco', 'Brinco argola dourada', 'Bravanel', 'Semijoias'], ['anel', 'Anel solitário', 'Bravanel', 'Semijoias'],
+  ['colar', 'Colar coração', 'Bravanel', 'Semijoias'],
+].map(([id, nome, marca, categoria]) => ({ id, nome, marca, categoria }));
+const C = [['ms', 'Maria Silva'], ['mo', 'Maria Souza'], ['j', 'Joana'], ['cr', 'Dona Cristina']].map(([id, nome]) => ({ id, nome }));
+const ler = (f) => entender(f, P, C);
+const itens = (r) => r.itens.map((i) => [i.qtd, i.produto?.id ?? null]);
+
+const casos = [
+  ['2 cremes para mãos da Avon para a Joana', 'venda', [[2, 'maos']], 'j'],
+  ['Vendi dois batons vermelhos e três anéis solitários para Maria Silva', 'venda', [[2, 'batom'], [3, 'anel']], 'ms'],
+  ['vendi dois batons vermelhos três anéis solitários pra dona Cristina', 'venda', [[2, 'batom'], [3, 'anel']], 'cr'],
+  ['chegaram vinte e cinco caiaque', 'compra', [[25, 'kaiak']], null],
+  ['Adicionar 10 Kaiak 100ml', 'compra', [[10, 'kaiak']], null],
+  ['vendi um 212 vip para Joana', 'venda', [[1, 'vip']], 'j'],
+  ['vendi 212 vip para Joana', 'venda', [[1, 'vip']], 'j'],
+  ['vendi um dolce e gabbana e um colar coração para a Joana', 'venda', [[1, 'dolce'], [1, 'colar']], 'j'],
+  ['a Joana comprou um par de brincos argola', 'venda', [[1, 'brinco']], 'j'],
+  ['quebrou um colar', 'perda', [[1, 'colar']], null],
+  ['tirei um batom para uso próprio', 'uso', [[1, 'batom']], null],
+  ['chegou meia dúzia de batom', 'compra', [[6, 'batom']], null],
+  ['chegaram duas dúzias de colar', 'compra', [[24, 'colar']], null],
+  ['vendi para a Joana 2 batons e 1 colar', 'venda', [[2, 'batom'], [1, 'colar']], 'j'],
+  ['dar entrada em 5 brincos', 'compra', [[5, 'brinco']], null],
+  ['Vendi 2 batons, 1 colar.', 'venda', [[2, 'batom'], [1, 'colar']], null],
+  ['vendi creme para mãos', 'venda', [[1, 'maos']], null],
+  ['a Joana devolveu um anel', 'devolucao_cliente', [[1, 'anel']], 'j'],
+];
+for (const [f, motivo, its, cli] of casos) test(f, () => {
+  const r = ler(f);
+  assert.deepEqual([r.motivo, itens(r), r.cliente?.certo?.id ?? null], [motivo, its, cli]);
+});
+
+test('pergunta quando ha dois cremes da Avon', () => {
+  const r = ler('2 cremes da Avon para a Joana');
+  assert.equal(r.itens[0].produto, null);
+  assert.deepEqual(r.itens[0].opcoes.map((p) => p.id).sort(), ['facial', 'maos']);
+  assert.equal(r.itens[0].qtd, 2);
+});
+test('pergunta qual Maria', () => {
+  const r = ler('vendi um colar para Maria');
+  assert.equal(r.cliente.certo, null);
+  assert.deepEqual(r.cliente.opcoes.map((c) => c.id).sort(), ['mo', 'ms']);
+});
+test('cliente novo e produto novo saem com o nome falado', () => {
+  const r = ler('vendi 3 sabonetes de erva-doce para a Débora');
+  assert.equal(r.cliente.certo, null);
+  assert.equal(r.cliente.nome, 'Débora');
+  assert.equal(r.cliente.opcoes.length, 0);
+  assert.deepEqual([r.itens.length, r.itens[0].qtd, r.itens[0].produto, r.itens[0].opcoes.length], [1, 3, null, 0]);
+  assert.match(r.itens[0].nome, /sabonetes/i);
+});
+test('sem verbo e sem cliente nao adivinha entrada ou saida', () => assert.equal(ler('2 batons').tipo, null));
+test('precos', () => {
+  const v = (f) => ler(f).itens.map((i) => [i.qtd, i.produto?.id, i.valor]);
+  assert.deepEqual(v('vendi 2 batons por 50 reais para Joana'), [[2, 'batom', 2500]]);
+  assert.deepEqual(v('vendi 2 batons a 30 reais cada para Joana'), [[2, 'batom', 3000]]);
+  assert.deepEqual(v('vendi um colar por R$ 49,90 e 2 batons a R$ 20,00 cada para Joana'), [[1, 'colar', 4990], [2, 'batom', 2000]]);
+  assert.deepEqual(v('vendi um colar por cinquenta reais'), [[1, 'colar', 5000]]);
+});
+test('apelido ensinado resolve o nome dificil', () => {
+  const r = entender('vendi um riniu', [{ id: 'r', nome: 'Renew', apelidos: ['riniu'] }, ...P], C);
+  assert.equal(r.itens[0].produto.id, 'r');
+});
+test('frase vazia ou sem sentido nao quebra', () => { for (const f of ['', ' ', 'vendi', 'para', 'e e e', '5', ', , ,']) ler(f); });
