@@ -77,11 +77,93 @@ export const faltas = (itens, produtoPorId) => {
     .map((f) => ({ ...f, tem: estoque(f.produto), falta: f.qtd - estoque(f.produto) }));
 };
 
+// ---- kits: receita sem estoque proprio { id, nome, preco, itens: [{ produtoId, qtd }], apelidos } ----
+// Junta produto repetido e ignora o que foi apagado.
+function componentes(itens, produtoPorId) {
+  const total = new Map();
+  for (const i of itens || []) total.set(i.produtoId, (total.get(i.produtoId) || 0) + i.qtd);
+  return [...total].map(([id, qtd]) => ({ p: produtoPorId(id), qtd })).filter((c) => c.p);
+}
+
+export function somaKit(itens, produtoPorId) {
+  const c = componentes(itens, produtoPorId);
+  const somar = (campo) => (c.length && c.every((x) => x.p[campo] != null) ? c.reduce((s, x) => s + x.p[campo] * x.qtd, 0) : null);
+  return { preco: somar('preco'), custo: somar('custo') };
+}
+
+export const precoKit = (kit, produtoPorId) => kit.preco ?? somaKit(kit.itens, produtoPorId).preco;
+
+export function disponivelKit(kit, produtoPorId) {
+  const c = componentes(kit.itens, produtoPorId);
+  return c.length ? Math.min(...c.map((x) => Math.floor(estoque(x.p) / x.qtd))) : 0;
+}
+
+// Divide o preco de um kit entre os componentes (maior resto). BigInt para nao perder centavo.
+function repartir(valor, comps) {
+  const unit = comps.map(({ p }) => p.preco ?? p.custo ?? null);
+  const sabidos = unit.filter((v) => v != null);
+  const soma = sabidos.reduce((s, v) => s + BigInt(v), 0n);
+  // quem nao tem preco nem custo pesa a media dos outros (tudo vezes a quantidade de sabidos, para ficar inteiro)
+  let pesos = comps.map((c, k) => (unit[k] == null ? soma : BigInt(unit[k]) * BigInt(sabidos.length)) * BigInt(c.qtd));
+  if (!pesos.some((w) => w > 0n)) pesos = comps.map((c) => BigInt(c.qtd));
+  const total = pesos.reduce((s, w) => s + w, 0n);
+  const partes = pesos.map((w) => Number(BigInt(valor) * w / total));
+  const restos = pesos.map((w, k) => ({ k, r: BigInt(valor) * w % total })).sort((a, b) => (a.r > b.r ? -1 : a.r < b.r ? 1 : a.k - b.k));
+  let sobra = valor - partes.reduce((s, v) => s + v, 0);
+  for (const { k } of restos) { if (!sobra) break; partes[k]++; sobra--; }
+  return partes;
+}
+
+/** Abre os itens de kit do rascunho ({ kitId, qtd, valor }) em itens por produto. */
+export function abrirKits(itens, kitPorId, produtoPorId) {
+  const abertos = [], kits = [];
+  for (const i of itens) {
+    if (i.kitId == null) { abertos.push(i); continue; }
+    const kit = kitPorId(i.kitId);
+    if (!kit) throw new Error('Esse kit não existe mais.');
+    const comps = componentes(kit.itens, produtoPorId);
+    if (!comps.length) throw new Error(`O kit ${kit.nome} está sem produtos.`);
+    if (!Number.isInteger(i.qtd) || i.qtd <= 0) throw new Error('quantidade invalida');
+    const valor = i.valor ?? null;
+    const partes = valor == null ? null : repartir(valor, comps);
+    const indice = kits.push({ id: kit.id, nome: kit.nome, qtd: i.qtd, valor }) - 1;
+    comps.forEach((c, k) => {
+      const qtd = c.qtd * i.qtd;
+      const linha = (n, v) => abertos.push({ produtoId: c.p.id, qtd: n, valor: v, validade: null, kit: indice });
+      if (!partes) return linha(qtd, null);
+      // quando nao divide exato, algumas unidades levam 1 centavo a mais
+      const total = partes[k] * i.qtd, base = Math.floor(total / qtd), mais = total - base * qtd;
+      linha(qtd - mais, base);
+      if (mais) linha(mais, base + 1);
+    });
+  }
+  return { itens: abertos, kits };
+}
+
+/** Linhas para mostrar na tela: cada kit vira uma linha so, com os produtos dentro. */
+export function linhasOperacao(op) {
+  const linhas = [], porKit = new Map();
+  for (const i of op.itens) {
+    const kit = i.kit == null ? null : op.kits?.[i.kit];
+    if (!kit) { linhas.push({ nome: i.nome, qtd: i.qtd, valor: i.valor, itens: null }); continue; }
+    let k = porKit.get(i.kit);
+    if (!k) {
+      k = { linha: { nome: kit.nome, qtd: kit.qtd, valor: kit.valor, itens: [] }, prods: new Map() };
+      porKit.set(i.kit, k);
+      linhas.push(k.linha);
+    }
+    let p = k.prods.get(i.produtoId);
+    if (!p) { p = { nome: i.nome, qtd: 0 }; k.prods.set(i.produtoId, p); k.linha.itens.push(p); }
+    p.qtd += i.qtd;
+  }
+  return linhas;
+}
+
 /**
  * Aplica uma movimentacao. Nao altera o que recebe: devolve { operacao, produtos } para gravar juntos.
- * itens: [{ produtoId, qtd, valor (centavos por unidade), validade }]
+ * itens: [{ produtoId, qtd, valor (centavos por unidade), validade, kit (indice em kits, opcional) }]
  */
-export function aplicar({ motivo, itens, cliente = null, data = new Date().toISOString() }, produtoPorId) {
+export function aplicar({ motivo, itens, kits, cliente = null, data = new Date().toISOString() }, produtoPorId) {
   const m = MOTIVOS[motivo];
   if (!m) throw new Error('motivo desconhecido');
   if (!itens.length) throw new Error('sem itens');
@@ -100,12 +182,15 @@ export function aplicar({ motivo, itens, cliente = null, data = new Date().toISO
       lotes = r.tirados;
     }
     mudados.set(p.id, p);
-    return { produtoId: p.id, nome: p.nome, qtd: i.qtd, valor: i.valor ?? null, custo: p.custo ?? null, lotes };
+    const g = { produtoId: p.id, nome: p.nome, qtd: i.qtd, valor: i.valor ?? null, custo: p.custo ?? null, lotes };
+    if (i.kit != null) g.kit = i.kit;
+    return g;
   });
   return {
     operacao: {
       id: novoId(), data, tipo: m.tipo, motivo,
       clienteId: cliente?.id || null, clienteNome: cliente?.nome || null, itens: gravados,
+      ...(kits?.length ? { kits } : {}),
     },
     produtos: [...mudados.values()],
   };
@@ -208,6 +293,7 @@ function somar(produtos, operacoes, ini, fim) {
   const porId = new Map(produtos.map((p) => [p.id, p]));
   const r = { vendas: 0, pecas: 0, receita: 0, custo: 0, perdas: 0, usoProprio: 0, semCliente: 0 };
   const prods = new Map(), clis = new Map(), perdidos = new Map(); // perdidos: perda sem custo conhecido
+  const kits = new Map();
   for (const o of feitas(operacoes)) {
     const d = new Date(o.data);
     if (d < ini || d >= fim) continue;
@@ -215,6 +301,12 @@ function somar(produtos, operacoes, ini, fim) {
     if (!sinal && o.motivo !== 'perda' && o.motivo !== 'uso') continue;
     if (sinal === 1) r.vendas++;
     let totalOp = 0;
+    const daOp = !sinal ? [] : (o.kits || []).map((k) => {
+      const x = kits.get(k.id) || { id: k.id, nome: k.nome, qtd: 0, receita: 0, custo: 0, semCusto: 0 };
+      x.qtd += sinal * k.qtd;
+      kits.set(k.id, x);
+      return x;
+    });
     for (const i of o.itens) {
       const custo = i.custo ?? porId.get(i.produtoId)?.custo ?? null;
       if (o.motivo === 'perda') {
@@ -225,6 +317,11 @@ function somar(produtos, operacoes, ini, fim) {
       if (o.motivo === 'uso') { r.usoProprio += (custo || 0) * i.qtd; continue; }
       const q = sinal * i.qtd, valor = (i.valor || 0) * q;
       totalOp += valor;
+      const k = i.kit == null ? null : daOp[i.kit];
+      if (k) {
+        k.receita += valor;
+        if (custo == null) k.semCusto += q; else k.custo += custo * q;
+      }
       r.pecas += q;
       r.receita += valor;
       const x = prods.get(i.produtoId) || { id: i.produtoId, nome: porId.get(i.produtoId)?.nome ?? i.nome, qtd: 0, receita: 0, custo: 0, semCusto: 0, receitaSemCusto: 0, semPreco: 0 };
@@ -242,7 +339,7 @@ function somar(produtos, operacoes, ini, fim) {
     clis.set(o.clienteId, c);
   }
   r.lucro = r.receita - r.custo - r.perdas;
-  return { r, prods: [...prods.values()], clis: [...clis.values()], perdidos };
+  return { r, prods: [...prods.values()], clis: [...clis.values()], perdidos, kits: [...kits.values()] };
 }
 
 // Com estoque, sem venda e sem entrada ha 60 dias ou mais. Nao depende do periodo escolhido.
@@ -269,7 +366,7 @@ function parados(produtos, operacoes, hoje, limite = 60) {
 export function painel(produtos, clientes, operacoes, { tipo = 'mes', ref }, hoje = new Date()) {
   ref ||= hoje;
   const { ini, fim } = periodo(tipo, ref);
-  const { r, prods, clis, perdidos } = somar(produtos, operacoes, ini, fim);
+  const { r, prods, clis, perdidos, kits } = somar(produtos, operacoes, ini, fim);
   const nomes = new Map(clientes.map((c) => [c.id, c.nome]));
   const lista = (campo) => prods.filter((p) => p[campo] > 0).map((p) => ({ id: p.id, nome: p.nome }));
 
@@ -287,6 +384,8 @@ export function painel(produtos, clientes, operacoes, { tipo = 'mes', ref }, hoj
     semPreco: { produtos: lista('semPreco') },
     produtos: prods.filter((p) => p.qtd > 0).map((p) => ({ id: p.id, nome: p.nome, qtd: p.qtd, receita: p.receita, lucro: p.semCusto > 0 ? null : p.receita - p.custo })),
     clientes: clis.filter((c) => c.compras > 0).map((c) => ({ ...c, nome: nomes.get(c.id) ?? c.nome })).sort((a, b) => b.total - a.total),
+    kits: kits.filter((k) => k.qtd > 0).map((k) => ({ id: k.id, nome: k.nome, qtd: k.qtd, receita: k.receita, lucro: k.semCusto > 0 ? null : k.receita - k.custo }))
+      .sort((a, b) => b.qtd - a.qtd || b.receita - a.receita),
     parados: parados(produtos, operacoes, hoje),
   };
 }
@@ -324,6 +423,10 @@ export function validarBackup(b) {
     if (!Array.isArray(b[k]) || b[k].some((x) => !x || typeof x.id !== 'string')) throw new Error('O arquivo de backup está danificado.');
   if (b.produtos.some((p) => typeof p.nome !== 'string' || !Array.isArray(p.lotes) || p.lotes.some((l) => !Number.isInteger(l.qtd) || l.qtd < 0)))
     throw new Error('O arquivo de backup está danificado.');
+  // backup antigo nao tem kits
+  const kitRuim = (k) => !k || typeof k.id !== 'string' || typeof k.nome !== 'string' || !Array.isArray(k.itens)
+    || k.itens.some((i) => !i || typeof i.produtoId !== 'string' || !Number.isInteger(i.qtd) || i.qtd <= 0);
+  if (b.kits != null && (!Array.isArray(b.kits) || b.kits.some(kitRuim))) throw new Error('O arquivo de backup está danificado.');
   if (b.operacoes.some((o) => !Array.isArray(o.itens) || !MOTIVOS[o.motivo])) throw new Error('O arquivo de backup está danificado.');
   return b;
 }

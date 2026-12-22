@@ -70,3 +70,12 @@ test('apelido ensinado resolve o nome dificil', () => {
   assert.equal(r.itens[0].produto.id, 'r');
 });
 test('frase vazia ou sem sentido nao quebra', () => { for (const f of ['', ' ', 'vendi', 'para', 'e e e', '5', ', , ,']) ler(f); });
+
+// kits entram junto com os produtos, sem marca, categoria nem codigos
+const K = [{ id: 'kit', nome: 'Kit Dia das Mães', apelidos: [], itens: [{ produtoId: 'maos', qtd: 1 }], preco: 8000 }];
+test('acha o kit falado', () => {
+  const v = (f) => { const r = entender(f, [...P, ...K], C); return [r.motivo, itens(r), r.itens.map((i) => i.valor), r.cliente?.certo?.id ?? null]; };
+  assert.deepEqual(v('vendi 1 kit dia das mães para a Joana'), ['venda', [[1, 'kit']], [null], 'j']);
+  assert.deepEqual(v('vendi 2 kits dia das mães por 80 reais cada'), ['venda', [[2, 'kit']], [8000], null]);
+  assert.deepEqual(v('vendi um kit dia das mães e um batom'), ['venda', [[1, 'kit'], [1, 'batom']], [null, null], null]);
+});

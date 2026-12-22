@@ -157,3 +157,18 @@ h2+.escolha{margin-bottom:12px}
 .selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 /* telas estreitas: menos espaco para o desenho, mais para o nome */
 @media (max-width:360px){.linha{gap:10px;padding-inline:10px}.linha .mini{width:40px;height:40px}.seletor{gap:0}.seletor strong{font-size:1rem}}
+/* kits */
+.topo.quebra{flex-wrap:wrap}
+.topo.quebra h1{flex:1 0 auto}
+.acoes{display:flex;gap:14px;margin-left:auto}
+.acoes .link{white-space:nowrap}
+.item header>div{min-width:0}
+.item>.link{margin:4px 0 -8px}
+#fk h2{margin-top:10px}
+#itensKit .vazio{padding:12px}
+/* legenda em duas linhas deixa o nome do kit respirar */
+.qtd.monta small{white-space:normal;width:4.4em;margin-left:auto;line-height:1.2}
+.conta button{line-height:1}
+/* escanear, por nome e kit: desenho em cima para caberem os tres; com letra grande viram uma coluna */
+.atalhos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,5rem),1fr));gap:8px}
+.atalhos .btn{flex-direction:column;gap:4px;padding:10px 2px}

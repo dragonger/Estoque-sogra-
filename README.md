@@ -6,6 +6,7 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Escaneia o código de barras (funciona sem internet) para cadastrar, vender, tirar ou dar entrada.
 - Novo na 1.2: escanear dentro do cadastro (com aviso se o código já for de outro produto), buscar pelo código na tela Produtos e tirar a foto pela câmera ou escolher da galeria.
 - Entende frases faladas ou escritas, como "2 cremes para mãos da Avon para a Maria". Na dúvida, pergunta. Nada é salvo sem conferir.
+- Novo na 1.3: kits montados com vários produtos, com preço próprio; na venda o estoque de cada produto baixa junto.
 - Clientes e o que cada um comprou.
 - Tela **Vendas**: quanto vendeu e o lucro por mês, ano ou desde o começo, gráfico mês a mês, produtos mais vendidos (por quantidade ou por lucro), quem mais comprou e produtos parados há mais de 2 meses.
 - Validade por lote (sai primeiro o que vence antes), aviso de estoque baixo e de vencimento.
