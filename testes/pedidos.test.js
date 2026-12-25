@@ -159,3 +159,14 @@ test('validacao dos pedidos no backup', () => {
   for (const ruim of [{}, [null], [{ ...novo, estado: 'toString' }], [{ ...novo, itens: [{}] }], [{ ...ap, fechado: null }], [{ ...ap, reservaAte: null }], [{ ...novo, codigo: '1' }]])
     assert.equal(P.pedidosValidos(ruim), false);
 });
+
+test('renovar recomeca os 7 dias; preco diferente fica em outra linha', () => {
+  const c = cena([prod('a', 5)]);
+  const novo = c.pedir([{ produtoId: 'a', qtd: 1, preco: 1000 }, { produtoId: 'a', qtd: 1, preco: 800 }, { produtoId: 'a', qtd: 2, preco: 800 }]);
+  assert.deepEqual(novo.itens.map((i) => [i.qtd, i.preco]), [[1, 1000], [3, 800]]);
+  assert.equal(P.totalPedido(novo), 3400);
+  assert.throws(() => P.renovar(novo), /"Novo"/);
+  const p = P.renovar(P.aprovar(novo, c, undefined, HOJE), new Date(2027, 0, 5, 10));
+  assert.deepEqual([P.vencidas([p], new Date(2027, 0, 11)).length, P.vencidas([p], new Date(2027, 0, 13)).length], [0, 1]);
+  assert.deepEqual(['+55 (11) 98888-7777', '011 8888-7777', '55 98888-7777', null].map(P.telefoneInteiro), ['11988887777', '1188887777', '55988887777', '']);
+});

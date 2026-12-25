@@ -1,0 +1,223 @@
+// Telas de pedidos e reservas. As regras ficam em pedidos.js; aqui so tela e gravacao.
+import * as N from './nucleo.js';
+import * as P from './pedidos.js';
+import { dados, gravar } from './banco.js';
+
+export const pedidos = () => [...dados.pedidos.values()];
+const pedido = (id) => dados.pedidos.get(id);
+const primeiro = (p) => p.nome.split(/\s+/)[0];
+const MOTIVOS = ['A peça acabou', 'Não consigo entregar', 'Não consegui falar com a pessoa', 'A pessoa desistiu'];
+const RECEBER = { entregar: 'entregar', retirar: 'vai retirar' };
+
+/** c: apoio de tela que vem de app.js. Acrescenta telas em T e acoes em A. */
+export function ligarPedidos(c) {
+  const { T, A, I, h, cru, esc, tela, reais, plural, produto, kit, cliente, miniP, miniK, miniDe, conteudoKit, dataHora, diaNome, hora, avisar, perguntar, folha, tentar, desenhar, vai, troca, chip, chipOk, campoF, at, passo } = c;
+  const ctx = () => ({ pedidos: pedidos(), produtoPorId: produto, kitPorId: kit });
+  let aba = 'novos', escolha = null;
+  const guardar = { obs: '', entrega: 'retirar', telefone: '' };
+
+  const quando = (d) => `${diaNome(d)}, ${hora(d)}`;
+  const diaMes = (d) => new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  const vao = (p) => (['aprovado', 'entregue', 'cancelado'].includes(p.estado) ? p.itens.filter((i) => i.qtdAprovada) : p.itens);
+  const qtdDe = (i) => i.qtdAprovada ?? i.qtd;
+  const contar = (l) => plural(l.reduce((s, i) => s + qtdDe(i), 0), 'item', 'itens');
+  const mini = (i) => (i.kitId ? (kit(i.kitId) ? miniK(kit(i.kitId)) : miniP({ id: i.kitId, nome: i.nome })) : miniDe(i.produtoId, i.nome));
+  const vencida = (p) => P.vencidas([p]).length > 0;
+  const faltaNoEstoque = () => new Set(P.conflitos(pedidos(), produto).map((x) => x.id));
+  const comFalta = (p, faltam) => p.estado === 'aprovado' && p.fechado.itens.some((i) => faltam.has(i.produtoId));
+  const linhaIt = (i, q, extra = '') => h`<div class="it centro">${mini(i)}<div class="info"><b class="t">${q > 1 ? q + ' ' : ''}${i.nome}</b>${i.kitId && kit(i.kitId) ? h`<small>${conteudoKit(kit(i.kitId))}</small>` : ''}${extra}</div>${i.preco == null ? '' : h`<span class="dir">${reais(i.preco * q)}</span>`}</div>`;
+  const bilhete = (icone, forte, texto, cls = '') => h`<div class="bilhete ${cls}">${icone}<div><b>${forte}</b> ${texto}</div></div>`;
+  const ordem = (a, b) => b.criado.localeCompare(a.criado);
+
+  const SELO = { recusado: 'Recusado', cancelado: 'Reserva cancelada' };
+  function cartao(p, faltam) {
+    const l = vao(p), total = P.totalPedido(p);
+    const selos = [
+      p.estado === 'novo' && P.daParaAtender(p, ctx()).some((n, k) => n < p.itens[k].qtd) && h`<span class="selo ruim">Falta peça para este pedido</span>`,
+      comFalta(p, faltam) && h`<span class="selo ruim">Falta peça no estoque</span>`,
+      vencida(p) && h`<span class="selo">Guardado desde ${diaMes(new Date(new Date(p.reservaAte) - P.DIAS_RESERVA * 864e5))}</span>`,
+      SELO[p.estado] && h`<span class="selo">${SELO[p.estado]}</span>`,
+    ].filter(Boolean);
+    return h`<button type="button" class="cart ${p.estado}" data-ir="pedido/${p.id}"><span class="l1"><b>${p.nome}</b>${I.seta}</span><small>${quando(p.criado)} · ${contar(l)} · ${RECEBER[p.entrega]}</small><span class="minis">${l.slice(0, 3).map(mini)}${l.length > 3 ? h`<b>+${l.length - 3}</b>` : ''}${total ? h`<span class="preco">${reais(total)}</span>` : ''}</span>${selos}</button>`;
+  }
+  const grupo = (titulo, l, faltam) => (l.length ? h`<h2>${titulo}</h2>${l.map((p) => cartao(p, faltam))}` : '');
+
+  T.pedidos = () => {
+    const todos = pedidos().sort(ordem), de = (...e) => todos.filter((p) => e.includes(p.estado)), faltam = faltaNoEstoque();
+    const novos = de('novo').reverse(), res = de('aprovado').reverse(), fim = de('entregue'), nao = de('recusado', 'cancelado');
+    const corpo = {
+      novos: novos.length ? novos.map((p) => cartao(p, faltam)) : h`<p class="vazio">Nenhum pedido novo.${todos.length ? '' : ' Quando alguém pedir uma peça para buscar ou receber depois, anote aqui. A peça fica guardada e só vira venda na entrega.'}</p>`,
+      reservados: res.length ? h`${grupo('Separar e entregar', res, faltam)}` : h`<p class="vazio">Nada reservado agora.</p>`,
+      entregues: fim.length || nao.length ? h`${grupo('Entregues', fim, faltam)}${grupo('Não deram certo', nao, faltam)}` : h`<p class="vazio">Nenhuma entrega ainda.</p>`,
+    }[aba];
+    const abas = [['novos', 'Novos', novos.length], ['reservados', 'Reservados', res.length], ['entregues', 'Entregues', 0]];
+    return h`<div class="pg"><h1>Pedidos</h1><div class="seg depois">${abas.map(([k, n, q]) => chip(k === aba, `data-a="abaPedidos" data-c="${k}"`, h`${n}${q ? h`<span class="n">${q}</span>` : ''}`))}</div>${corpo}</div>`;
+  };
+  T.pedidos.base = () => h`<button class="bt pri cheio" data-a="anotarPedido">${I.mais}Anotar pedido</button>`;
+
+  const botaoZap = (p, texto, nome) => (P.chaveTelefone(p.telefone)
+    ? h`<a class="bt cheio depois" target="_blank" rel="noopener" href="https://wa.me/55${P.telefoneInteiro(p.telefone)}?text=${encodeURIComponent(texto)}">${I.zap}${nome}</a>` : '');
+  T.pedido = (id) => {
+    const p = pedido(id);
+    if (!p) return T.sumiu();
+    const caixa = (corpo) => h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Voltar</button></div><h1>${p.nome}</h1>
+      <p><small>Pedido ${p.codigo} · ${quando(p.criado)}</small></p><p>${p.telefone ? h`${p.telefone} · ` : ''}<b>${p.entrega === 'entregar' ? 'Quer receber' : 'Vai retirar'}</b></p>
+      ${p.obs ? h`<div class="bilhete amarelo"><div>“${p.obs}”</div></div>` : ''}${corpo}</div>`;
+    const oi = `Oi, ${primeiro(p)}! `;
+    if (p.estado === 'novo') {
+      const da = P.daParaAtender(p, ctx()), falta = da.some((n, k) => n < p.itens[k].qtd), zero = da.every((n) => !n);
+      const est = (i, k) => (da[k] < i.qtd ? h`<span class="zero forte">${da[k] ? `Só dá para guardar ${da[k]}` : 'Não tem livre'}</span>` : h`<small>Tem livre</small>`);
+      return caixa(h`${falta ? bilhete(I.sino, zero ? 'Não tem peça livre para este pedido.' : 'Falta peça.', 'Já está guardada para outra pessoa ou acabou.', 'ruim') : ''}
+        <h2>Itens</h2>${p.itens.map((i, k) => linhaIt(i, i.qtd, est(i, k)))}<p class="depois"><small>Ao reservar, as peças ficam guardadas. O estoque só baixa na entrega.</small></p>${botaoZap(p, `${oi}Recebi seu pedido.`, 'Chamar no WhatsApp')}`);
+    }
+    const itens = h`<h2>Itens</h2>${vao(p).map((i) => linhaIt(i, qtdDe(i)))}`;
+    const fora = p.itens.filter((i) => i.qtdAprovada != null && i.qtdAprovada < i.qtd);
+    const foraH = fora.length ? h`<h2>Ficou de fora</h2>${fora.map((i) => linhaIt({ ...i, preco: null }, i.qtd - i.qtdAprovada))}` : '';
+    if (p.estado === 'aprovado') {
+      return caixa(h`${comFalta(p, faltaNoEstoque()) ? bilhete(I.sino, 'Falta peça no estoque.', 'Alguma saiu depois da reserva. Corrija a quantidade do produto ou cancele esta reserva.', 'ruim') : ''}
+        ${vencida(p) ? h`${bilhete(I.sino, 'Passou do prazo.', `Estava guardado até ${diaMes(p.reservaAte)}. A reserva continua até você decidir.`, 'amarelo')}<button class="bt cheio depois" data-a="renovarPedido" data-id="${id}">Guardar por mais ${P.DIAS_RESERVA} dias</button>`
+        : bilhete(I.sacola, `Guardado para ${primeiro(p)} até ${diaMes(p.reservaAte)}.`, 'Só vira venda quando você confirmar a entrega.')}
+        ${itens}${foraH}${botaoZap(p, `${oi}Seu pedido está separado. Quando fica bom para você?`, 'Combinar a entrega')}`);
+    }
+    const frase = { entregue: 'Entregue. Já está nas suas vendas.', recusado: 'Você recusou este pedido.', cancelado: 'Você cancelou a reserva.' }[p.estado];
+    return caixa(h`<div class="bilhete"><div><b>${frase}</b>${p.motivo ? h`<br>${p.motivo}` : ''}</div></div>${itens}${foraH}${p.estado === 'entregue' ? h`<button class="bt cheio depois" data-a="desfazerEntrega" data-id="${id}">Desfazer entrega</button>` : ''}`);
+  };
+  T.pedido.base = (id) => {
+    const p = pedido(id);
+    if (!p || !['novo', 'aprovado'].includes(p.estado)) return '';
+    const total = (t) => h`<div class="total"><span>${t}</span><strong>${reais(P.totalPedido(p))}</strong></div>`;
+    if (p.estado === 'aprovado') return h`${total('Vai receber')}<button class="bt pri cheio" data-a="entregarPedido" data-id="${id}">Confirmar entrega</button><button class="bt txt cheio" data-a="cancelarPedido" data-id="${id}">Cancelar reserva</button>`;
+    const da = P.daParaAtender(p, ctx());
+    if (da.every((n) => !n)) return h`${total('Total')}<button class="bt pri cheio" data-a="recusarPedido" data-id="${id}">Recusar pedido</button>`;
+    if (da.some((n, k) => n < p.itens[k].qtd)) return h`${total('Total')}<button class="bt pri cheio" data-ir="escolher/${id}">Escolher o que reservar</button><button class="bt txt cheio" data-a="recusarPedido" data-id="${id}">Recusar pedido</button>`;
+    return h`${total('Total')}<button class="bt pri cheio" data-a="aprovarPedido" data-id="${id}">Reservar tudo</button><div class="bts depois"><button class="bt" data-ir="escolher/${id}">Escolher itens</button><button class="bt txt" data-a="recusarPedido" data-id="${id}">Recusar</button></div>`;
+  };
+
+  // aprovar so uma parte
+  const doEscolher = (id) => {
+    const p = pedido(id), da = P.daParaAtender(p, ctx());
+    if (escolha?.id !== id) escolha = { id, q: [...da] };
+    escolha.q = escolha.q.map((q, k) => Math.min(q, da[k]));
+    return { p, da, q: escolha.q };
+  };
+  T.escolher = (id) => {
+    if (pedido(id)?.estado !== 'novo') return T.pedido(id);
+    const { p, da, q } = doEscolher(id);
+    return h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Pedido</button></div><h1>O que você vai guardar?</h1>
+      ${p.itens.map((i, k) => h`<div class="it centro"><label class="marcar"><input type="checkbox" id="marca${k}" data-k="${k}" ${cru(q[k] ? 'checked' : '')} ${cru(da[k] ? '' : 'disabled')}>${mini(i)}<span class="info"><b class="t">${i.nome}</b><small>${i.preco == null ? 'Sem preço' : reais(i.preco)}${i.qtd > 1 ? ` · pediu ${i.qtd}` : ''}</small>${da[k] < i.qtd ? h`<span class="zero forte">${da[k] ? `Só dá para guardar ${da[k]}` : 'Não tem livre'}</span>` : ''}</span></label>${i.qtd > 1 && q[k] ? h`<div class="linha2 direita">${passo(`data-a="escolherQtd" data-k="${k}" data-d="-1"`, `data-a="escolherQtd" data-k="${k}" data-d="1"`, h`<b>${q[k]}</b>`, i.nome)}</div>` : ''}</div>`)}</div>`;
+  };
+  T.escolher.base = (id) => {
+    if (pedido(id)?.estado !== 'novo') return T.pedido.base(id);
+    const { p, q } = doEscolher(id), n = q.reduce((a, b) => a + b, 0);
+    return h`<div class="total"><span>${n} de ${plural(p.itens.reduce((s, i) => s + i.qtd, 0), 'item', 'itens')}</span><strong>${reais(p.itens.reduce((s, i, k) => s + (i.preco || 0) * q[k], 0))}</strong></div><button class="bt pri cheio" data-a="reservarEscolha" data-id="${id}">${n ? `Reservar ${plural(n, 'item', 'itens')}` : 'Marque pelo menos um'}</button>`;
+  };
+  T.escolher.depois = () => {
+    for (const x of tela.querySelectorAll('.marcar input')) x.onchange = () => { escolha.q[x.dataset.k] = x.checked ? P.daParaAtender(pedido(escolha.id), ctx())[x.dataset.k] : 0; desenhar(true); };
+  };
+  T.escolher.sair = () => { escolha = null; };
+
+  // ---------- da sacola para o pedido ----------
+  const semPeca = () => {
+    const { itens } = N.abrirKits(c.rasc().itens, kit, produto);
+    return P.emFalta(itens, P.reservas(pedidos()), produto);
+  };
+  T.guardar = () => {
+    const r = c.rasc();
+    if (!r.itens.length || r.motivo !== 'venda' || r.itens.some((i) => !i.kitId && !produto(i.produtoId))) return T.movimento();
+    const falta = semPeca(), cli = cliente(r.clienteId);
+    return h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Sacola</button></div><h1>Guardar para quem?</h1>
+      <div class="depois">${c.quemChips()}</div>
+      ${cli?.telefone ? h`<p class="depois">Telefone: ${cli.telefone}</p>` : campoF('Telefone', at({ id: 'telPedido', type: 'tel', inputmode: 'tel', maxlength: 30, value: guardar.telefone }), '(se quiser, para o WhatsApp)')}
+      <h2>Como vai receber?</h2><div class="chips">${chipOk(guardar.entrega === 'retirar', 'data-a="comoRecebe" data-c="retirar"', 'Vem buscar')}${chipOk(guardar.entrega === 'entregar', 'data-a="comoRecebe" data-c="entregar"', 'Eu entrego')}</div>
+      <div class="campo-f"><label>Observação <small>(se tiver)</small><textarea class="caixa obs" id="obsPedido" maxlength="300">${guardar.obs}</textarea></label></div>
+      ${falta.length ? h`<p class="nota ruim">Não dá para reservar agora. ${falta.map((f) => `${f.produto.nome}: livre ${f.livre}, pedido ${f.qtd}.`).join(' ')} Você pode só anotar e reservar quando chegar.</p>` : h`<p class="nota">As peças ficam guardadas por ${P.DIAS_RESERVA} dias. O estoque só baixa quando você confirmar a entrega.</p>`}</div>`;
+  };
+  T.guardar.base = () => {
+    const r = c.rasc();
+    if (!r.itens.length || r.motivo !== 'venda' || r.itens.some((i) => !i.kitId && !produto(i.produtoId))) return T.movimento.base();
+    return semPeca().length ? h`<button class="bt pri cheio" data-a="criarPedido">Só anotar o pedido</button>`
+      : h`<button class="bt pri cheio" data-a="criarPedido" data-c="reservar">Reservar ${plural(r.itens.reduce((s, i) => s + i.qtd, 0), 'item', 'itens')}</button><button class="bt txt cheio" data-a="criarPedido">Só anotar, sem reservar</button>`;
+  };
+  T.guardar.depois = () => {
+    const o = tela.querySelector('#obsPedido'), t = tela.querySelector('#telPedido');
+    if (o) o.oninput = () => { guardar.obs = o.value; };
+    if (t) t.oninput = () => { guardar.telefone = t.value; };
+  };
+  const limparGuardar = () => Object.assign(guardar, { obs: '', entrega: 'retirar', telefone: '' });
+
+  // grava o pedido mudado e mostra
+  const salvar = (p, recado) => tentar(async () => { await gravar({ pedidos: [p()] }); recado(); });
+  const reservar = (id, qs) => salvar(() => P.aprovar(pedido(id), ctx(), qs), () => {
+    aba = 'reservados';
+    if (location.hash.startsWith('#/escolher')) c.voltar(); else desenhar();
+    avisar(`Reservado para ${primeiro(pedido(id))}.`);
+  });
+  Object.assign(A, {
+    abaPedidos: (d) => { aba = d.c; desenhar(true); },
+    async anotarPedido() {
+      if (!(await c.garantirVenda())) return;
+      vai(c.rasc().itens.length ? 'movimento' : 'inicio');
+      avisar(c.rasc().itens.length ? 'Confira a sacola e toque em “Guardar para depois”.' : 'Toque nos produtos, abra a sacola e toque em “Guardar para depois”.');
+    },
+    guardarPedido() {
+      if (c.rasc().perguntarTipo) return c.apontar('.escolha', 'Escolha se é entrada ou saída.');
+      if (c.rasc().itens.some((i) => !i.kitId && !produto(i.produtoId))) return c.apontar('.item-falta', 'Falta dizer qual é o produto marcado.');
+      vai('guardar');
+    },
+    comoRecebe: (d) => { guardar.entrega = d.c; desenhar(true); },
+    criarPedido: (d) => tentar(async () => {
+      const r = c.rasc(), cn = r.clienteNovo;
+      if (cn?.opcoes?.length) return c.apontar('.escolheCliente', 'Escolha qual é o cliente.');
+      let cli = cliente(r.clienteId);
+      if (!cli && !cn) return c.apontar('.escolheCliente', 'Escolha para quem é o pedido.');
+      const tel = guardar.telefone.trim(), g = { clientes: [] };
+      if (cn) cli = { id: N.novoId(), nome: cn.nome, telefone: '', obs: '' };
+      if (tel && !cli.telefone) cli = { ...cli, telefone: tel };
+      if (cn || tel) g.clientes.push(cli);
+      let p = P.criarPedido({ nome: cli.nome, telefone: cli.telefone, clienteId: cli.id, obs: guardar.obs, entrega: guardar.entrega,
+        itens: r.itens.map((i) => ({ ...(i.kitId ? { kitId: i.kitId } : { produtoId: i.produtoId }), qtd: i.qtd, preco: i.valor ?? null })) }, ctx());
+      if (d.c === 'reservar') p = P.aprovar(p, ctx());
+      await gravar({ ...g, pedidos: [p] });
+      limparGuardar();
+      c.esvaziar();
+      aba = p.estado === 'novo' ? 'novos' : 'reservados';
+      history.replaceState({ de: 'guardar' }, '', '#/pedido/' + p.id);
+      desenhar();
+      avisar(p.estado === 'novo' ? 'Pedido anotado.' : `Reservado para ${primeiro(p)}.`);
+    }),
+    aprovarPedido: (d) => reservar(d.id),
+    reservarEscolha: (d) => { if (!escolha.q.some(Boolean)) return avisar('Marque pelo menos um item, ou recuse o pedido.'); reservar(d.id, escolha.q); },
+    escolherQtd(d) {
+      const { da, q } = doEscolher(escolha.id), n = q[d.k] + Number(d.d);
+      if (n > da[d.k]) return avisar('Não dá para guardar mais que isso.');
+      q[d.k] = Math.max(0, n);
+      desenhar(true);
+    },
+    async recusarPedido(d) {
+      const v = await folha(h`<h2>Por que não deu?</h2><p>Fica anotado no pedido.</p><div class="pilha">${MOTIVOS.map((m) => h`<button class="bt" data-v="${m}">${m}</button>`)}<button class="bt" data-v="-">Outro motivo</button></div>`);
+      if (v) salvar(() => P.recusar(pedido(d.id), v === '-' ? '' : v), () => { aba = 'novos'; c.voltar(); avisar('Pedido recusado.'); });
+    },
+    async cancelarPedido(d) {
+      if (await perguntar('Cancelar a reserva?', 'As peças ficam livres para vender de novo.', 'Sim, cancelar', 'Não, manter', 'perigo'))
+        salvar(() => P.cancelar(pedido(d.id)), () => { c.voltar(); avisar('Reserva cancelada. As peças estão livres.'); });
+    },
+    renovarPedido: (d) => salvar(() => P.renovar(pedido(d.id)), () => { desenhar(true); avisar(`Guardado até ${diaMes(pedido(d.id).reservaAte)}.`); }),
+    async entregarPedido(d) {
+      const p = pedido(d.id);
+      if (!(await perguntar(`Entregou para ${primeiro(p)}?`, `Vai virar uma venda de ${reais(P.totalPedido(p))} e as peças saem do estoque.`, 'Sim, entreguei', 'Ainda não'))) return;
+      tentar(async () => {
+        const r = P.entregar(p, cliente(p.clienteId) || { id: null, nome: p.nome }, produto);
+        await gravar({ pedidos: [r.pedido], operacoes: [r.operacao], produtos: r.produtos });
+        aba = 'entregues';
+        c.festejar(r.operacao.id);
+      });
+    },
+    desfazerEntrega: (d) => A.desfazerVenda({ id: pedido(d.id).operacaoId }),
+  });
+  return {
+    novos: () => pedidos().filter((p) => p.estado === 'novo').length,
+    comProblema: () => { const f = faltaNoEstoque(); return pedidos().filter((p) => comFalta(p, f)).length; },
+    abrirReservados: () => { aba = 'reservados'; },
+    doCliente: (id) => { const l = pedidos().filter((p) => p.clienteId === id && ['novo', 'aprovado'].includes(p.estado)).sort(ordem); return l.length ? h`<h2>Pedidos em aberto</h2>${l.map((p) => cartao(p, faltaNoEstoque()))}` : ''; },
+  };
+}

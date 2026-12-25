@@ -11,6 +11,7 @@ const exigir = (pedido, estado, acao) => {
   if (pedido.estado !== estado) throw new Error(`Este pedido está como "${ESTADOS[pedido.estado]}". Não dá para ${acao}.`);
 };
 const mudar = (pedido, novo) => ({ ...pedido, ...novo, rev: pedido.rev + 1 });
+const fimDaReserva = (agora) => { const d = new Date(agora); d.setDate(d.getDate() + DIAS_RESERVA); return d.toISOString(); };
 const inteiro = (n) => Number.isInteger(n) && n > 0;
 
 /** itens: [{ produtoId ou kitId, qtd }]. Guarda o nome e o preco vistos na hora do pedido. */
@@ -23,9 +24,9 @@ export function criarPedido({ nome, telefone = '', clienteId = null, obs = '', e
     if (!inteiro(i.qtd)) throw new Error('quantidade invalida');
     const ehKit = i.kitId != null, id = ehKit ? i.kitId : i.produtoId, x = ehKit ? kitPorId(id) : produtoPorId(id);
     if (!x) throw new Error(ehKit ? 'Esse kit não existe mais.' : 'Esse produto não existe mais.');
-    const chave = (ehKit ? 'k:' : 'p:') + id, tem = juntos.get(chave);
-    if (tem) { tem.qtd += i.qtd; continue; }
     const preco = i.preco !== undefined ? i.preco : (ehKit ? precoKit(x, produtoPorId) : x.preco) ?? null;
+    const chave = `${ehKit ? 'k' : 'p'}:${id}:${preco}`, tem = juntos.get(chave); // preco diferente fica em linha separada
+    if (tem) { tem.qtd += i.qtd; continue; }
     juntos.set(chave, { ...(ehKit ? { kitId: id } : { produtoId: id }), nome: x.nome, qtd: i.qtd, qtdAprovada: null, preco });
   }
   return {
@@ -95,9 +96,7 @@ export function aprovar(pedido, ctx, quantidades = pedido.itens.map((i) => i.qtd
     : { produtoId: i.produtoId, qtd: i.qtdAprovada, valor: i.preco, validade: null })), ctx.kitPorId, ctx.produtoPorId);
   const falta = emFalta(fechado.itens, reservas(ctx.pedidos, pedido.id), ctx.produtoPorId);
   if (falta.length) throw new Error('Não tem o bastante livre: ' + falta.map((f) => `${f.produto.nome} (livre: ${f.livre})`).join(', ') + '.');
-  const ate = new Date(agora);
-  ate.setDate(ate.getDate() + DIAS_RESERVA);
-  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: ate.toISOString() });
+  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: fimDaReserva(agora) });
 }
 
 export function recusar(pedido, motivo = '') {
@@ -108,6 +107,12 @@ export function recusar(pedido, motivo = '') {
 export function cancelar(pedido, motivo = '') {
   exigir(pedido, 'aprovado', 'cancelar a reserva');
   return mudar(pedido, { estado: 'cancelado', motivo: String(motivo).trim() || null });
+}
+
+/** Comeca de novo o prazo da reserva. */
+export function renovar(pedido, agora = new Date()) {
+  exigir(pedido, 'aprovado', 'renovar a reserva');
+  return mudar(pedido, { reservaAte: fimDaReserva(agora) });
 }
 
 /** A entrega vira uma venda. Devolve { pedido, operacao, produtos } para gravar juntos. */
@@ -139,9 +144,13 @@ export function desfazerEntrega(pedido, operacao, produtoPorId) {
 export const totalPedido = (p) => p.itens.reduce((s, i) => s + (i.preco || 0) * (i.qtdAprovada ?? i.qtd), 0);
 
 // ---- cliente do pedido: mesmo DDD e mesmos 8 ultimos digitos (com ou sem 55 e com ou sem o nono digito) ----
+/** So os digitos, com DDD e sem o 55 do pais. */
+export function telefoneInteiro(t) {
+  const n = String(t ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  return n.length > 11 && n.startsWith('55') ? n.slice(2) : n;
+}
 export function chaveTelefone(t) {
-  let n = String(t ?? '').replace(/\D/g, '').replace(/^0+/, '');
-  if (n.length > 11 && n.startsWith('55')) n = n.slice(2);
+  const n = telefoneInteiro(t);
   return n.length === 10 || n.length === 11 ? n.slice(0, 2) + n.slice(-8) : null;
 }
 export function acharCliente(telefone, clientes) {
