@@ -42,6 +42,9 @@
     op('o11', 'venda', dia(66, 10, 0), 'c4', [L('p2', 1), L('p3', 2)]),
     op('o12', 'venda', dia(98, 10, 0), 'c3', [L('p10', 2)]),
   ];
+  // de manha cedo, as vendas de hoje nao podem ficar no futuro: vao para minutos atras, sem sair do dia
+  const agora = Date.now(), meiaNoite = new Date().setHours(0, 0, 0, 0);
+  operacoes.forEach((o, i) => { if (o.data > agora) o.data = new Date(Math.max(meiaNoite, agora - (i + 1) * 6e4)); });
   const D = { produtos, kits, clientes, operacoes };
   D.produto = (id) => produtos.find((p) => p.id === id);
   D.kit = (id) => kits.find((k) => k.id === id);

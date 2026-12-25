@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Meu Estoque: escolha um modelo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fontes/caderneta.css">
+<style>
+:root{--tinta:#191a1c;--suave:#4b4e53;--linha:#d8dadd}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{font-size:18px}
+body{margin:0;background:#fff;color:var(--tinta);font-family:'Atkinson Hyperlegible Next',system-ui,Roboto,sans-serif;line-height:1.4;overflow-wrap:break-word}
+::selection{background:var(--tinta);color:#fff}
+main{max-width:640px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+h1{margin:0 0 8px;font-size:min(1.85rem,11vw);line-height:1.1;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+h2{margin:30px 0 12px;font-size:1.15rem;line-height:1.25;font-weight:700;text-wrap:balance}
+p{margin:0;color:var(--suave);text-wrap:pretty}
+ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,7.4rem),1fr));gap:22px 14px;margin:0;padding:0;list-style:none}
+a{display:block;height:100%;color:inherit;text-decoration:none;border-radius:16px;touch-action:manipulation}
+a:focus-visible,button:focus-visible{outline:3px solid var(--tinta);outline-offset:3px}
+.foto{position:relative;display:block;aspect-ratio:360/522;border-radius:14px;border:1px solid var(--linha);overflow:hidden;background:#f1f2f3}
+.foto img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+a.usado .foto{border:3px solid var(--tinta)}
+.marca{position:absolute;left:8px;right:8px;bottom:8px;padding:6px 8px;border-radius:8px;background:var(--tinta);color:#fff;font-size:max(14px,.8rem);font-weight:700;line-height:1.2;text-align:center}
+.nome{display:block;margin-top:9px;font-size:1.05rem;font-weight:800;line-height:1.2}
+.frase{display:block;margin-top:2px;font-size:max(14px,.85rem);line-height:1.35;color:var(--suave)}
+.fim{margin-top:36px;padding-top:20px;border-top:1px solid var(--linha)}
+button{display:block;width:100%;min-height:56px;padding:12px 16px;border:2px solid var(--tinta);border-radius:12px;background:#fff;color:var(--tinta);font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+button:active{background:#eceef0}
+#sim{margin:14px 0 10px;background:#9f1d17;border-color:#9f1d17;color:#fff}
+#sim:active{background:#7c140f}
+#confirma h2{margin:0 0 6px}
+#feito:not(:empty){margin-top:14px;color:var(--tinta);font-weight:700}
+@media (prefers-reduced-motion:no-preference){
+a,button{transition:transform .14s cubic-bezier(.16,1,.3,1)}
+a:active{transform:scale(.97)}
+button:active{transform:scale(.98)}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Escolha um modelo</h1>
+<p>Os produtos e clientes são de exemplo, iguais em todos. O Meu Estoque verdadeiro não é afetado.</p>
+
+<h2>Jeitos novos de usar</h2>
+<ul>
+<li><a href="vitrine.html" data-m="vitrine"><span class="foto"><img src="miniaturas/vitrine.webp" alt="" width="360" height="522"></span><span class="nome">1. Vitrine</span><span class="frase">Produtos em cartões coloridos, como numa loja.</span></a></li>
+<li><a href="caderneta.html" data-m="caderneta"><span class="foto"><img src="miniaturas/caderneta.webp" alt="" width="360" height="522"></span><span class="nome">2. Caderneta</span><span class="frase">As vendas do dia como no caderno, já somadas.</span></a></li>
+<li><a href="rotulo.html" data-m="rotulo"><span class="foto"><img src="miniaturas/rotulo.webp" alt="" width="360" height="522"></span><span class="nome">3. Rótulo</span><span class="frase">O vendido hoje em destaque, com rótulos desenhados.</span></a></li>
+</ul>
+
+<h2>O app de hoje, com outra cara</h2>
+<ul>
+<li><a href="atual-1.html" data-m="atual-1"><span class="foto"><img src="miniaturas/atual-1.webp" alt="" width="360" height="522"></span><span class="nome">4. Vinho</span><span class="frase">Vinho e branco, com letra de joalheria.</span></a></li>
+<li><a href="atual-2.html" data-m="atual-2"><span class="foto"><img src="miniaturas/atual-2.webp" alt="" width="360" height="522"></span><span class="nome">5. Petróleo</span><span class="frase">Verde-petróleo e pêssego, tudo arredondado.</span></a></li>
+<li><a href="atual-3.html" data-m="atual-3"><span class="foto"><img src="miniaturas/atual-3.webp" alt="" width="360" height="522"></span><span class="nome">6. Gema</span><span class="frase">Amarelo e preto, com números bem grandes.</span></a></li>
+</ul>
+
+<div class="fim">
+  <button id="recomecar" type="button">Recomeçar os exemplos</button>
+  <div id="confirma" hidden role="group" aria-labelledby="pergunta">
+    <h2 id="pergunta">Recomeçar do zero?</h2>
+    <p>Tudo o que você fez nos seis modelos será apagado e os exemplos voltam como no começo.</p>
+    <button id="sim" type="button">Apagar e recomeçar</button>
+    <button id="nao" type="button">Cancelar</button>
+  </div>
+  <p id="feito" role="status"></p>
+</div>
+</main>
+<script>
+window.voltarApp = () => false;
+const $ = (s) => document.querySelector(s);
+const usado = document.querySelector(`a[data-m="${localStorage.modeloUsado}"]`);
+if (usado) {
+  usado.classList.add('usado');
+  usado.querySelector('.foto').insertAdjacentHTML('beforeend', '<span class="marca">Usado por último</span>');
+}
+// location.replace: trocar de modelo não acumula histórico
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-m]');
+  if (a) { e.preventDefault(); location.replace(a.getAttribute('href')); }
+});
+function perguntar(sim) {
+  $('#confirma').hidden = !sim;
+  $('#recomecar').hidden = sim;
+  if (sim) { $('#feito').textContent = ''; $('#confirma').scrollIntoView({ block: 'nearest' }); $('#nao').focus({ preventScroll: true }); }
+  else $('#recomecar').focus({ preventScroll: true });
+}
+$('#recomecar').onclick = () => perguntar(true);
+$('#nao').onclick = () => perguntar(false);
+$('#sim').onclick = () => {
+  $('#sim').disabled = true;
+  const falhou = () => { $('#sim').disabled = false; $('#feito').textContent = 'Não consegui apagar. Feche o aplicativo, abra e tente de novo.'; };
+  const pedido = indexedDB.deleteDatabase('modelo-atual');
+  pedido.onerror = falhou;
+  pedido.onsuccess = () => {
+    // apaga o rascunho e o que mais os modelos guardaram; a escolha fica
+    const escolha = localStorage.modeloUsado;
+    localStorage.clear();
+    if (escolha) localStorage.modeloUsado = escolha;
+    $('#sim').disabled = false;
+    perguntar(false);
+    $('#feito').textContent = 'Pronto, os exemplos voltaram ao começo.';
+    $('#feito').scrollIntoView({ block: 'nearest' });
+  };
+};
+</script>
+</body>
+</html>

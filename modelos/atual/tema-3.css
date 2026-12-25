@@ -177,3 +177,41 @@ h1{font-size:max(1.5rem,min(2.15rem,10.5vw))}
 
 /* seta do campo de escolha, afastada da borda */
 select{appearance:none;padding-right:48px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141311' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 14px center!important;background-size:22px!important}
+
+/* ---------- movimento: Gema, seco e firme ---------- */
+:root{--voo-ms:240ms;--voo-curva:cubic-bezier(.2,.9,.2,1);--voo-arco:0px}
+body{overflow-x:clip}
+/* a cópia que desce: só o fundo esmaece, a folha continua opaca */
+#folha.saindo{pointer-events:none;background:none}
+#folha.saindo::before{content:"";position:absolute;inset:0;background:#000;opacity:0}
+#folha.saindo>div{position:relative}
+.voo{position:fixed;z-index:15;margin:0;pointer-events:none;transform-origin:50% 50%}
+.feito{position:fixed;inset:0;z-index:15;display:grid;place-items:center;pointer-events:none}
+.feito span{position:relative;display:grid;place-items:center;width:128px;height:128px;border-radius:6px;background:var(--tinta);color:var(--gema);border:4px solid var(--gema);box-shadow:0 0 0 4px var(--tinta)}
+.feito svg{width:72px;height:72px;stroke-width:4}
+#total{display:inline-block;transform-origin:right center}
+@media (prefers-reduced-motion:no-preference){
+button,label.btn{transition:background-color .16s,color .16s,border-color .16s,transform .09s cubic-bezier(.2,.9,.2,1)}
+.btn:active,.principal:active,.secundario:active,.ficha:active,.volta:active,.escolha button:active,.conta button:active,#barra button:active{transform:translateY(3px) scale(.97);transition-duration:0s}
+.linha:active,.mes:active{transform:translateX(4px);transition-duration:0s}
+[data-vai=frente] #tela{animation:frente .18s cubic-bezier(.2,.9,.2,1)}
+[data-vai=volta] #tela{animation:volta .18s cubic-bezier(.2,.9,.2,1)}
+[data-vai=aba] #tela,[data-vai=pronto] #tela{animation:aba .14s cubic-bezier(.2,.9,.2,1)}
+@keyframes frente{from{opacity:.15;transform:translateX(44px)}}
+@keyframes volta{from{opacity:.15;transform:translateX(-44px)}}
+@keyframes aba{from{opacity:.15;transform:translateY(0px)}}
+#folha>div{animation:sobe .2s cubic-bezier(.2,.9,.2,1)}
+#folha.saindo::before{animation:some .18s ease-in forwards}
+#folha.saindo>div{animation:desce .18s cubic-bezier(.4,0,1,1) forwards}
+@keyframes sobe{from{transform:translateY(100%)}}
+@keyframes some{from{opacity:.6}to{opacity:0}}
+@keyframes desce{to{transform:translateY(100%)}}
+.item.novo{animation:chega 240ms cubic-bezier(.2,.9,.2,1)}
+@keyframes chega{from{opacity:0;transform:translateY(12px)}}
+#barra .sim.entrou{animation:firma .14s cubic-bezier(.2,.9,.2,1)}
+@keyframes firma{from{transform:translateY(10px)}}
+#total.mudou{animation:bate .28s cubic-bezier(.2,.9,.2,1)}
+@keyframes bate{0%{transform:scale(1.28)}60%{transform:scale(.97)}}
+.feito span{animation:selo .52s cubic-bezier(.2,.9,.2,1) forwards}
+@keyframes selo{0%{opacity:0;transform:scale(1.7)}25%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-24px)}}
+}
