@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as N from '../www/js/nucleo.js';
+import * as P from '../www/js/pedidos.js';
+
+const HOJE = new Date(2026, 11, 25, 10);
+const prod = (id, qtd, preco = 1000, validade = null) => ({ id, nome: id.toUpperCase(), preco, custo: 400, minimo: 0, lotes: qtd ? [{ validade, qtd }] : [] });
+function cena(prods, kits = []) {
+  const m = new Map(prods.map((p) => [p.id, p])), k = new Map(kits.map((x) => [x.id, x])), peds = new Map();
+  const c = { m, k, peds, produtoPorId: (i) => m.get(i), kitPorId: (i) => k.get(i), get pedidos() { return [...peds.values()]; } };
+  c.por = (r) => { if (r.produtos) for (const p of r.produtos) m.set(p.id, p); const p = r.pedido || r; peds.set(p.id, p); return p; };
+  c.pedir = (itens, extra = {}) => c.por(P.criarPedido({ nome: 'Ana', itens, ...extra }, c, HOJE));
+  c.livre = (id) => P.disponivel(m.get(id), P.reservas(c.pedidos));
+  return c;
+}
+const KIT = { id: 'k', nome: 'Kit', preco: 2500, itens: [{ produtoId: 'a', qtd: 2 }, { produtoId: 'b', qtd: 1 }] };
+
+test('pedido novo nao reserva; aprovado reserva; so a entrega baixa o estoque', () => {
+  const c = cena([prod('a', 5)]);
+  let p = c.pedir([{ produtoId: 'a', qtd: 2 }]);
+  assert.equal(c.livre('a'), 5);
+  p = c.por(P.aprovar(p, c, undefined, HOJE));
+  assert.equal(c.livre('a'), 3);
+  assert.equal(N.estoque(c.m.get('a')), 5);
+  const r = P.entregar(p, { id: 'c1', nome: 'Ana' }, c.produtoPorId, HOJE);
+  p = c.por(r);
+  assert.equal(N.estoque(c.m.get('a')), 3);
+  assert.equal(c.livre('a'), 3);
+  assert.deepEqual([r.operacao.motivo, r.operacao.clienteId, r.operacao.pedidoId, N.totalOperacao(r.operacao)], ['venda', 'c1', p.id, 2000]);
+  assert.deepEqual([p.estado, p.operacaoId, p.rev], ['entregue', r.operacao.id, 3]);
+});
+
+test('desfazer a entrega devolve o estoque e volta a reservar', () => {
+  const c = cena([prod('a', 2)]);
+  let p = c.por(P.aprovar(c.pedir([{ produtoId: 'a', qtd: 2 }]), c, undefined, HOJE));
+  const r = P.entregar(p, null, c.produtoPorId, HOJE);
+  p = c.por(r);
+  assert.throws(() => P.desfazerEntrega(p, { ...r.operacao, id: 'outra' }, c.produtoPorId), /não é deste pedido/);
+  const d = P.desfazerEntrega(p, r.operacao, c.produtoPorId);
+  p = c.por(d);
+  assert.ok(d.operacao.desfeita);
+  assert.deepEqual([p.estado, p.operacaoId, N.estoque(c.m.get('a')), c.livre('a')], ['aprovado', null, 2, 0]);
+  assert.equal(c.por(P.entregar(p, null, c.produtoPorId, HOJE)).estado, 'entregue');
+});
+
+test('duas pessoas querem a ultima peca: so uma leva', () => {
+  const c = cena([prod('a', 1)]);
+  const p1 = c.pedir([{ produtoId: 'a', qtd: 1 }]), p2 = c.pedir([{ produtoId: 'a', qtd: 1 }]);
+  assert.deepEqual([p1.codigo, p2.codigo], [1, 2]);
+  const ok = c.por(P.aprovar(p1, c, undefined, HOJE));
+  assert.throws(() => P.aprovar(p2, c), /A \(livre: 0\)/);
+  c.por(P.cancelar(ok, 'desistiu'));
+  assert.equal(c.por(P.aprovar(p2, c, undefined, HOJE)).estado, 'aprovado');
+});
+
+test('aprovar em parte, com preco do pedido', () => {
+  const c = cena([prod('a', 1), prod('b', 5, 300)]);
+  let p = c.pedir([{ produtoId: 'a', qtd: 2 }, { produtoId: 'b', qtd: 3 }]);
+  c.m.set('b', { ...c.m.get('b'), preco: 999 });
+  assert.equal(P.totalPedido(p), 2900);
+  assert.deepEqual(P.daParaAtender(p, c), [1, 3]);
+  assert.throws(() => P.aprovar(p, c, [0, 0]), /pelo menos um/);
+  for (const q of [[3, 1], [-1, 1], [0.5, 1], [1]]) assert.throws(() => P.aprovar(p, c, q), /quantidade/);
+  p = c.por(P.aprovar(p, c, [0, 2], HOJE));
+  assert.equal(P.totalPedido(p), 600);
+  assert.deepEqual([c.livre('a'), c.livre('b')], [1, 3]);
+  assert.equal(N.totalOperacao(P.entregar(p, null, c.produtoPorId, HOJE).operacao), 600);
+});
+
+test('kit reserva as pecas e guarda a receita aprovada', () => {
+  const c = cena([prod('a', 5), prod('b', 5)], [KIT]);
+  let p = c.pedir([{ kitId: 'k', qtd: 2 }, { produtoId: 'a', qtd: 2 }]);
+  assert.deepEqual(P.daParaAtender(p, c), [2, 1]);
+  assert.throws(() => P.aprovar(p, c), /livre: 5/);
+  p = c.por(P.aprovar(p, c, [2, 1], HOJE));
+  assert.deepEqual([c.livre('a'), c.livre('b')], [0, 3]);
+  c.k.clear(); // apagou o kit depois de aprovar
+  const r = P.entregar(p, null, c.produtoPorId, HOJE);
+  assert.equal(N.totalOperacao(r.operacao), 6000);
+  assert.deepEqual(r.operacao.kits, [{ id: 'k', nome: 'Kit', qtd: 2, valor: 2500 }]);
+  c.por(r);
+  assert.deepEqual([N.estoque(c.m.get('a')), N.estoque(c.m.get('b'))], [0, 3]);
+});
+
+test('kit apagado ou vazio antes de aprovar', () => {
+  const c = cena([prod('a', 5), prod('b', 5)], [KIT]);
+  const p = c.pedir([{ kitId: 'k', qtd: 1 }]);
+  c.k.set('k', { ...KIT, itens: [] });
+  assert.deepEqual(P.daParaAtender(p, c), [0]);
+  c.k.clear();
+  assert.deepEqual(P.daParaAtender(p, c), [0]);
+  assert.throws(() => P.aprovar(p, c), /não existe mais/);
+});
+
+test('venda de balcao em cima de reserva: avisa, mostra de quem e, e acusa o conflito', () => {
+  const c = cena([prod('a', 3)]);
+  const p = c.por(P.aprovar(c.pedir([{ produtoId: 'a', qtd: 2 }]), c, undefined, HOJE)), itens = [{ produtoId: 'a', qtd: 1 }, { produtoId: 'a', qtd: 1 }];
+  assert.deepEqual(P.emFalta(itens.slice(1), P.reservas(c.pedidos), c.produtoPorId), []);
+  assert.deepEqual(P.emFalta(itens, P.reservas(c.pedidos), c.produtoPorId).map((f) => [f.qtd, f.livre]), [[2, 1]]);
+  assert.deepEqual(P.reservasDoProduto('a', c.pedidos).map((x) => [x.pedido.nome, x.qtd]), [['Ana', 2]]);
+  assert.deepEqual(P.conflitos(c.pedidos, c.produtoPorId), []);
+  for (const x of N.aplicar({ motivo: 'venda', itens }, c.produtoPorId).produtos) c.m.set(x.id, x);
+  assert.equal(c.livre('a'), 0);
+  assert.deepEqual(P.conflitos(c.pedidos, c.produtoPorId).map((x) => [x.id, x.tem, x.reservado]), [['a', 1, 2]]);
+  assert.throws(() => P.entregar(p, null, c.produtoPorId, HOJE), /leva 2 e o estoque tem 1/);
+  c.m.clear();
+  assert.equal(P.conflitos(c.pedidos, c.produtoPorId).length, 1);
+  assert.throws(() => P.entregar(p, null, c.produtoPorId, HOJE), /apagado/);
+});
+
+test('peca vencida trava a entrega; a que vence neste mes ainda vai', () => {
+  for (const [validade, passa] of [['2026-11', false], ['2026-12', true]]) {
+    const c = cena([prod('a', 1, 1000, validade)]), p = c.por(P.aprovar(c.pedir([{ produtoId: 'a', qtd: 1 }]), c, undefined, HOJE));
+    if (passa) assert.equal(P.entregar(p, null, c.produtoPorId, HOJE).pedido.estado, 'entregue');
+    else assert.throws(() => P.entregar(p, null, c.produtoPorId, HOJE), /vencida em 11\/2026/);
+  }
+});
+
+test('reserva dura 7 dias e so avisa', () => {
+  const c = cena([prod('a', 1)]), p = c.por(P.aprovar(c.pedir([{ produtoId: 'a', qtd: 1 }]), c, undefined, HOJE));
+  const dia = (n) => new Date(2026, 11, 25 + n, 10, 1);
+  assert.deepEqual([P.vencidas([p], dia(6)).length, P.vencidas([p], dia(7)).length], [0, 1]);
+  assert.equal(c.livre('a'), 0);
+});
+
+test('mudancas de estado fora de hora sao recusadas e nada e alterado por fora', () => {
+  const c = cena([prod('a', 5)]), novo = c.pedir([{ produtoId: 'a', qtd: 1 }]), copia = structuredClone(novo);
+  const recusado = P.recusar(novo, ' acabou '), aprovado = P.aprovar(novo, c, undefined, HOJE);
+  assert.deepEqual(novo, copia);
+  assert.equal(recusado.motivo, 'acabou');
+  assert.throws(() => P.cancelar(novo), /"Novo"/);
+  assert.throws(() => P.entregar(novo, null, c.produtoPorId), /"Novo"/);
+  assert.throws(() => P.aprovar(recusado, c), /"Recusado"/);
+  assert.throws(() => P.aprovar(aprovado, c), /"Reservado"/);
+  assert.throws(() => P.recusar(aprovado), /"Reservado"/);
+});
+
+test('criar pedido: junta repetido e recusa dado ruim', () => {
+  const c = cena([prod('a', 5), prod('b', 1, null)]);
+  assert.deepEqual(c.pedir([{ produtoId: 'a', qtd: 1 }, { produtoId: 'a', qtd: 2 }]).itens.map((i) => i.qtd), [3]);
+  assert.equal(c.pedir([{ produtoId: 'b', qtd: 1 }]).itens[0].preco, null);
+  assert.throws(() => c.pedir([]), /pelo menos um/);
+  assert.throws(() => c.pedir([{ produtoId: 'a', qtd: 1 }], { nome: '  ' }), /de quem/);
+  assert.throws(() => c.pedir([{ produtoId: 'x', qtd: 1 }]), /não existe/);
+  assert.throws(() => c.pedir([{ produtoId: 'a', qtd: 0 }]), /quantidade/);
+});
+
+test('acha a cliente pelo telefone', () => {
+  const cl = [{ id: '1', telefone: '(11) 98888-7777' }, { id: '2', telefone: '21 98888-7777' }, { id: '3', telefone: '' }];
+  for (const t of ['11988887777', '+55 11 98888-7777', '011 8888-7777']) assert.equal(P.acharCliente(t, cl)?.id, '1', t);
+  assert.equal(P.acharCliente('55 98888-7777', [{ id: '9', telefone: '5598888 7777' }])?.id, '9'); // DDD 55 nao e o codigo do pais
+  for (const t of ['', '8888-7777', '31988887777']) assert.equal(P.acharCliente(t, cl), null);
+  assert.equal(P.acharCliente('11988887777', [...cl, { id: '4', telefone: '1188887777' }]), null); // duas iguais: ela escolhe
+});
+
+test('validacao dos pedidos no backup', () => {
+  const c = cena([prod('a', 5)]), novo = c.pedir([{ produtoId: 'a', qtd: 1 }]), ap = P.aprovar(novo, c, undefined, HOJE);
+  assert.ok(P.pedidosValidos(JSON.parse(JSON.stringify([novo, ap, P.recusar(novo)]))));
+  for (const ruim of [{}, [null], [{ ...novo, estado: 'toString' }], [{ ...novo, itens: [{}] }], [{ ...ap, fechado: null }], [{ ...ap, reservaAte: null }], [{ ...novo, codigo: '1' }]])
+    assert.equal(P.pedidosValidos(ruim), false);
+});

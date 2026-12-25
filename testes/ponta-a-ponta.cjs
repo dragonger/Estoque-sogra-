@@ -146,7 +146,7 @@ const srv=http.createServer((q,r)=>{const f=path.join(W,q.url==='/'?'index.html'
  // o sabonete cadastrado fica no estoque; sai daqui para a conta ficar simples
  await p.evaluate(()=>new Promise(o=>{const r=indexedDB.open('meu-estoque');r.onsuccess=()=>{const t=r.result.transaction('produtos','readwrite'),l=t.objectStore('produtos');l.getAll().onsuccess=e=>e.target.result.filter(x=>x.nome==='Sabonete').forEach(x=>l.delete(x.id));t.oncomplete=o}})); await p.reload(); await p.waitForSelector('#res .linha');
  // rascunho do kit descartado ao sair
- await ir('kitEditar/novo'); await p.fill('[name=nome]','Rascunho'); await p.locator('#barra').getByRole('button',{name:'Início'}).click(); await ir('kitEditar/novo'); await p.waitForSelector('#fk'); assert.equal(await p.inputValue('[name=nome]'),'');
+ await ir('kitEditar/novo'); await p.fill('[name=nome]','Rascunho'); await p.locator('#barra').getByRole('button',{name:'Início'}).click(); await p.waitForSelector('.principal'); await ir('kitEditar/novo'); await p.waitForSelector('#fk'); assert.equal(await p.inputValue('[name=nome]'),'');
  // ficha Kits (nao colide com o tipo "Kits") e busca pelo produto de dentro
  await ir('produtos'); await p.locator('[data-a=catKits]').click(); assert.equal(await p.locator('#res .linha').count(),1);
  await p.locator('[data-a=cat][data-c="Kits"]').click(); assert.deepEqual(await p.locator('#res .nome').allTextContents(),['Perfume floral']);
