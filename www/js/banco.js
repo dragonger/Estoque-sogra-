@@ -39,8 +39,15 @@ async function carregar() {
   dados.config = Object.fromEntries(f.map((x) => [x.k, x.v]));
 }
 
+// epoca muda a cada recuperacao de backup: quem estava no meio de um envio desiste
+export let epoca = 0;
+const ouvintes = [];
+/** Avisa depois de gravado. */
+export const aoGravar = (f) => ouvintes.push(f);
+
 /** Grava tudo de uma vez: ou entra tudo, ou nao entra nada. A memoria so muda depois de gravado. */
-export async function gravar({ produtos = [], clientes = [], operacoes = [], fotos = {}, config = {}, apagarProdutos = [], apagarClientes = [], kits = [], apagarKits = [], pedidos = [] }) {
+export async function gravar(g) {
+  const { produtos = [], clientes = [], operacoes = [], fotos = {}, config = {}, apagarProdutos = [], apagarClientes = [], kits = [], apagarKits = [], pedidos = [] } = g;
   await transacao((loja) => {
     produtos.forEach((x) => loja('produtos').put(x));
     clientes.forEach((x) => loja('clientes').put(x));
@@ -66,6 +73,7 @@ export async function gravar({ produtos = [], clientes = [], operacoes = [], fot
   }
   dados.operacoes.sort((a, b) => b.data.localeCompare(a.data));
   Object.assign(dados.config, config);
+  ouvintes.forEach((f) => f(g));
 }
 
 export const foto = async (id) => (await pedir(bd.transaction('fotos').objectStore('fotos').get(id)))?.v || null;
@@ -83,7 +91,12 @@ export async function exportar() {
 export async function restaurar(b) {
   // backup antigo nao tem pedidos
   if (b.pedidos != null && !pedidosValidos(b.pedidos)) throw new Error('O arquivo de backup está danificado.');
+  epoca++;
+  const s = dados.config.lojaSync;
   await transacao((loja) => {
+    // o que ja foi trocado com a loja online recomeca: pedidos que nao estavam no backup voltam do servidor
+    // o que ja foi pago nao se esquece, mesmo com a loja desligada
+    if (s) loja('config').put({ k: 'lojaSync', v: { cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: s.pagos || {}, de: s.de, ocultos: s.ocultos } });
     for (const l of ['produtos', 'clientes', 'operacoes', 'fotos', 'kits', 'pedidos']) loja(l).clear();
     for (const l of ['produtos', 'clientes', 'operacoes']) b[l].forEach((x) => loja(l).put(x));
     (b.kits || []).forEach((x) => loja('kits').put(x));
@@ -91,4 +104,5 @@ export async function restaurar(b) {
     for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
   });
   await carregar();
+  ouvintes.forEach((f) => f({}));
 }

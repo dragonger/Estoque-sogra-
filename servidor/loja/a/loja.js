@@ -1,0 +1,272 @@
+// A loja que a cliente abre pelo link: vitrine, sacola, dados e envio.
+import { I, cenaPresente } from './icones.js';
+import { S, G, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, fone, pintar, sujar, montar, rota, ir, dizer } from './base.js';
+import { telaPedido, telaMeus, seguir, voltouAVer, buscar, buscarMeus, situacao, ativo, acoesPagamento, digitouEmail, soltarCartao } from './pedido.js';
+
+const filtro = { q: '', tipo: 'Tudo' };
+let erros = {}, enviando = false, falha = null, mudouPreco = false;
+const sem = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/* ---------- sacola ---------- */
+const linha = (ref) => G.sacola.find((l) => refDe(l) === ref);
+/** Quanto ainda da para pedir desta peca. O servidor e quem decide; aqui so o que ele ja contou. */
+const maximo = (ref) => { const x = peca(ref); return x ? Math.min(x.resta ?? MAX, S.falta[ref] ?? MAX, MAX) : 0; };
+const linhas = () => G.sacola.map((l) => { const x = peca(refDe(l)), da = Math.min(l.qtd, maximo(refDe(l))); return { ...l, x, da }; });
+const temFalta = () => linhas().some((l) => l.da < l.qtd);
+const temPreco = () => linhas().some((l) => l.x && l.x.preco !== l.preco);
+const total = () => linhas().reduce((s, l) => s + (l.x ? l.x.preco * l.da : 0), 0);
+
+function mudar(ref, n) {
+  let l = linha(ref);
+  const x = peca(ref), nome = x?.nome || l?.nome || 'Peça';
+  if (n > 0) {
+    if ((l?.qtd || 0) >= maximo(ref)) return dizer(!maximo(ref) ? 'Esta peça acabou.' : maximo(ref) === MAX ? `Dá para pedir até ${MAX} de cada.` : `É tudo o que a ${V()} tem agora.`);
+    if (!l && G.sacola.length >= 40) return dizer('A sacola já tem 40 peças diferentes. Envie este pedido primeiro.');
+    if (l) l.qtd++;
+    else { G.sacola.push({ t: x.t, id: x.id, qtd: 1, preco: x.preco, nome: x.nome, tipo: x.tipo, desenho: x.desenho }); dizer(`${nome}: na sacola.`); }
+  } else if (l && --l.qtd <= 0) { G.sacola = G.sacola.filter((y) => y !== l); dizer(`${nome}: tirado da sacola.`); }
+  falha = null;
+  salvar(); pintar();
+}
+
+/* ---------- pedacos ---------- */
+const poucas = (x) => x.resta === 1 ? (x.t === 'k' ? 'Último kit' : 'Última peça') : x.resta ? `Só ${x.resta}` : '';
+const passo = (ref, nome) => { const l = linha(ref), fim = l.qtd >= maximo(ref); return `<div class="passo" role="group" aria-label="Quantidade: ${esc(nome)}"><button type="button" data-a="menos" data-ref="${esc(ref)}" aria-label="Tirar um: ${esc(nome)}">${I.menos}</button><b>${l.qtd}<span class="vh"> na sacola</span></b><button type="button" class="mais" data-a="mais" data-ref="${esc(ref)}" aria-label="Pôr mais um: ${esc(nome)}"${fim ? ' aria-disabled="true"' : ''}>${I.mais}</button></div>`; };
+const linkItem = (x) => `#item/${x.t}:${encodeURIComponent(x.id)}`;
+const barra = () => {
+  const n = G.sacola.reduce((s, l) => s + l.qtd, 0);
+  return n ? `<a class="sacola-bar" href="#sacola"><span class="q"><small>${n} ${n === 1 ? 'item' : 'itens'} na sacola</small><strong>${R(total())}</strong></span><span class="ver">${I.sacola}Ver sacola</span></a>` : '';
+};
+const conteudo = (k) => k.itens.map((i) => (i.qtd > 1 ? i.qtd + ' ' : '') + i.nome).join(', ');
+
+function tile(x) {
+  const ref = refDe(x), l = linha(ref), pouco = poucas(x);
+  if (x.t === 'k') return `<li class="item largo${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo">${figura(x)}</span><span class="txtk"><span class="nome">${esc(x.nome)}</span><span class="contem">${esc(conteudo(x))}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem">${pouco}</span>` : ''}</span></a><div class="pk">${l ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.sacola}Pôr na sacola</button>`}</div></li>`;
+  return `<li class="item${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${esc(x.nome)}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem pouco">${pouco}</span>` : ''}</a><div class="sobre">${l ? passo(ref, x.nome) : `<button type="button" class="por" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.mais}</button>`}</div></li>`;
+}
+const tipoDe = (x) => (x.t === 'k' ? 'Kits' : x.tipo);
+function resultado() {
+  const q = sem(filtro.q).split(/\s+/).filter(Boolean);
+  const r = S.loja.itens.filter((x) => (filtro.tipo === 'Tudo' || tipoDe(x) === filtro.tipo) && q.every((w) => sem([x.nome, x.marca, tipoDe(x), x.t === 'k' ? conteudo(x) : ''].join(' ')).includes(w)))
+    .sort((a, b) => (b.t === 'k') - (a.t === 'k'));
+  return r.length ? `<p class="vh" role="status">${r.length} ${r.length === 1 ? 'peça' : 'peças'}</p><ul class="grade">${r.map(tile).join('')}</ul>` : `<div class="vazio" role="status"><h2>Nada por aqui</h2><p>Tente outra palavra ou veja tudo.</p><button type="button" class="bt" data-a="limpar">Ver todas as peças</button></div>`;
+}
+
+/* ---------- telas ---------- */
+const fechada = () => ({ titulo: nomeLoja() + ' · fechada', h: `<div class="fechada">${toldo()}<div class="fachada"><h1>${esc(nomeLoja())}</h1><div class="situ" style="--c:var(--cinza)"><h2>Fechada no momento</h2><p>A ${esc(V())} não está recebendo pedidos agora. Volte a abrir este link mais tarde.</p>${G.sacola.length ? '<p>Sua sacola continua guardada neste celular.</p>' : ''}${G.meus.length ? '<p><b>Pedidos que você já fez continuam valendo.</b></p>' : ''}</div><div class="pilha acoes">${G.meus.length ? `<a class="bt cheio" href="#pedidos">${I.recibo}Ver meus pedidos</a>` : ''}${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Quando a loja abre?`, `Falar com a ${V()}`)}</div></div></div>` });
+
+function semLoja() {
+  const e = S.erroLoja;
+  if (!e) return { titulo: nomeLoja(), h: '<div class="pg"><p class="nada" role="status">Abrindo a loja…</p></div>' };
+  const [t, s] = e === 'rede' ? ['Sem internet', 'Confira a conexão. Sua sacola continua guardada.'] : e === 'loja' ? ['Loja não encontrada', 'Confira se o link está completo.'] : ['A loja não respondeu', 'Tente de novo daqui a pouco. Sua sacola continua guardada.'];
+  return { titulo: t, h: `<div class="pg"><div class="vazio"><h1>${t}</h1><p>${s}</p><button type="button" class="bt pri" data-a="recarregar">Tentar de novo</button>${G.meus.length ? '<p><a class="bt" href="#pedidos">Meus pedidos</a></p>' : ''}</div></div>` };
+}
+const precisaDaLoja = (fn) => (a) => (!S.loja ? semLoja() : S.loja.aberta ? fn(a) : fechada());
+const naoAchou = () => ({ titulo: 'Não encontrado · ' + nomeLoja(), h: `<div class="pg">${volta('inicio', 'Loja')}<div class="vazio"><h1>Não encontramos isto</h1><p>O link pode estar incompleto.</p><a class="bt pri" href="#inicio">Ir para a loja</a></div></div>` });
+
+const inicio = precisaDaLoja(() => {
+  const tipos = ['Tudo', ...new Set(S.loja.itens.map(tipoDe).filter(Boolean))];
+  if (!tipos.includes(filtro.tipo)) filtro.tipo = 'Tudo';
+  const d = ativo(), tem = S.loja.itens.length;
+  return { titulo: nomeLoja(), pe: barra(), h: `${toldo()}<div class="fachada"><h1>${esc(nomeLoja())}</h1><p>Escolha aqui. A ${esc(V())} confirma e combina com você.</p>
+    ${d ? `<a class="meu" href="#pedido/${esc(d.id)}">${I.relogio}<span>${esc(situacao(d)[0])}</span><b>Ver</b></a>` : ''}
+    ${tem ? `<div class="busca">${I.lupa}<input id="q" type="search" value="${esc(filtro.q)}" placeholder="Buscar" aria-label="Buscar peça" autocomplete="off" enterkeyhint="search"></div>
+    <div class="tipos" role="group" aria-label="Tipo de produto">${tipos.map((t) => `<button type="button" class="tipo${t === filtro.tipo ? ' on' : ''}" aria-pressed="${t === filtro.tipo}" data-a="tipo" data-ref="${esc(t)}" style="--c:${t === 'Tudo' ? 'transparent' : corDe({ t: t === 'Kits' ? 'k' : 'p', tipo: t })}">${t === 'Tudo' ? '' : '<i></i>'}${esc(t)}</button>`).join('')}</div>
+    <div id="res">${resultado()}</div>` : bilhete('<b>Hoje não tem peça pronta.</b> Volte a olhar outro dia.')}
+    ${bilhete(`<b>Você só paga depois que a ${esc(V())} confirmar.</b> ${S.loja.pagamento ? 'Por Pix, cartão ou direto com ela, na entrega.' : 'O pagamento é direto com ela, na entrega.'}`)}
+    ${G.meus.length ? '<div class="rodape"><a href="#pedidos">Meus pedidos</a></div>' : ''}</div>` };
+});
+
+const item = precisaDaLoja((ref) => {
+  const x = peca(ref);
+  if (!x) return /^[pk]:./.test(ref) ? { titulo: 'Acabou · ' + nomeLoja(), pe: '<a class="bt pri cheio" href="#inicio">Ver outras peças</a>', h: `<div class="pg">${volta('inicio', 'Peças')}<div class="vazio"><h1>Esta peça não está mais disponível</h1><p>Quem sabe outra?</p></div></div>` } : naoAchou();
+  const l = linha(ref), k = x.t === 'k', pouco = poucas(x);
+  return { titulo: `${x.nome} · ${nomeLoja()}`, pe: `<div class="linhape">${l ? passo(ref, x.nome) + '<a class="bt pri" href="#sacola">Ver sacola</a>' : `<button type="button" class="bt pri" data-a="por" data-ref="${esc(ref)}">${I.sacola}Pôr na sacola</button>`}</div>`,
+    h: `<div class="pg"><div class="ficha" style="--c:${corDe(x)}">${volta('inicio', 'Peças')}<div class="des">${figura(x, false)}</div></div><h1>${esc(x.nome)}</h1>${k || !(x.marca || x.tipo) ? '' : `<p><small>${esc([x.marca, x.tipo].filter(Boolean).join(' · '))}</small></p>`}
+    <p class="precao">${R(x.preco)}</p>${pouco ? `<p><b class="pouco">${pouco}</b></p>` : ''}
+    ${k ? `<h2>O que vem no kit</h2><ul>${x.itens.map((c) => `<li class="it centro">${mini({ ...c, t: 'p' })}<div class="info"><b class="t">${c.qtd > 1 ? c.qtd + ' ' : ''}${esc(c.nome)}</b><small>${esc(c.marca)}</small></div></li>`).join('')}</ul>` : ''}
+    ${bilhete(`Está com a ${esc(V())}. Você retira ou ela entrega, como combinarem.`)}</div>` };
+});
+
+const sacola = precisaDaLoja(() => {
+  if (!G.sacola.length) return { titulo: 'Sacola · ' + nomeLoja(), h: `<div class="pg">${volta('inicio', 'Peças')}<h1>Sua sacola</h1><div class="vazio"><p>Ainda não tem nada aqui.</p><a class="bt pri" href="#inicio">Ver as peças</a></div></div>` };
+  const ls = linhas(), falta = temFalta(), preco = temPreco();
+  const botao = falta ? '<button type="button" class="bt pri cheio" data-a="tirarFalta">Tirar o que acabou</button>'
+    : preco ? '<button type="button" class="bt pri cheio" data-a="aceitarPreco">Vi o preço novo. Continuar</button>'
+      : '<a class="bt pri cheio" href="#dados">Continuar</a>';
+  return { titulo: 'Sacola · ' + nomeLoja(), pe: `<div class="total"><span>Total</span><strong>${R(total())}</strong></div>${botao}`,
+    h: `<div class="pg">${volta('inicio', 'Escolher mais')}<h1>Sua sacola</h1>
+    ${falta ? bilhete(`<b>Acabou enquanto você escolhia.</b> Veja abaixo quanto ainda dá para pedir.`, 'ruim', I.alerta, ' role="alert"') : ''}
+    ${preco || mudouPreco ? bilhete(preco ? '<b>O preço mudou.</b> Confira os valores antes de continuar.' : '<b>O preço mudou.</b> Confira o total e continue.', 'amarelo', I.alerta, ' role="alert"') : ''}
+    <ul>${ls.map((l) => { const x = l.x || l, ref = refDe(l); return `<li class="it">${mini(x)}<div class="info"><b class="t">${esc(x.nome)}</b>${l.x && l.t === 'k' ? `<small>${esc(conteudo(l.x))}</small>` : ''}${l.da < l.qtd ? `<span class="fica">${l.da ? `Agora só dá para pedir ${l.da}` : 'Acabou'}</span>` : ''}${l.x && l.x.preco !== l.preco ? `<span class="fica">Era ${R(l.preco)}, agora é ${R(l.x.preco)} cada</span>` : ''}<div class="linha2">${l.da ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="tirar" data-ref="${esc(ref)}" aria-label="Tirar ${esc(x.nome)}">Tirar</button>`}<span class="preco">${l.da ? R(l.x.preco * l.da) : ''}</span></div></div></li>`; }).join('')}</ul></div>` };
+});
+
+function caixaFalha() {
+  if (!falha) return '';
+  const t = {
+    rede: '<b>Sem internet.</b> Nada se perdeu. Quando a conexão voltar, toque em enviar de novo.',
+    muitos: '<b>Chegaram muitos pedidos agora há pouco.</b> Espere cerca de uma hora e tente de novo. Sua sacola continua guardada.',
+    dados: `<b>A loja não aceitou o pedido.</b> Confira seus dados. Se continuar, fale com a ${esc(V())}.`,
+    preco: '<b>O preço mudou.</b> Confira a sacola.',
+    servidor: '<b>A loja não respondeu.</b> Nada se perdeu. Tente de novo daqui a pouco.',
+  };
+  return bilhete(t[falha] || t.servidor, 'ruim', I.alerta, ' role="alert" id="falha"') + (falha === 'muitos' || falha === 'dados' ? `<p>${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Não consegui enviar o pedido pela loja.`, `Falar com a ${V()}`)}</p>` : '');
+}
+
+const dados = precisaDaLoja(() => {
+  if (!G.sacola.length || temFalta() || temPreco()) return sacola();
+  const d = G.dados, v = esc(V());
+  const e = (k) => (erros[k] ? `<p class="erro" id="e-${k}">${erros[k]}</p>` : ''), inv = (k) => (erros[k] ? ` aria-invalid="true" aria-describedby="e-${k}"` : '');
+  return { titulo: 'Seus dados · ' + nomeLoja(), pe: `<button type="submit" form="dadosForm" class="bt pri cheio" data-a="enviar"${enviando ? ' aria-disabled="true"' : ''}>${enviando ? 'Enviando…' : `Enviar pedido para a ${v}`}</button>`,
+    h: `<div class="pg">${volta('sacola', 'Sacola')}<h1>Para quem é o pedido?</h1>${caixaFalha()}<form id="dadosForm" data-form="dados" novalidate>
+    <div class="cp"><label for="nome">Seu nome</label><input class="cx" id="nome" data-d="nome" autocomplete="name" maxlength="60" value="${esc(d.nome)}"${inv('nome')}>${e('nome')}</div>
+    <div class="cp"><label for="zap">Seu WhatsApp, com DDD</label><input class="cx" id="zap" data-d="zap" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 90000-0000" value="${esc(fone(d.zap))}"${inv('zap')}>${e('zap')}</div>
+    <fieldset class="cp"${inv('entrega')}><legend>Como você quer receber?</legend><div class="opcoes"><label class="op"><input type="radio" name="ent" value="retirar"${d.entrega === 'retirar' ? ' checked' : ''}><span>Vou retirar<small>O lugar e a hora a ${v} combina com você</small></span></label><label class="op"><input type="radio" name="ent" value="entregar"${d.entrega === 'entregar' ? ' checked' : ''}><span>Quero receber<small>O endereço vocês combinam pelo WhatsApp</small></span></label></div>${e('entrega')}</fieldset>
+    <div class="cp"><label for="obs">Quer dizer alguma coisa? (se quiser)</label><textarea class="cx" id="obs" data-d="obs" maxlength="300" placeholder="Ex.: é para presente">${esc(d.obs)}</textarea></div>
+    <p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido. Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado.</p></form>
+    ${bilhete(`<b>Você não paga nada agora.</b> Só depois que a ${v} confirmar o pedido.`)}</div>` };
+});
+
+function enviado() {
+  const u = G.ultimo;
+  if (!u) return telaMeus();
+  const v = esc(V()), zap = /^[1-9]\d{9,10}$/.test(S.loja?.whatsapp || '') ? S.loja.whatsapp : '';
+  const msg = `Oi, ${V()}! Fiz o pedido ${u.numero} na sua loja. Para acompanhar: ${location.origin}/${slug}#pedido/${u.id}`;
+  return { titulo: 'Pedido enviado · ' + nomeLoja(), h: `<div class="feito"><div class="cena">${cenaPresente()}</div><div class="papel"><h1>Pedido enviado</h1><p class="numero">Pedido ${u.numero}</p><p><b>Falta a ${v} confirmar.</b> As peças ainda não estão reservadas.</p><p><b>Nada foi pago.</b></p>
+    <div class="pilha acoes">${zap ? `<a class="bt pri cheio" target="_blank" rel="noopener" href="${esc(zapLink(zap, msg))}">${I.zap}Avisar a ${v} no WhatsApp</a>` : ''}<a class="bt cheio${zap ? '' : ' pri'}" href="#pedido/${u.id}">Acompanhar pedido</a><a class="bt cheio" href="#inicio">Voltar para a loja</a></div></div></div>` };
+}
+
+/* ---------- envio ---------- */
+const sorteio = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function enviar() {
+  if (enviando) return;
+  const d = G.dados;
+  erros = {}; falha = null;
+  if (!d.nome.trim()) erros.nome = 'Escreva seu nome.';
+  if (!/^[1-9]\d{9,10}$/.test(d.zap)) erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
+  if (!d.entrega) erros.entrega = 'Escolha uma das duas opções.';
+  if (Object.keys(erros).length) { pintar(); focarErro(); return; }
+  if (temFalta() || temPreco()) return ir('sacola');
+  const itens = G.sacola.map((l) => ({ t: l.t, id: l.id, qtd: l.qtd, preco: l.preco }));
+  const corpo = { nome: d.nome.trim(), telefone: d.zap, entrega: d.entrega, obs: d.obs.trim(), itens };
+  // a mesma chave ao reenviar o mesmo pedido, para nao duplicar; mudou o pedido, chave nova
+  const assinatura = JSON.stringify(corpo);
+  if (!G.chave || G.assinatura !== assinatura) { G.chave = sorteio(); G.assinatura = assinatura; }
+  salvar();
+  enviando = true; pintar();
+  try {
+    const r = await api(`/v1/lojas/${encodeURIComponent(slug)}/pedidos`, { chave: G.chave, ...corpo });
+    if (!ID_PEDIDO.test(r.id) || !Number.isInteger(r.numero)) throw { codigo: 'servidor' };
+    G.ultimo = { id: r.id, numero: r.numero, criado: new Date().toISOString() };
+    G.meus = [G.ultimo, ...G.meus.filter((p) => p.id !== r.id)];
+    // tira so o que foi enviado: o que entrou na sacola durante o envio fica
+    for (const i of itens) { const l = linha(refDe(i)); if (l) l.qtd -= i.qtd; }
+    G.sacola = G.sacola.filter((l) => l.qtd > 0);
+    G.dados.obs = ''; G.chave = G.assinatura = ''; mudouPreco = false;
+    salvar(); enviando = false; ir('enviado');
+    carregarLoja().then(pintar);
+    return;
+  } catch (e) {
+    enviando = false;
+    if (e.codigo === 'falta') {
+      await carregarLoja();
+      const da = e.da && typeof e.da === 'object' ? e.da : {};
+      for (const i of itens) { const n = Object.hasOwn(da, refDe(i)) ? da[refDe(i)] : null; if (Number.isInteger(n) && n < i.qtd) S.falta[refDe(i)] = Math.max(0, n); }
+      return ir('sacola');
+    }
+    if (e.codigo === 'preco') {
+      mudouPreco = await carregarLoja();
+      if (mudouPreco) return ir('sacola');
+      falha = 'preco';
+    } else if (e.codigo === 'fechada') { if (!await carregarLoja()) falha = 'servidor'; }
+    else if (e.codigo === 'telefone') erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
+    else falha = ['rede', 'muitos', 'dados'].includes(e.codigo) ? e.codigo : 'servidor';
+  }
+  pintar();
+  if (erros.zap) focarErro(); else document.querySelector('#falha')?.scrollIntoView({ block: 'nearest' });
+}
+const focarErro = () => document.querySelector('input[aria-invalid=true], [aria-invalid=true] input')?.focus();
+
+/* ---------- acoes ---------- */
+const acoes = {
+  por: (ref) => mudar(ref, 1), mais: (ref) => mudar(ref, 1), menos: (ref) => mudar(ref, -1),
+  tirar: (ref) => { G.sacola = G.sacola.filter((l) => refDe(l) !== ref); salvar(); pintar(); },
+  tirarFalta: () => {
+    G.sacola = linhas().filter((l) => l.da).map(({ x, da, ...l }) => ({ ...l, qtd: da }));
+    salvar(); pintar(); dizer('Sacola atualizada.');
+  },
+  aceitarPreco: () => { for (const l of G.sacola) l.preco = peca(refDe(l))?.preco ?? l.preco; mudouPreco = false; salvar(); ir('dados'); },
+  tipo: (t) => { filtro.tipo = t; pintar(); },
+  limpar: () => { filtro.q = ''; filtro.tipo = 'Tudo'; pintar(); },
+  recarregar: async () => { S.erroLoja = ''; pintar(); await carregarLoja(); pintar(); },
+  rever: async (id) => { await buscar(id); pintar(); },
+  enviar,
+  ...acoesPagamento,
+};
+
+/* ---------- liga tudo ---------- */
+montar({ inicio, item, sacola, dados, enviado, pedidos: telaMeus, pedido: telaPedido, nada: naoAchou });
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  e.preventDefault();
+  if (Object.hasOwn(acoes, b.dataset.a)) acoes[b.dataset.a](b.dataset.ref);
+});
+// Enter no teclado do celular vale o mesmo que o botao
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target.dataset;
+  if (f.form === 'dados') enviar(); else if (f.form === 'pix') acoes.gerarPix(f.ref);
+});
+document.addEventListener('input', (e) => {
+  const x = e.target;
+  if (x.id === 'q') { filtro.q = x.value; document.querySelector('#res').innerHTML = resultado(); sujar(); }
+  else if (x.id === 'email') digitouEmail(x.closest('form').dataset.ref, x.value);
+  else if (x.dataset.d === 'zap') {
+    if (x.selectionStart === x.value.length && !/delete/.test(e.inputType || '')) x.value = fone(x.value);
+    G.dados.zap = x.value.replace(/\D/g, '').slice(0, 11); salvar();
+  } else if (x.dataset.d) { G.dados[x.dataset.d] = x.value; salvar(); }
+  else if (x.name === 'ent') { G.dados.entrega = x.value; salvar(); }
+  // mexeu no campo, o aviso de erro dele sai; o envio confere tudo de novo
+  const campo = x.name === 'ent' ? 'entrega' : x.dataset.d;
+  if (campo && erros[campo]) {
+    delete erros[campo];
+    for (const e of [x, x.closest('fieldset')]) { e?.removeAttribute('aria-invalid'); e?.removeAttribute('aria-describedby'); }
+    document.querySelector(`#e-${campo}`)?.remove(); sujar();
+  }
+});
+// foto que carrega cobre o desenho; foto que falha sai da frente
+document.addEventListener('load', (e) => { if (e.target.dataset?.foto) e.target.parentElement.classList.add('com-foto'); }, true);
+document.addEventListener('error', (e) => {
+  const x = e.target, hash = x.dataset?.foto || /\/fotos\/([0-9a-f]{64})$/.exec(x.getAttribute?.('href') || '')?.[1];
+  if (!hash || fotosRuins.has(hash)) return;
+  fotosRuins.add(hash); sujar(); pintar();
+}, true);
+
+async function aoMudarDeTela() {
+  const [nome, arg] = rota();
+  seguir(nome === 'pedido' ? arg : '');
+  if (nome !== 'sacola' && nome !== 'dados') mudouPreco = false;
+  if (nome !== 'dados') { falha = null; erros = {}; }
+  pintar();
+  if (nome === 'pedidos' || nome === 'inicio') buscarMeus(nome === 'inicio' ? 1 : 10);
+  if (S.loja && Date.now() - S.lidoEm > 30000 && ['inicio', 'item', 'sacola', 'dados'].includes(nome) && !enviando) { await carregarLoja(); pintar(); }
+}
+/** O Mercado Pago devolve a cliente com parametros no endereco. Saem daqui sem serem lidos: quem diz se foi pago e o servidor. */
+function limparEndereco() {
+  if (location.search || location.hash.includes('?')) history.replaceState(null, '', location.pathname + location.hash.split('?')[0]);
+}
+addEventListener('hashchange', () => { limparEndereco(); aoMudarDeTela(); });
+addEventListener('storage', (e) => { if (eChaveDaLoja(e.key)) { reler(); pintar(); } });
+addEventListener('pageshow', (e) => { if (e.persisted) { soltarCartao(); pintar(); } });
+addEventListener('online', async () => { await carregarLoja(); pintar(); voltouAVer(); });
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  voltouAVer();
+  if (Date.now() - S.lidoEm > 30000 && !enviando) { await carregarLoja(); pintar(); }
+});
+
+limparEndereco();
+aoMudarDeTela();
+carregarLoja().then(pintar);

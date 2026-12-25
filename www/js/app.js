@@ -6,6 +6,8 @@ import * as nativo from './nativo.js';
 import { desenhoDe, dentroKit } from './desenhos.js';
 import * as P from './pedidos.js';
 import { ligarPedidos, pedidos } from './telas-pedidos.js';
+import { ligarLoja } from './telas-loja.js';
+import { ligarSincronia, conferirLoja } from './sincronia.js';
 
 // ---------- apoio de tela ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -36,6 +38,9 @@ const I = {
   seta: svg('<path d="M8 3l10 9-10 9-2.8-2.8L12 12 5.2 5.8z"/>', 'seta'),
   sino: svg('<path d="M12 2a1.6 1.6 0 0 1 1.6 1.6v.5a6.5 6.5 0 0 1 4.9 6.4V15l2 3v1h-17v-1l2-3v-4.5a6.5 6.5 0 0 1 4.9-6.4v-.5A1.6 1.6 0 0 1 12 2zM9.5 20h5a2.5 2.5 0 0 1-5 0z"/>'),
   camera: svg('<path d="M8.5 4h7L17 6.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2h3zM12 9a4.2 4.2 0 1 0 0 8.4A4.2 4.2 0 0 0 12 9z"/>'),
+  loja: svg('<path d="M4 3h16l2 6a3.3 3.3 0 0 1-2 3v9H4v-9a3.3 3.3 0 0 1-2-3zm2.6 10v5.4H12V13zm7.9 0v8H18v-8z"/>'),
+  copiar: svg('<path d="M8 2h11a2 2 0 0 1 2 2v12h-2.6V4.6H8zM5 6.5h9.5a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2z"/>'),
+  alerta: svg('<path d="M12 2l11 19H1zm-1.4 6.5l.4 6.5h2l.4-6.5zM12 16.3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>'),
   imagem: svg('<path d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 15h16l-5-7-4 5-2.5-3zM8 6.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>'),
 };
 
@@ -1560,16 +1565,33 @@ function desfazerOp(id, depois) {
 }
 
 const Pd = ligarPedidos({
-  T, A, I, h, cru, esc, tela, reais, plural, produto, kit, cliente, miniP, miniK, miniDe, conteudoKit, dataHora, diaNome, hora, avisar, perguntar, folha, tentar, vai, troca, chip, chipOk, campoF, at, passo,
+  T, A, I, h, cru, esc, tela, reais, plural, produto, kit, cliente, miniP, miniK, miniDe, conteudoKit, dataHora, diaNome, hora, loja: () => Lj, avisar, perguntar, folha, tentar, vai, troca, chip, chipOk, campoF, at, passo,
   quemChips, apontar, garantirVenda, voltar, desenhar, rasc: () => rasc,
   esvaziar: () => { rasc = VAZIO(); guardarRasc(); },
   festejar: (id) => { sacolaAntes = null; festejar = true; troca('feito/' + id); },
 });
 
+const Lj = ligarLoja({ T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, tentar, desenhar, vai, campoF, at, apontar, porNome, diaNome, hora });
+
+// ---------- novidades da loja ----------
+// Nunca redesenha enquanto ela digita ou com uma folha aberta; so as telas de pedidos e a da loja mudam sozinhas.
+let redesenho = null;
+function atualizarTela() {
+  clearTimeout(redesenho);
+  if (!['pedidos', 'pedido', 'loja'].includes(rota())) return;
+  if (fecharFolha || document.activeElement?.matches('input:not([type=checkbox]),textarea,select')) redesenho = setTimeout(atualizarTela, 1000);
+  else desenhar(true);
+}
+function chegou({ chegaram }) {
+  desenharAbas();
+  if (chegaram) avisar(chegaram.length === 1 ? `Chegou pedido de ${chegaram[0].nome.split(/\s+/)[0]}.` : `Chegaram ${chegaram.length} pedidos.`, 'Ver', () => { fecharFolha?.(null); vai(chegaram.length === 1 ? 'pedido/' + chegaram[0].id : 'pedidos'); });
+  atualizarTela();
+}
+
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
-const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', kit: 'produtos', kitEditar: 'produtos', clientes: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
-let telaAtual = null, hashAtual = null, pilha = [], rolagem = {};
+const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
+let telaAtual = null, hashAtual = null, abaAtual = 'inicio', pilha = [], rolagem = {};
 // ir desliza de um lado, voltar do outro, trocar de aba so sobe
 function transitar(r, hash) {
   if (hashAtual === null || hash === hashAtual) return '';
@@ -1579,6 +1601,10 @@ function transitar(r, hash) {
   const de = { aba: 'translateY(10px)', volta: 'translateX(-26px)', frente: 'translateX(26px)' }[tipo];
   anima(tela, [{ transform: de, opacity: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 230 });
   return tipo;
+}
+function desenharAbas() {
+  const novos = Pd.novos();
+  abas.innerHTML = ABAS.map(([k, i, n]) => h`<a href="#/${k}" data-aba="${k}" class="${k === abaAtual ? 'on' : ''}" ${cru(k === abaAtual ? 'aria-current="page"' : '')}><span class="ic">${i}</span>${n}${k === 'pedidos' && novos ? h`<span class="n">${novos}<span class="oculto"> novos</span></span>` : ''}</a>`).join('');
 }
 function desenhar(manter) {
   const hash = location.hash.slice(2) || 'inicio';
@@ -1598,8 +1624,8 @@ function desenhar(manter) {
   const semBarra = r === 'feito';
   base.innerHTML = f.base?.(...ar) || '';
   const aba = r === 'movimento' ? (rasc.tipo === 'saida' && !SEM_VENDA.includes(rasc.motivo) ? 'inicio' : 'produtos') : ABA_DE[r] || 'inicio';
-  const novos = Pd.novos();
-  abas.innerHTML = ABAS.map(([k, i, n]) => h`<a href="#/${k}" data-aba="${k}" class="${k === aba ? 'on' : ''}" ${cru(k === aba ? 'aria-current="page"' : '')}><span class="ic">${i}</span>${n}${k === 'pedidos' && novos ? h`<span class="n">${novos}<span class="oculto"> novos</span></span>` : ''}</a>`).join('');
+  abaAtual = aba;
+  desenharAbas();
   barra.hidden = semBarra;
   f.depois?.(...ar);
   const tipo = transitar(r, hash);
@@ -1635,7 +1661,11 @@ document.addEventListener('click', (e) => {
   A[b.dataset.a]?.({ ...b.dataset }, b);
 });
 
-abrir().then(carregarFotos).then(() => desenhar()).catch((e) => {
+abrir().then(carregarFotos).then(() => {
+  desenhar();
+  ligarSincronia({ aoMudar: chegou, aoEstado: () => Lj.atualizarSituacao() });
+  conferirLoja().then((mudou) => mudou && atualizarTela());
+}).catch((e) => {
   console.error(e);
   tela.innerHTML = '<div class="pg"><h1>Não consegui abrir os dados</h1><p>Feche o aplicativo e abra de novo. Se continuar, veja se o celular está sem espaço. Não desinstale o aplicativo: isso apaga os dados.</p></div>';
 });

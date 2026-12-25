@@ -4,3 +4,7 @@ assinatura/
 *.keystore
 entrega/
 android/app/src/modelos/assets/
+.wrangler/
+.dev.vars
+servidor/criar-loja.sql
+servidor/codigo-de-ligacao.txt

@@ -363,3 +363,32 @@ h2.topo{margin:22px 0 6px;align-items:baseline}
 .marcar input{flex:none;width:30px;height:30px;accent-color:var(--cereja)}
 .linha2.direita{margin:0 0 0 auto}
 @media (max-width:360px){#abas{padding-left:0;padding-right:0;grid-template-columns:1fr 1fr 1.05fr 1fr 1.2fr}#abas a{letter-spacing:-.02em}}
+
+/* ---------- loja online ---------- */
+.lojinha{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;min-height:64px;padding:8px 14px;margin-top:12px;border-radius:18px;background:var(--agua);font-weight:700;text-align:left}
+.lojinha.off{background:var(--cinza)}
+.lojinha.erro{background:var(--cerejaClaro);color:var(--cereja)}
+.lojinha span{flex:1 0 auto;max-width:100%}
+.lojinha .ir{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.lojinha.erro span{flex:1 1 8rem}
+.lojinha svg{width:24px;height:24px}
+.lojinha .seta{width:15px;height:15px}
+.bt.liga{justify-content:flex-start;padding-left:0}
+button.bilhete{width:100%;align-items:center;text-align:left}
+button.bilhete span{flex:1;min-width:0}
+button.bilhete .seta{width:15px;height:15px}
+.bilhete.destaque{border:2px solid var(--cereja)}
+.bilhete.verde{background:var(--agua)}
+.selo.bom{background:var(--agua)}
+.chave{display:flex;align-items:center;gap:12px;min-height:80px;padding:8px 0;border-bottom:1px solid var(--linha);cursor:pointer}
+.chave .info{flex:1 1 4rem;overflow-wrap:anywhere}
+.chave input{appearance:none;flex:none;position:relative;width:60px;height:36px;margin-left:auto;border-radius:18px;background:#7b7277;cursor:pointer}
+.chave input::after{content:"";position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#fff;transition:transform .15s}
+.chave input:checked{background:var(--verde)}
+.chave input:checked::after{transform:translateX(24px)}
+.chave.grande{flex-wrap:wrap;margin:14px 0 8px;padding:14px 18px;border:0;border-radius:24px;background:var(--agua);font-weight:600}
+.chave.grande.off{background:var(--cinza)}
+.chave.grande b.t{font-size:min(1.5rem,8vw);font-weight:900;letter-spacing:-.03em}
+.link{margin:8px 0;padding:14px;border-radius:14px;background:var(--cinza);font-weight:800;overflow-wrap:anywhere;user-select:all}
+.campo-f>small{display:block;margin-top:4px}
+.desligar{margin-top:24px}

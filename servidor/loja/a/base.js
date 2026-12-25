@@ -1,0 +1,153 @@
+// O que as telas dividem: formato, servidor, o que fica guardado no aparelho e a pintura.
+import { desenhoDe, dentroKit } from './desenhos.js';
+import { I } from './icones.js';
+
+export const slug = location.pathname.split('/').filter(Boolean)[0] || '';
+export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const R = (c) => ((Number(c) || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const ID_PEDIDO = /^[0-9a-f]{32}$/;
+export const MAX = 20;
+
+const texto = (v) => (typeof v === 'string' ? v : '');
+const inteiro = (v, padrao = 0) => (Number.isInteger(v) ? v : padrao);
+const lista = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+export { texto, inteiro, lista };
+
+/* ---------- servidor ---------- */
+export async function api(caminho, corpo) {
+  let r, v = null;
+  try {
+    r = await fetch(caminho, { method: corpo ? 'POST' : 'GET', headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+  } catch { throw { codigo: 'rede' }; }
+  try { v = await r.json(); } catch { /* resposta sem JSON vira erro do servidor */ }
+  if (!r.ok || !v || typeof v !== 'object') throw { status: r.status, codigo: texto(v?.erro) || 'servidor', da: v?.da };
+  return v;
+}
+
+/* ---------- guardado no aparelho ---------- */
+const CHAVE = `loja:${slug}`;
+let memoria = null;
+function limpo(g) {
+  const o = g && typeof g === 'object' ? g : {}, d = o.dados && typeof o.dados === 'object' ? o.dados : {};
+  const pedido = (p) => p && ID_PEDIDO.test(p.id) ? { id: p.id, numero: inteiro(p.numero), criado: texto(p.criado) } : null;
+  return {
+    sacola: lista(o.sacola).filter((l) => (l.t === 'p' || l.t === 'k') && typeof l.id === 'string' && l.id && inteiro(l.qtd) > 0).slice(0, 40)
+      .map((l) => ({ t: l.t, id: l.id, qtd: Math.min(l.qtd, MAX), preco: inteiro(l.preco), nome: texto(l.nome), tipo: texto(l.tipo), desenho: texto(l.desenho) })),
+    dados: { nome: texto(d.nome), zap: texto(d.zap).replace(/\D/g, '').slice(0, 11), entrega: ['retirar', 'entregar'].includes(d.entrega) ? d.entrega : '', obs: texto(d.obs).slice(0, 300) },
+    meus: lista(o.meus).map(pedido).filter(Boolean).slice(0, 30),
+    chave: ID_PEDIDO.test(o.chave) ? o.chave : '',
+    assinatura: texto(o.assinatura),
+    ultimo: pedido(o.ultimo),
+  };
+}
+function ler() {
+  try { return limpo(JSON.parse(localStorage.getItem(CHAVE))); } catch { return limpo(memoria); }
+}
+export const G = ler();
+export function salvar() {
+  memoria = JSON.parse(JSON.stringify(G));
+  try { localStorage.setItem(CHAVE, JSON.stringify(G)); } catch { /* segue na memoria */ }
+}
+export const reler = () => Object.assign(G, ler());
+export const eChaveDaLoja = (k) => k === CHAVE;
+
+/* ---------- desenhos e fotos ---------- */
+const CAMPO = { Perfumes: 'var(--ceu)', Cremes: 'var(--agua)', Maquiagem: 'var(--coral)', Semijoias: 'var(--gema)', Joias: 'var(--cobalto)', Kits: 'var(--pistache)' };
+const CORES = ['var(--ceu)', 'var(--gema)', 'var(--agua)', 'var(--coral)', 'var(--pistache)'];
+const soma = (t) => [...String(t)].reduce((s, c) => s + c.charCodeAt(0), 0);
+export const corTipo = (t) => (Object.hasOwn(CAMPO, t) ? CAMPO[t] : t ? CORES[soma(t) % CORES.length] : 'var(--pistache)');
+export const corDe = (x) => (x.t === 'k' ? 'var(--pistache)' : corTipo(x.tipo));
+
+export const fotosRuins = new Set();
+const urlFoto = (hash) => (typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash) && !fotosRuins.has(hash) ? `/v1/lojas/${encodeURIComponent(slug)}/fotos/${hash}` : '');
+const paraDesenho = (p) => ({ id: texto(p.id) || 'x', nome: texto(p.nome), desenho: texto(p.desenho) || 'caixa', tipo: texto(p.tipo), fotoSrc: urlFoto(p.foto) });
+const svg = (d) => `<svg viewBox="0 0 120 120" aria-hidden="true">${d}</svg>`;
+/** O desenho fica por baixo; a foto, quando carrega, cobre tudo. Se falhar, sobra o desenho. */
+export function figura(x, lazy = true) {
+  const desenho = svg(x.t === 'k' && lista(x.itens).length ? dentroKit(x.itens.map(paraDesenho)) : desenhoDe(paraDesenho(x)));
+  const src = urlFoto(x.foto);
+  return src ? `${desenho}<img src="${src}" data-foto="${x.foto}" alt="" width="240" height="240" decoding="async"${lazy ? ' loading="lazy"' : ''}>` : desenho;
+}
+export const mini = (x) => `<span class="mini" style="--c:${corDe(x)}">${figura(x)}</span>`;
+
+/* ---------- pedacos ---------- */
+export const volta = (r, t = 'Voltar') => `<div class="topo"><a class="volta" href="#${r}">${I.volta}${t}</a></div>`;
+export const toldo = () => `<svg class="toldo" width="100%" height="62" aria-hidden="true"><defs><pattern id="toldo" width="72" height="62" patternUnits="userSpaceOnUse"><path class="t1" d="M0 0h36v44a18 18 0 0 1-36 0z"/><path class="t2" d="M36 0h36v44a18 18 0 0 1-36 0z"/></pattern></defs><rect width="100%" height="62" fill="url(#toldo)"/></svg>`;
+export const zapLink = (numero, msg) => `https://wa.me/${/^[1-9]\d{9,10}$/.test(numero) ? '55' + numero : ''}?text=${encodeURIComponent(msg)}`;
+export const botaoZap = (numero, msg, rotulo, classe = '') => `<a class="bt cheio ${classe}" target="_blank" rel="noopener" href="${esc(zapLink(numero, msg))}">${I.zap}${esc(rotulo)}</a>`;
+export const bilhete = (h, classe = '', icone = '', extra = '') => `<div class="bilhete ${classe}"${extra}>${icone}<div>${h}</div></div>`;
+
+export function quando(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(+d)) return '';
+  const dia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.round((dia(new Date()) - dia(d)) / 864e5);
+  return (n === 0 ? 'Hoje' : n === 1 ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })) + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+export const fone = (t) => { const n = String(t).replace(/\D/g, '').slice(0, 11); return n.length <= 2 ? n : `(${n.slice(0, 2)}) ` + (n.length <= 6 ? n.slice(2) : n.length <= 10 ? `${n.slice(2, 6)}-${n.slice(6)}` : `${n.slice(2, 7)}-${n.slice(7)}`); };
+
+/* ---------- a loja que veio do servidor ---------- */
+export const S = { loja: null, erroLoja: '', lidoEm: 0, falta: {} };
+export const V = () => S.loja?.vendedora || 'vendedora';
+export const nomeLoja = () => S.loja?.nome || document.querySelector('meta[property="og:title"]')?.content || 'Loja';
+export const refDe = (l) => `${l.t}:${l.id}`;
+export const peca = (ref) => S.loja?.itens.find((i) => refDe(i) === ref);
+
+export async function carregarLoja() {
+  try {
+    const v = await api(`/v1/lojas/${encodeURIComponent(slug)}`);
+    const item = (i) => ({ t: i.t === 'k' ? 'k' : 'p', id: texto(i.id), nome: texto(i.nome), marca: texto(i.marca), tipo: texto(i.tipo), desenho: texto(i.desenho), foto: texto(i.foto), qtd: inteiro(i.qtd, 1), preco: inteiro(i.preco), resta: [1, 2, 3].includes(i.resta) ? i.resta : null, itens: lista(i.itens).map(item) });
+    S.loja = { nome: texto(v.nome), vendedora: texto(v.vendedora), whatsapp: texto(v.whatsapp).replace(/\D/g, ''), aberta: v.aberta === true, pagamento: v.pagamento === true, itens: lista(v.itens).map(item) };
+    S.erroLoja = ''; S.falta = {}; S.lidoEm = Date.now();
+    return true;
+  } catch (e) { S.erroLoja = e.codigo; return false; }
+}
+
+/* ---------- pintura: so troca o que mudou, sem perder foco nem rolagem ---------- */
+const $ = (s) => document.querySelector(s);
+let tela, pe, rotas, ultimaRota = null, ultimoHtml = '', some, dito = 0;
+const chaveFoco = (el) => !el || el === document.body ? '' : el.id ? `#${el.id}` : el.dataset?.a ? `a:${el.dataset.a}:${el.dataset.ref || ''}` : el.name ? `n:${el.name}:${el.value}` : el.getAttribute?.('href') ? `h:${el.getAttribute('href')}` : el.tagName === 'H1' ? 'h1' : '';
+const acharFoco = (k) => k && [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app h1[tabindex]')].find((el) => chaveFoco(el) === k);
+
+export function rota() {
+  let h = location.hash.slice(1).split('?')[0];
+  try { h = decodeURIComponent(h); } catch { h = 'nada'; }
+  const i = h.indexOf('/');
+  return i < 0 ? [h || 'inicio', ''] : [h.slice(0, i), h.slice(i + 1)];
+}
+export function pintar() {
+  const [nome, arg] = rota(), id = `${nome}/${arg}`, mesma = id === ultimaRota;
+  const v = (Object.hasOwn(rotas, nome) ? rotas[nome] : rotas.nada)(arg);
+  const html = v.h + '\u0000' + (v.pe || '');
+  document.title = v.titulo;
+  if (mesma && html === ultimoHtml) return;
+  const f = document.activeElement, foco = mesma ? chaveFoco(f) : '', sel = foco && typeof f.selectionStart === 'number' ? [f.selectionStart, f.selectionEnd] : null;
+  const topo = tela.scrollTop, peTopo = pe.scrollTop, chips = tela.querySelector('.tipos')?.scrollLeft;
+  tela.innerHTML = v.h; pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
+  const primeira = ultimaRota === null;
+  ultimaRota = id; ultimoHtml = html;
+  if (mesma) {
+    tela.scrollTop = topo; pe.scrollTop = peTopo;
+    const t = tela.querySelector('.tipos'); if (t && chips) t.scrollLeft = chips;
+    if (foco) {
+      const ref = foco.split(':').slice(2).join(':');
+      if (foco === 'h1') { const h = tela.querySelector('h1'); if (h) h.tabIndex = -1; }
+      const alvo = acharFoco(foco) || acharFoco(`a:mais:${ref}`) || acharFoco(`a:por:${ref}`) || tela;
+      alvo.focus({ preventScroll: true });
+      if (sel && alvo.setSelectionRange) try { alvo.setSelectionRange(...sel); } catch { /* alguns tipos de campo nao deixam */ }
+    }
+  } else {
+    if (Date.now() - dito > 300) $('#recado').classList.remove('on');
+    tela.scrollTop = 0; pe.scrollTop = 0;
+    const t = tela.querySelector('h1');
+    if (t && !primeira && nome !== 'inicio') { t.tabIndex = -1; t.focus({ preventScroll: true }); } else if (!primeira) tela.focus({ preventScroll: true });
+  }
+}
+/** Quem escreveu direto num pedaco da tela avisa, para a proxima pintura conferir de novo. */
+export const sujar = () => { ultimoHtml = ''; };
+export const montar = (r) => { tela = $('#tela'); pe = $('#pe'); rotas = r; };
+export const ir = (r) => { if (location.hash === '#' + r) pintar(); else location.hash = r; };
+export function dizer(t) {
+  const c = $('#recado');
+  c.firstElementChild.textContent = t; c.classList.add('on'); dito = Date.now();
+  clearTimeout(some); some = setTimeout(() => c.classList.remove('on'), 4000);
+}

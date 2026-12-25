@@ -170,3 +170,10 @@ test('renovar recomeca os 7 dias; preco diferente fica em outra linha', () => {
   assert.deepEqual([P.vencidas([p], new Date(2027, 0, 11)).length, P.vencidas([p], new Date(2027, 0, 13)).length], [0, 1]);
   assert.deepEqual(['+55 (11) 98888-7777', '011 8888-7777', '55 98888-7777', null].map(P.telefoneInteiro), ['11988887777', '1188887777', '55988887777', '']);
 });
+
+test('backup: pedido da loja guarda o id e o numero do servidor, e nao entra estragado', () => {
+  const c = cena([prod('a', 5)]);
+  const p = c.pedir([{ produtoId: 'a', qtd: 1 }]);
+  assert(P.pedidosValidos([{ ...p, loja: { id: 'ab', numero: 3, itens: 1 } }]));
+  for (const loja of [{ id: 5, numero: 3, itens: 1 }, { id: 'ab', numero: 'x', itens: 1 }, { id: 'ab', numero: 3, itens: 1e9 }, 'x']) assert(!P.pedidosValidos([{ ...p, loja }]), JSON.stringify(loja));
+});

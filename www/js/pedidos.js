@@ -163,6 +163,7 @@ export function acharCliente(telefone, clientes) {
 export function pedidosValidos(lista) {
   const itemOk = (i) => i && typeof i.nome === 'string' && inteiro(i.qtd) && (typeof i.produtoId === 'string' || typeof i.kitId === 'string');
   return Array.isArray(lista) && lista.every((p) => p && typeof p.id === 'string' && typeof p.nome === 'string' && Object.hasOwn(ESTADOS, p.estado)
+    && (p.loja == null || (typeof p.loja.id === 'string' && Number.isInteger(p.loja.numero) && Number.isInteger(p.loja.itens) && p.loja.itens <= 60))
     && Number.isInteger(p.codigo) && Number.isInteger(p.rev) && !Number.isNaN(Date.parse(p.criado)) && Array.isArray(p.itens) && p.itens.every(itemOk)
     && (!['aprovado', 'entregue'].includes(p.estado) || (!Number.isNaN(Date.parse(p.reservaAte)) && Array.isArray(p.fechado?.itens) && Array.isArray(p.fechado.kits)
       && p.fechado.itens.length > 0 && p.fechado.itens.every((i) => i && typeof i.produtoId === 'string' && inteiro(i.qtd)))));

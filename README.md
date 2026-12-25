@@ -1,6 +1,6 @@
 # Meu Estoque
 
-App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guardado no celular: sem conta, sem servidor e sem mensalidade.
+App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guardado no celular e funciona sem internet. A loja online é opcional.
 
 ## O que faz
 - Escaneia o código de barras (funciona sem internet) para cadastrar, vender, tirar ou dar entrada.
@@ -9,6 +9,7 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Novo na 1.3: kits montados com vários produtos, com preço próprio; na venda o estoque de cada produto baixa junto.
 - Clientes e o que cada um comprou.
 - Novo na 1.4: visual Vitrine e **Pedidos**. A peça fica guardada para a pessoa (7 dias, só avisa) e só vira venda na entrega. O app mostra quanto está livre e avisa antes de vender uma peça guardada.
+- Novo na 1.5: **loja online**. As clientes escolhem pelo link, ela aprova tudo, uma parte ou recusa, e só então a cliente pode pagar por Pix ou cartão. Sem a loja ligada, o app não usa a internet.
 - Tela **Resultado**: quanto vendeu e o lucro por mês, ano ou desde o começo, gráfico mês a mês, produtos mais vendidos (por quantidade ou por lucro), quem mais comprou e produtos parados há mais de 2 meses.
 - Validade por lote (sai primeiro o que vence antes), aviso de estoque baixo e de vencimento.
 - Histórico com desfazer, fotos e backup em arquivo.
@@ -25,6 +26,8 @@ O mesmo código pode estar em mais de um produto (etiqueta de joia): nesse caso 
 ## Como está organizado
 - `www/js/nucleo.js`: regras do estoque. `www/js/ditado.js`: entende as frases, sem IA externa.
 - `www/js/pedidos.js`: regras dos pedidos. A reserva é sempre a soma dos pedidos aprovados, nunca gravada no produto. `www/js/telas-pedidos.js`: as telas.
+- `www/js/loja.js`: regras da loja online. `www/js/sincronia.js`: conversa com o servidor. `www/js/telas-loja.js`: tela Minha loja e avisos de pagamento.
+- `servidor/`: a loja (Cloudflare Worker e D1) e a página da cliente. Como pôr no ar: [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 - `www/js/banco.js`: dados no celular (IndexedDB). `www/js/app.js`: telas. `www/js/nativo.js`: ponte com o Android.
 - `android/app/src/main/java/`: leitor (CameraX + ML Kit), voz (`SpeechRecognizer`) e envio do backup.
 
@@ -33,6 +36,7 @@ O mesmo código pode estar em mais de um produto (etiqueta de joia): nesse caso 
 npm install
 npm test              # regras e frases
 npm run test:telas    # telas de ponta a ponta (precisa do Playwright); uma parte só: npm run test:telas -- pedidos
+node testes/loja-telas.cjs   # página da cliente (também precisa do Playwright)
 ```
 
 ## Gerar o APK
@@ -51,7 +55,7 @@ O arquivo sai em `android/app/build/outputs/apk/release/`. A cada versão nova, 
 - Enviar o backup ao Google Drive ou WhatsApp e recuperar.
 - Foto pela câmera e campo de validade.
 - Botão de WhatsApp nos pedidos.
-- Atualizar por cima da 1.3 sem perder os dados.
+- Loja online: ligar com o código, mandar o link, receber pedido. Pagamento com o Mercado Pago de verdade.
 
 ## Fonte
 `www/fontes/` traz a Schibsted Grotesk (licença OFL, na mesma pasta).
