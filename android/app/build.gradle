@@ -37,6 +37,14 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+        // App a parte, so para comparar os modelos visuais: instala ao lado do Meu Estoque e nao toca nos dados dele.
+        // Antes de compilar: node modelos/preparar.mjs (copia as telas para src/modelos/assets).
+        modelos {
+            initWith release
+            applicationIdSuffix ".modelos"
+            versionNameSuffix "-modelos"
+            matchingFallbacks = ['release']
+        }
     }
 }
 

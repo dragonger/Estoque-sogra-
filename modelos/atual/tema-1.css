@@ -10,7 +10,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 svg{stroke-width:1.6}
 
 /* topo: campo de vinho com fio de cobre, como o friso de um estojo */
-.topo{margin:-16px -16px 24px;padding:calc(18px + env(safe-area-inset-top)) 16px 18px;min-height:88px;background:var(--fundo-vinho);color:#fff;box-shadow:0 4px 0 #fff,0 5px 0 #d9a597}
+.topo{margin:-16px -16px 24px;padding:18px 16px;min-height:88px;background:var(--fundo-vinho);color:#fff;box-shadow:0 4px 0 #fff,0 5px 0 #d9a597}
 .topo .link,.topo .volta{color:#fff}
 .topo .volta{margin-left:-10px}
 .topo :focus-visible{outline-color:#fff}
@@ -111,3 +111,44 @@ img.mini{border-radius:50%}
 
 /* seta do campo de escolha, afastada da borda */
 select{appearance:none;padding-right:48px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d1d4b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 14px center!important;background-size:22px!important}
+
+/* ---------- movimento: Vinho, suave e elegante ---------- */
+:root{--voo-ms:380ms;--voo-curva:cubic-bezier(.22,1,.36,1);--voo-arco:56px}
+body{overflow-x:clip}
+/* a cópia que desce: só o fundo esmaece, a folha continua opaca */
+#folha.saindo{pointer-events:none;background:none}
+#folha.saindo::before{content:"";position:absolute;inset:0;background:#000;opacity:0}
+#folha.saindo>div{position:relative}
+.voo{position:fixed;z-index:15;margin:0;pointer-events:none;transform-origin:50% 50%}
+.feito{position:fixed;inset:0;z-index:15;display:grid;place-items:center;pointer-events:none}
+.feito span{position:relative;display:grid;place-items:center;width:128px;height:128px;border-radius:50%;background:var(--fundo-vinho);color:#fff;box-shadow:0 0 0 5px #fff,0 0 0 6px #d9a597,0 12px 32px #0004}
+.feito svg{width:72px;height:72px;stroke-width:1.6}
+#total{display:inline-block;transform-origin:right center}
+@media (prefers-reduced-motion:no-preference){
+button,label.btn{transition:background-color .16s,color .16s,border-color .16s,transform .22s cubic-bezier(.22,1,.36,1)}
+.btn:active,.principal:active,.secundario:active,.ficha:active,.volta:active{transform:scale(.975)}
+.linha:active,.mes:active{transform:scale(.99)}
+#barra button:active svg{transform:scale(.9)}
+[data-vai=frente] #tela{animation:frente .28s cubic-bezier(.22,1,.36,1)}
+[data-vai=volta] #tela{animation:volta .28s cubic-bezier(.22,1,.36,1)}
+[data-vai=aba] #tela,[data-vai=pronto] #tela{animation:aba .22s cubic-bezier(.22,1,.36,1)}
+@keyframes frente{from{opacity:.15;transform:translateX(28px)}}
+@keyframes volta{from{opacity:.15;transform:translateX(-28px)}}
+@keyframes aba{from{opacity:.15;transform:translateY(6px)}}
+#folha>div{animation:sobe .3s cubic-bezier(.22,1,.36,1)}
+#folha.saindo::before{animation:some .18s ease-in forwards}
+#folha.saindo>div{animation:desce .18s cubic-bezier(.4,0,1,1) forwards}
+@keyframes sobe{from{transform:translateY(100%)}}
+@keyframes some{from{opacity:.6}to{opacity:0}}
+@keyframes desce{to{transform:translateY(100%)}}
+.item.novo{animation:chega 380ms cubic-bezier(.22,1,.36,1)}
+@keyframes chega{from{opacity:0;transform:translateY(12px)}}
+/* a aba aberta ganha um friso de cobre que se abre do meio */
+#barra .sim.entrou{position:relative}
+#barra .sim.entrou::after{content:"";position:absolute;left:18%;right:18%;top:0;height:2px;background:#d9a597;animation:friso .45s cubic-bezier(.22,1,.36,1) backwards}
+@keyframes friso{from{transform:scaleX(0)}}
+#total.mudou{animation:bate .45s cubic-bezier(.22,1,.36,1)}
+@keyframes bate{35%{transform:scale(1.07);opacity:.7}}
+.feito span{animation:selo .6s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes selo{0%{opacity:0;transform:scale(.8)}35%,72%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.04)}}
+}
