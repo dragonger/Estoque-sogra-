@@ -475,3 +475,28 @@ h1+p{margin-top:6px}
 /* a lista encolhe, a folha nao: a busca fica parada enquanto ela digita */
 .lista.firme{min-height:42vh;min-height:42dvh}
 .lista [aria-current]>svg{width:20px;height:20px;color:var(--verde)}
+
+/* ---------- venda para pagar depois ---------- */
+.valorao{font-size:min(2.75rem,12vw);font-weight:900;letter-spacing:-.035em;line-height:1.1;margin:2px 0 6px}
+.pendente{margin-top:18px;padding:14px;border-radius:22px;background:var(--cerejaClaro)}
+.pendente .valorao{color:var(--cereja);margin-top:4px}
+.pendente>.bt{margin-top:12px}
+.pendente .bts{margin-top:8px}
+.pendente .bts>.bt{background:#fff}
+.titulo-conta{margin-top:20px}
+.lance{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;width:100%;min-height:60px;padding:8px 2px;border-bottom:1px solid var(--linha);text-align:left;font-weight:700}
+.lance small{display:block;font-weight:400;color:var(--tinta2)}
+.lance b{margin-left:auto;font-weight:800;white-space:nowrap}
+.lance .entrou{color:var(--verde)}
+.deve{display:block;font-weight:700}
+.deve.atrasada{color:var(--cereja)}
+.pg>.valorao{margin-bottom:8px;font-size:min(2.75rem,8.5vw)}
+.dias{margin-top:4px}
+.dias .tipo svg{display:none}
+.dias .tipo.on svg{display:block}
+.extenso{margin-top:8px;font-weight:700}
+.extenso:empty{margin:0}
+.fica{margin-top:10px}
+.fica:empty{margin:0}
+#folha .erro-tipo:not(:empty){margin-top:8px}
+.feito .forte{margin-top:8px}

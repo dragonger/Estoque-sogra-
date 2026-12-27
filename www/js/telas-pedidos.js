@@ -255,8 +255,15 @@ export function ligarPedidos(c) {
       const receber = P.totalPedido(p) > 0 && (pg ? pg.falta > 0 : loja().pagamento(p)?.estado !== 'contestado');
       if (!(await perguntar(`Entregou para ${primeiro(p)}?`, `Vai virar uma venda de ${reais(P.totalPedido(p))} e as peças saem do estoque.${jaPago}${receber ? ' Se for Pix, veja se o dinheiro entrou. Print não é prova.' : ''}`, 'Sim, entreguei', 'Ainda não'))) return;
       tentar(async () => {
-        const r = P.entregar(p, cliente(p.clienteId) || { id: null, nome: p.nome }, produto);
-        await gravar({ pedidos: [r.pedido], operacoes: [r.operacao], produtos: r.produtos });
+        // antes das perguntas: se faltar peca, avisa ja
+        let r = P.entregar(p, cliente(p.clienteId) || { id: null, nome: p.nome }, produto), clientes = [];
+        if (receber) {
+          r = await c.contas().naEntrega(p, r, pg ? pg.falta : P.totalPedido(p));
+          if (!r) return;
+          clientes = r.clientes;
+        }
+        await gravar({ pedidos: [r.pedido], operacoes: [r.operacao], produtos: r.produtos, clientes });
+        if (r.fiado) c.contas().salvouFiado();
         aba = 'entregues';
         c.festejar(r.operacao.id);
       });

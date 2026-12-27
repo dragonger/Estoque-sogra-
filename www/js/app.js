@@ -14,6 +14,7 @@ import { ligarFoto } from './telas-foto.js';
 import { ligarTeclado } from './teclado.js';
 import { ligarTipos } from './telas-tipos.js';
 import { ligarMarcas } from './telas-marcas.js';
+import { ligarContas } from './telas-contas.js';
 import { ligarCampos } from './campos.js';
 import { mesma as mesmaMarca } from './marcas.js';
 import { ritmoDe } from './reposicao.js';
@@ -416,8 +417,9 @@ function escolherProduto(titulo, comKits) {
     pinta();
   }).then((id) => (id ? produto(id) || kit(id) : null));
 }
-async function escolherCliente() {
-  const v = await folha(h`<h2>Quem é o cliente?</h2><input class="caixa" type="search" placeholder="Nome do cliente" aria-label="Buscar cliente"><div class="lista"></div>`, (el) => {
+// devolve { id } ou { nome } (cliente nova), ou null se ela fechou. Nao mexe na sacola
+async function pedirCliente(titulo) {
+  const v = await folha(h`<h2>${titulo}</h2><input class="caixa" type="search" placeholder="Nome do cliente" aria-label="Buscar cliente"><div class="lista"></div>`, (el) => {
     const pinta = () => {
       const t = $('input', el).value.trim();
       const l = filtrar(clientes(), t, (c) => c.nome).slice(0, 60);
@@ -429,8 +431,13 @@ async function escolherCliente() {
     $('input', el).oninput = pinta;
     pinta();
   });
+  return v ? (v.startsWith('id:') ? { id: v.slice(3) } : { nome: v.slice(5) }) : null;
+}
+async function escolherCliente() {
+  const v = await pedirCliente('Quem é o cliente?');
   if (!v) return false;
-  if (v.startsWith('id:')) { rasc.clienteId = v.slice(3); rasc.clienteNovo = null; } else { rasc.clienteNovo = { nome: v.slice(5), opcoes: [] }; rasc.clienteId = null; }
+  rasc.clienteId = v.id || null;
+  rasc.clienteNovo = v.id ? null : { nome: v.nome, opcoes: [] };
   guardarRasc();
   return true;
 }
@@ -488,6 +495,7 @@ T.inicio = () => {
     <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar" aria-label="Buscar produto ou kit" value="${filtroV.t}"></label><button class="ferr" data-ir="ditar">${I.mic}Falar</button><button class="ferr clara" data-a="escanearVenda">${I.scan}Escanear</button></div>
     ${pendente ? h`<div class="faixa"><span>${rasc.tipo === 'entrada' ? 'Entrada' : 'Saída'} não terminada</span><button class="bt" data-ir="movimento">Continuar</button><button class="bt txt" data-a="descartar">Descartar</button></div>` : ''}
     ${Pd.comProblema() ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>` : avisoPrazo(Pd.vencidas?.())}
+    ${Ct.faixaVender()}
     ${atencao ? recado('avisos', atencao === 1 ? '1 produto pede atenção' : `${atencao} produtos pedem atenção`, 'Ver')
     : dados.produtos.size && (dias == null || dias >= 7) ? recado('mais', dias == null ? 'Faça o primeiro backup' : `Faça backup: já são ${dias} dias`, 'Abrir') : ''}
     ${tipos(filtroV, 'tipoV')}
@@ -535,11 +543,11 @@ function blocoConta(p) {
   if (!p.vendas && !p.receita && !p.custo && !p.perdas) {
     const { ref } = refVisao();
     const quando = p.tipo === 'mes' ? 'em ' + data(ref, { month: 'long', year: 'numeric' }) : p.tipo === 'ano' ? 'em ' + ref.getFullYear() : 'até agora';
-    return h`<p class="nota">Nenhuma venda ${quando}.</p>${botoes}${usou}`;
+    return h`<p class="nota">Nenhuma venda ${quando}.</p>${Ct.noResultado()}${botoes}${usou}`;
   }
   const nome = p.lucro < 0 ? 'Prejuízo' : 'Lucro líquido';
   return h`<div class="lucro"><p>${nome}</p><strong>${reais(Math.abs(p.lucro))}</strong>${p.vendas ? h`<p>${plural(p.vendas, 'venda', 'vendas')}, em média ${reais(p.media)} cada.</p>` : ''}<p>${fraseComparacao(p)}</p></div>
-  ${botoes}
+  ${Ct.noResultado()}${botoes}
   <h2>A conta</h2><div class="conta">
     <div><span>Você vendeu</span><b>${reais(p.receita)}</b></div>
     <div><span>Custo do que vendeu</span><b>${menos(p.custo)}</b></div>
@@ -1255,7 +1263,7 @@ T.feito = (id) => {
   const faisca = (d, cor) => `<path class="faisca" fill="${cor}" d="${d}"/>`;
   const bola = (x, y, r, cor) => `<circle class="faisca" cx="${x}" cy="${y}" r="${r}" fill="${cor}"/>`;
   return h`<div class="feito"><div class="cena">${cru(`<svg viewBox="-20 -18 160 150" aria-hidden="true">${faisca('M-6 20l3 9 9 3-9 3-3 9-3-9-9-3 9-3z', '#fff')}${faisca('M126 6l4 11 11 4-11 4-4 11-4-11-11-4 11-4z', '#fff')}${faisca('M128 78l2.5 7 7 2.5-7 2.5-2.5 7-2.5-7-7-2.5 7-2.5z', '#fff')}${bola(12, -4, 4, '#94102f')}${bola(-10, 72, 3, '#94102f')}${bola(108, -6, 2.5, '#94102f')}${bola(60, -10, 4.5, '#ffc62b')}${bola(134, 46, 3.5, '#ffc62b')}<g class="presente">${dentroKit(ids.slice(0, 3).map((i) => comDesenho(produto(i) || { id: i, nome: o.itens.find((x) => x.produtoId === i).nome })))}</g></svg>`)}</div>
-  <div class="papel"><h1 class="ok">${I.certo}${entrega ? 'Entrega feita' : 'Venda concluída'}</h1><p class="valor">${reais(N.totalOperacao(o))}</p><p>${plural(n, 'item', 'itens')}${o.clienteNome ? ` para ${o.clienteNome}` : ''}. O estoque já foi atualizado.</p><button class="bt pri cheio" style="margin-top:20px" data-a="${entrega ? 'voltar' : 'novaVenda'}">${entrega ? 'Voltar aos pedidos' : 'Nova venda'}</button><button class="bt cheio" style="margin-top:8px" data-a="desfazerVenda" data-id="${o.id}">Desfazer ${entrega ? 'entrega' : 'venda'}</button></div></div>`;
+  <div class="papel"><h1 class="ok">${I.certo}${entrega ? 'Entrega feita' : 'Venda concluída'}</h1><p class="valor">${reais(N.totalOperacao(o))}</p><p>${plural(n, 'item', 'itens')}${o.clienteNome ? ` para ${o.clienteNome}` : ''}. O estoque já foi atualizado.</p>${Ct.frasefeito(o)}<button class="bt pri cheio" style="margin-top:20px" data-a="${entrega ? 'voltar' : 'novaVenda'}">${entrega ? 'Voltar aos pedidos' : 'Nova venda'}</button><button class="bt cheio" style="margin-top:8px" data-a="desfazerVenda" data-id="${o.id}">Desfazer ${entrega ? 'entrega' : 'venda'}</button></div></div>`;
 };
 T.feito.depois = () => {
   if (!festejar) return;
@@ -1301,13 +1309,14 @@ T.historico = () => {
 let filtroC = '', ordemC = 'total';
 const comprasDeTodos = () => new Map(N.painel(produtos(), clientes(), dados.operacoes, { tipo: 'tudo' }).clientes.map((c) => [c.id, c]));
 function listaClientes() {
-  const compras = comprasDeTodos();
+  const compras = comprasDeTodos(), devem = Ct.naListaDeClientes();
   const tempo = ordemC === 'tempo', achados = filtrar(clientes(), filtroC, (c) => c.nome + ' ' + (c.telefone || ''));
   const l = tempo ? haMaisTempo(achados, compras) : achados.sort((a, b) => (compras.get(b.id)?.total || 0) - (compras.get(a.id)?.total || 0));
   if (!l.length) return h`<p class="vazio">${dados.clientes.size ? 'Nenhum cliente encontrado.' : 'Nenhum cliente ainda.'}</p>`;
-  return h`${l.map((c) => { const x = compras.get(c.id); return linha(`data-ir="cliente/${esc(c.id)}"`, inicial(c), c.nome, !x?.ultima ? 'Nenhuma compra ainda' : tempo ? `Última compra anotada em ${diaCurto(x.ultima)}` : `Já comprou ${reais(x.total)} · última ${diaCurto(x.ultima)}`); })}`;
+  return h`${l.map((c) => { const x = compras.get(c.id); return linha(`data-ir="cliente/${esc(c.id)}"`, inicial(c), c.nome, !x?.ultima ? 'Nenhuma compra ainda' : tempo ? `Última compra anotada em ${diaCurto(x.ultima)}` : `Já comprou ${reais(x.total)} · última ${diaCurto(x.ultima)}`, I.seta, devem.get(c.id) || ''); })}`;
 }
 T.clientes = () => h`<div class="pg"><h1>Clientes</h1>
+  ${Ct.faixaClientes()}
   ${dados.clientes.size ? h`<button type="button" class="bt cheio depois" data-ir="repor">${I.gente}Quem chamar para repor</button>
   <div class="ordem" role="group" aria-label="Ordem da lista">${seg('ordemClientes', [['total', 'Quem mais comprou'], ['tempo', 'Há mais tempo sem comprar']], ordemC)}</div>` : ''}
   <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar pelo nome" aria-label="Buscar cliente" value="${filtroC}"></label></div>
@@ -1322,11 +1331,13 @@ T.cliente = (id) => {
   return h`<div class="pg"><div class="topo">${botaoVolta()}</div>${h`<span class="mini inicial pessoa" style="--c:${CORES[soma(c.id) % CORES.length]};display:grid" aria-hidden="true">${c.nome.trim().charAt(0).toUpperCase()}</span>`}<h1>${c.nome}</h1>
   ${c.telefone ? h`<p>${c.telefone}${P.chaveTelefone(c.telefone) ? '' : h`<br><small>Para chamar no WhatsApp, edite e ponha o telefone com DDD.</small>`}</p>` : ''}${c.obs ? h`<p>${c.obs}</p>` : ''}
   <div class="numeros">${numero('Já comprou', reais(x?.total || 0))}${numero('Compras', x?.compras || 0)}</div>
-  <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
+  ${Ct.ficha(c)}
+  <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt chamarZap" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
   ${Pd.doCliente(id)}
   <h2>Compras</h2>${ops.length ? ops.map((o) => linhaOp(o, false, true)) : h`<p class="vazio">Nenhuma compra ainda.</p>`}</div>`;
 };
-T.cliente.base = (id) => (cliente(id) ? h`<button class="bt pri cheio" data-a="venderPara" data-id="${id}">Nova venda para ${cliente(id).nome.split(' ')[0]}</button>` : '');
+// devendo, o botao principal da ficha e o de pagamento: este fica em segundo plano
+T.cliente.base = (id) => (cliente(id) ? h`<button class="bt ${Ct.deve(id) ? '' : 'pri'} cheio" data-a="venderPara" data-id="${id}">Nova venda para ${cliente(id).nome.split(' ')[0]}</button>` : '');
 T.clienteEditar = (id) => {
   const c = id === 'novo' ? {} : cliente(id);
   if (!c) return T.sumiu();
@@ -1355,8 +1366,9 @@ T.avisos = () => {
   const item = (p, sub, botao) => h`<div class="it" style="align-items:center"><button type="button" class="rg" style="flex:1 1 11rem;width:auto;border:0;padding:0;min-height:64px" data-ir="produto/${p.id}">${miniP(p)}<span class="info"><b class="t">${p.nome}</b><small>${sub}</small></span></button>${botao}</div>`;
   return h`<div class="pg">${topo('Avisos')}
   ${a.baixos.length ? h`<h2>Acabando</h2>${a.baixos.map((p) => item(p, N.estoque(p) ? `Só tem ${N.estoque(p)}` : 'Acabou', h`<button class="bt" data-a="entrarCom" data-id="${p.id}">Dar entrada</button>`))}` : ''}
+  ${Ct.emAvisos()}
   ${a.vencendo.length ? h`<h2>Validade</h2>${a.vencendo.map((v) => item(v.produto, `${v.dias < 0 ? 'Venceu em' : 'Vence em'} ${validadeNome(v.validade)}, ${pecas(v.qtd)}`, h`<button class="bt" data-a="venderProduto" data-id="${v.produto.id}">Vender</button>`))}` : ''}
-  ${!a.vencendo.length && !a.baixos.length ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
+  ${!a.vencendo.length && !a.baixos.length && !Ct.temParaCobrar() ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
   ${Cp.quantos() ? h`<button class="bt cheio" style="margin-top:18px" data-ir="compras">${I.lista}Abrir a lista de compras</button>` : ''}
   ${dados.produtos.size && (dias == null || dias >= 7) ? h`<button class="aviso" data-ir="mais">${I.sino}<span>${dias == null ? 'Faça o primeiro backup' : `Faça backup: já são ${dias} dias`}</span><b>Abrir</b></button>` : ''}</div>`;
 };
@@ -1729,12 +1741,16 @@ const A = {
     if (rasc.clienteNovo) { c = { id: N.novoId(), nome: rasc.clienteNovo.nome, telefone: '', obs: '' }; g.clientes.push(c); }
     juntar(N.aplicar({ motivo: rasc.motivo, cliente: c, itens, kits: vendidos }, pegar));
     g.produtos = [...mudados.values()];
+    const naConta = await Ct.antesDeGravar(g, c);
+    if (!naConta) return;
+    c = naConta.cliente;
     await gravar(g);
     const op = g.operacoes.at(-1), venda = rasc.motivo === 'venda';
     const nome = { venda: 'Venda salva.', compra: 'Entrada salva.' }[rasc.motivo] || 'Movimentação salva.';
     sacolaAntes = venda ? { id: op.id, rasc: JSON.stringify({ ...rasc, clienteId: c?.id || null, clienteNovo: null }) } : null;
     rasc = VAZIO();
     guardarRasc();
+    if (naConta.fiado) Ct.salvouFiado();
     if (venda) { // a proxima venda comeca com tudo a vista
       Object.assign(filtroV, { t: '', c: '', kits: false });
       rolagem = { ...rolagem, inicio: 0 };
@@ -1742,11 +1758,11 @@ const A = {
       return;
     }
     troca('produtos');
-    avisar(semDono().length && op.motivo === 'compra' ? `${nome} ${plural(semDono().length, 'produto novo ficou', 'produtos novos ficaram')} para cadastrar.` : nome, 'Desfazer', () => desfazerOp(op.id));
+    avisar(semDono().length && op.motivo === 'compra' ? `${nome} ${plural(semDono().length, 'produto novo ficou', 'produtos novos ficaram')} para cadastrar.` : nome + (naConta.recado || ''), 'Desfazer', () => desfazerOp(op.id));
   }),
   async desfazerVenda(d) {
     const ped = opDe(d.id)?.pedidoId;
-    if (!(await perguntar('Desfazer?', ped ? 'As peças voltam para o estoque e continuam guardadas para o pedido.' : 'As peças voltam para o estoque.', 'Desfazer', 'Voltar', 'perigo'))) return;
+    if (!(await perguntar('Desfazer?', (ped ? 'As peças voltam para o estoque e continuam guardadas para o pedido.' : 'As peças voltam para o estoque.') + Ct.textoDesfazer(opDe(d.id)), 'Desfazer', 'Voltar', 'perigo'))) return;
     const volta = sacolaAntes?.id === d.id ? sacolaAntes.rasc : null;
     await desfazerOp(d.id, () => {
       if (ped) { if (rota() === 'feito') troca('pedido/' + ped); else desenhar(true); return; }
@@ -1757,8 +1773,9 @@ const A = {
     const o = dados.operacoes.find((x) => x.id === d.id), v = N.totalOperacao(o);
     const r = await folha(h`<h2>${N.MOTIVOS[o.motivo].nome}</h2><p>${dataHora(o.data)}${o.clienteNome ? ' · ' + o.clienteNome : ''}${o.pedidoId ? ' · entrega de pedido' : ''}</p>
       <div class="conta depois">${N.linhasOperacao(o).map((i) => h`<div><span><b>${nomeLinha(i)}</b><br><small>${i.qtd}${i.valor != null ? ' × ' + reais(i.valor) : ' un.'}</small>${i.itens ? h`<br><small>Dentro: ${i.itens.map((x) => `${x.qtd} ${x.nome}`).join(', ')}</small>` : ''}</span>${i.valor != null ? h`<b>${reais(i.valor * i.qtd)}</b>` : ''}</div>`)}${v ? h`<div class="fim"><span>Total</span><b>${reais(v)}</b></div>` : ''}</div>
+      ${o.desfeita ? '' : Ct.noDetalhe(o)}
       <div class="pilha">${o.desfeita ? h`<p>Desfeita em ${dataHora(o.desfeita)}.</p>` : h`<button class="bt perigo" data-v="d">Desfazer esta movimentação</button>`}<button class="bt" data-v="">Fechar</button></div>`);
-    if (r !== 'd' || !(await perguntar('Desfazer?', o.pedidoId ? 'As peças voltam para o estoque e continuam guardadas para o pedido.' : o.tipo === 'saida' ? 'As peças voltam para o estoque.' : 'As peças que entraram serão retiradas do estoque.', 'Desfazer', 'Voltar', 'perigo'))) return;
+    if (r !== 'd' || !(await perguntar('Desfazer?', (o.pedidoId ? 'As peças voltam para o estoque e continuam guardadas para o pedido.' : o.tipo === 'saida' ? 'As peças voltam para o estoque.' : 'As peças que entraram serão retiradas do estoque.') + Ct.textoDesfazer(o), 'Desfazer', 'Voltar', 'perigo'))) return;
     desfazerOp(o.id);
   },
   async acertar(d) {
@@ -1806,6 +1823,8 @@ const A = {
     });
   },
   async apagarCliente(d) {
+    const devendo = Ct.naoApaga(d.id);
+    if (devendo) return avisar(devendo);
     if (!(await perguntar('Apagar este cliente?', 'As vendas feitas continuam no histórico.', 'Apagar', 'Voltar', 'perigo'))) return;
     tentar(async () => { await gravar({ apagarClientes: [d.id] }); if (rasc.clienteId === d.id) rasc.clienteId = null; guardarRasc(); avisar('Cliente apagado.'); troca('clientes'); });
   },
@@ -1827,7 +1846,7 @@ function desfazerOp(id, depois) {
     const o = opDe(id), ped = dados.pedidos.get(o.pedidoId);
     // venda que veio de um pedido: o pedido volta para os reservados
     const x = ped?.estado === 'entregue' && ped.operacaoId === id ? P.desfazerEntrega(ped, o, produto) : N.desfazer(o, produto);
-    await gravar({ produtos: x.produtos, operacoes: [x.operacao], pedidos: x.pedido ? [x.pedido] : [] });
+    await gravar({ produtos: x.produtos, operacoes: [x.operacao], pedidos: x.pedido ? [x.pedido] : [], clientes: Ct.aoDesfazer(o) });
     if (depois) depois(); else desenhar(true);
     avisar('Movimentação desfeita.');
   });
@@ -1835,7 +1854,7 @@ function desfazerOp(id, depois) {
 
 const Pd = ligarPedidos({
   T, A, I, h, cru, esc, tela, reais, plural, produto, kit, cliente, miniP, miniK, miniDe, conteudoKit, dataHora, diaNome, hora, loja: () => Lj, avisar, perguntar, folha, tentar, vai, troca, chip, chipOk, campoF, at, passo,
-  quemChips, apontar, garantirVenda, voltar, desenhar, rasc: () => rasc,
+  quemChips, apontar, garantirVenda, voltar, desenhar, rasc: () => rasc, contas: () => Ct,
   esvaziar: () => { rasc = VAZIO(); guardarRasc(); },
   festejar: (id) => { sacolaAntes = null; festejar = true; troca('feito/' + id); },
 });
@@ -1852,11 +1871,15 @@ ligarFoto({ T, A, I, h, cru, tela, reais, produto, fotos, corTipo, avisar, tenta
 let redesenho = null;
 const Mc = ligarMarcas({ T, A, I, h, cru, $, esc, dados, produtos, linha, plural, topo, folha, tentar, gravar, desenhar, avisar, vai, troca, voltar, rota, pedirNome: Ti.pedirNome, verProdutos: (m) => { Object.assign(filtroP, { t: '', c: '', kits: false, m }); vai('produtos'); } });
 ligarCampos();
+const Ct = ligarContas({
+  T, A, I, h, cru, esc, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, diaCurto, folha, avisar, tentar, desenhar, vai, rota, pedirCliente, nativo,
+  fecharFolha: () => fecharFolha?.(null), atualizar: (rotas) => { desenharAbas(); atualizarTela(rotas); },
+});
 
-function atualizarTela() {
+function atualizarTela(rotas = ['pedidos', 'pedido', 'loja']) {
   clearTimeout(redesenho);
-  if (!['pedidos', 'pedido', 'loja'].includes(rota())) return;
-  if (fecharFolha || Tu.aberto() || document.activeElement?.matches('input:not([type=checkbox]),textarea,select')) redesenho = setTimeout(atualizarTela, 1000);
+  if (!rotas.includes(rota())) return;
+  if (fecharFolha || Tu.aberto() || document.activeElement?.matches('input:not([type=checkbox]),textarea,select')) redesenho = setTimeout(atualizarTela, 1000, rotas);
   else desenhar(true);
 }
 function chegou({ chegaram }) {
@@ -1876,7 +1899,7 @@ const Tu = ligarTutorial({ $, tela, barra, avisoEl, h, folha, avisar, temFolha: 
 
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
-const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', marcas: 'produtos', marca: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
+const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', marcas: 'produtos', marca: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', receber: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
 let telaAtual = null, hashAtual = null, abaAtual = 'inicio', pilha = [], rolagem = {};
 // ir desliza de um lado, voltar do outro, trocar de aba so sobe
 function transitar(r, hash) {
@@ -1889,8 +1912,8 @@ function transitar(r, hash) {
   return tipo;
 }
 function desenharAbas() {
-  const novos = Pd.novos();
-  abas.innerHTML = ABAS.map(([k, i, n]) => h`<a href="#/${k}" data-aba="${k}" class="${k === abaAtual ? 'on' : ''}" ${cru(k === abaAtual ? 'aria-current="page"' : '')}><span class="ic">${i}</span>${n}${k === 'pedidos' && novos ? h`<span class="n">${novos}<span class="oculto"> novos</span></span>` : ''}</a>`).join('');
+  const novos = Pd.novos(), cobrar = Ct.temParaCobrar();
+  abas.innerHTML = ABAS.map(([k, i, n]) => h`<a href="#/${k}" data-aba="${k}" class="${k === abaAtual ? 'on' : ''}" ${cru(k === abaAtual ? 'aria-current="page"' : '')}><span class="ic">${i}</span>${n}${k === 'pedidos' && novos ? h`<span class="n">${novos}<span class="oculto"> novos</span></span>` : ''}${k === 'clientes' && cobrar ? h`<span class="n">${cobrar}<span class="oculto"> para cobrar</span></span>` : ''}</a>`).join('');
 }
 function desenhar(manter) {
   Tu.fechar();
@@ -1952,6 +1975,7 @@ document.addEventListener('click', (e) => {
 
 abrir().then(carregarFotos).then(() => {
   desenhar();
+  Ct.iniciar();
   ligarSincronia({ aoMudar: chegou, aoEstado: () => Lj.atualizarSituacao() });
   conferirLoja().then((mudou) => mudou && atualizarTela());
 }).catch((e) => {

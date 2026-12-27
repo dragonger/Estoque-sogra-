@@ -73,3 +73,30 @@ export async function compartilharImagem(nome, dataUrl, texto = '') {
   }
   await a.compartilharImagem({ nome, base64: dataUrl.slice(dataUrl.indexOf(',') + 1), texto });
 }
+
+// Lembretes agendados no proprio celular. No navegador nao ha notificacao: nada acontece.
+export async function programarLembretes(lista) {
+  try { await P().Avisos?.programar({ lista }); } catch { /* sem lembrete, mas a tela segue */ }
+}
+
+// true ou false; null quando nao ha plugin (navegador)
+export async function avisosLiberados() {
+  if (!P().Avisos) return null;
+  try { return !!(await P().Avisos.estado()).liberado; } catch { return false; }
+}
+
+export async function pedirAvisos() {
+  if (!P().Avisos) return null;
+  try { return !!(await P().Avisos.pedir()).liberado; } catch { return false; }
+}
+
+// abrir(rota): a rota que abriu o app e as das proximas notificacoes tocadas
+export async function aoTocarAviso(abrir) {
+  const a = P().Avisos;
+  if (!a) return;
+  try {
+    await a.addListener('abrir', (r) => { if (r?.rota) abrir(r.rota); });
+    const { rota } = await a.rota();
+    if (rota) abrir(rota);
+  } catch { /* o app abre normalmente */ }
+}

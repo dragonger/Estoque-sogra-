@@ -39,7 +39,9 @@ async function celular(b, porta, nome, semente) {
   x.total = async () => (await p.textContent('#total')).replace(/\u00a0/g, ' ');
   x.texto = async (s = '#tela') => (await p.innerText(s)).replace(/\u00a0/g, ' ');
   x.tile = (n) => p.locator('.item[data-a=por]', { has: p.locator('.nome', { hasText: n }) }).first();
-  x.concluir = async () => { await x.btn('Concluir venda').click(); await x.h1('Venda concluída'); };
+  // toda venda e toda entrega com valor a receber perguntam como foi pago
+  x.pagou = () => x.naFolha('Sim, já pagou').click();
+  x.concluir = async () => { await x.btn('Concluir venda').click(); await x.pagou(); await x.h1('Venda concluída'); };
   // nada para fora da tela, nenhum botao pequeno demais
   x.cabe = async (onde) => {
     const r = await p.evaluate(() => ({ sobra: document.documentElement.scrollWidth - innerWidth, folha: [...document.querySelectorAll('#folha>div')].map((e) => e.scrollWidth - e.clientWidth)[0] || 0,
@@ -93,7 +95,7 @@ async function dadosDoTutorial(x) {
     const breve = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 7);
     await por('produtos', PRODS.map((x) => (x.id === 'a' || x.id === 'f' ? { ...x, minimo: 5 } : x.id === 'b' ? { ...x, temFoto: true, lotes: [{ validade: breve, qtd: 10 }] } : x))); await por('fotos', [{ k: 'b', v: png }]);
     await por('kits', [{ id: 'k', nome: 'Presente', preco: 7000, apelidos: [], itens: [{ produtoId: 'c', qtd: 1 }, { produtoId: 'b', qtd: 1 }] }]);
-    await por('clientes', [{ id: 'r', nome: 'Rosa', telefone: '(11) 98888-7777', obs: '' }, { id: 'j', nome: 'Joana', telefone: '', obs: '' }]); await por('operacoes', [venda('v1', 0), venda('v2', 45, 'j', 'Joana')]); await por('config', [{ k: 'tipos', v: ['Bolsas'] }, { k: 'marcas', v: [{ nome: 'Avon', linhas: ['Renew'] }] }]);
+    await por('clientes', [{ id: 'r', nome: 'Rosa', telefone: '(11) 98888-7777', obs: '', conta: { combinado: ha(-20).slice(0, 10), pagamentos: [] } }, { id: 'j', nome: 'Joana', telefone: '', obs: '' }]); await por('operacoes', [{ ...venda('v1', 0), naConta: 5000 }, venda('v2', 45, 'j', 'Joana')]); await por('config', [{ k: 'tipos', v: ['Bolsas'] }, { k: 'marcas', v: [{ nome: 'Avon', linhas: ['Renew'] }] }]);
     await p.reload(); await p.waitForSelector('#abas a');
     const [p1, p2, p3] = await p.evaluate(async () => {
       const P = await import('/js/pedidos.js'), { dados, gravar } = await import('/js/banco.js'), ctx = () => ({ pedidos: [...dados.pedidos.values()], produtoPorId: (i) => dados.produtos.get(i), kitPorId: (i) => dados.kits.get(i) });
@@ -104,7 +106,7 @@ async function dadosDoTutorial(x) {
     const rasc = (tipo, motivo, itens) => p.evaluate((r) => { localStorage.rascunho = JSON.stringify(r); }, { v: 2, tipo, motivo, clienteId: null, clienteNovo: null, itens });
     const sacola = [{ produtoId: 'c', qtd: 2, valor: 2590, validade: null }, { produtoId: 'b', qtd: 1, valor: 1990, validade: null }], limpa = () => rasc('saida', 'venda', []);
     const telas = [['inicio', limpa], ['inicio', () => rasc('saida', 'venda', sacola)], ['movimento', null], ['guardar', null], ['ditar', limpa], ['pedidos'], ['pedido/' + p1], ['escolher/' + p1], ['pedido/' + p2], ['pedido/' + p3], ['produtos'], ['novo'], ['editar/b'], ['parecido/c'], ['produto/b'], ['foto/b'], ['kit/k'], ['kitEditar/novo'],
-      ['movimento', () => rasc('entrada', 'compra', sacola)], ['movimento', () => rasc('saida', '', sacola)], ['compras', async () => { await limpa(); await p.evaluate(() => { localStorage.comprasDias = '60'; localStorage.compras = '{"a":{"m":true}}'; }); }], ['tipos'], ['marcas'], ['marca/Avon'], ['clientes'], ['cliente/r'], ['clienteEditar/novo'], ['repor'], ['vendas'], ['historico'], ['avisos'], ['mais'], ['feito/v1']];
+      ['movimento', () => rasc('entrada', 'compra', sacola)], ['movimento', () => rasc('saida', '', sacola)], ['compras', async () => { await limpa(); await p.evaluate(() => { localStorage.comprasDias = '60'; localStorage.compras = '{"a":{"m":true}}'; }); }], ['tipos'], ['marcas'], ['marca/Avon'], ['clientes'], ['cliente/r'], ['clienteEditar/novo'], ['receber'], ['repor'], ['vendas'], ['historico'], ['avisos'], ['mais'], ['feito/v1']];
     // antes: explicar nao pode mudar nada
     const tudo = async () => JSON.stringify([await loja('produtos'), await loja('operacoes'), await loja('pedidos'), await loja('clientes'), await loja('kits')]);
     return { telas, limpa, tudo };
@@ -190,7 +192,7 @@ const PARTES = {
     await btn('Concluir venda').click(); await ve('Falta dizer qual é o produto'); assert(await p.locator('.item-falta.errado').count()); await foto('4-duvida');
     await btn('Cadastrar').click(); assert.equal(await p.inputValue('[name=nome]'), 'sabonete'.replace('s', (await p.inputValue('[name=nome]'))[0])); await p.fill('[name=preco]', '800'); await btn('Salvar produto').click(); await h1('Está certo?'); assert.equal(await total(), 'R$ 27,90'); await concluir();
     // falta de estoque: acerta e continua
-    await ir('ditar'); await p.fill('#frase', 'vendi 3 argolas'); await btn('Continuar').click(); await h1('Está certo?'); await btn('Concluir venda').click(); await folha.getByText('O estoque não bate').waitFor(); await naFolha('Voltar').click(); assert.equal((await estoque()).a, 1); await btn('Concluir venda').click(); await naFolha('Acertar e continuar').click(); await h1('Venda concluída'); assert.equal((await estoque()).a, 0);
+    await ir('ditar'); await p.fill('#frase', 'vendi 3 argolas'); await btn('Continuar').click(); await h1('Está certo?'); await btn('Concluir venda').click(); await folha.getByText('O estoque não bate').waitFor(); await naFolha('Voltar').click(); assert.equal((await estoque()).a, 1); await btn('Concluir venda').click(); await naFolha('Acertar e continuar').click(); await naFolha('Sim, já pagou').click(); await h1('Venda concluída'); assert.equal((await estoque()).a, 0);
     // entrada, aprendendo o apelido; rascunho sobrevive ao fechar
     await ir('ditar'); await p.fill('#frase', 'chegaram 4 riniu'); await btn('Continuar').click(); await btn('Procurar').click(); await folha.locator('.rg', { hasText: 'Creme' }).click(); await btn('Confirmar entrada').click(); await ve('Entrada salva.'); assert.equal((await estoque()).c, 12);
     await ir('ditar'); await p.fill('#frase', 'chegaram 2 riniu'); await btn('Continuar').click(); await ve('tem 12 no estoque'); await p.reload(); await ve('tem 12 no estoque'); await foto('5-entrada'); await btn('Descartar').click(); await naFolha('Descartar').click();
@@ -264,13 +266,13 @@ const PARTES = {
     // quem tem dia marcado vem primeiro, mesmo tendo pedido depois
     await btn('Amanhã').click(); await ve('Dia anotado.'); await ir('pedidos'); await seg('Reservados'); assert.deepEqual(await p.locator('.cart .l1 b').allTextContents(), ['Rosa <u>Dias</u>', 'Lia']); await por('pedidos', [{ ...(await peds())[0], dia: dia(3) }]); await p.reload(); await seg('Reservados'); assert.deepEqual(await p.locator('.cart .l1 b').allTextContents(), ['Lia', 'Rosa <u>Dias</u>']);
     // vender no balcao uma peca guardada: avisa
-    await ir('produto/a'); await btn('Vender').click(); await btn('Concluir venda').click(); await folha.getByText('Peça reservada').waitFor(); assert((await texto('#folha')).includes('Rosa <u>Dias</u>')); await foto('10-aviso-balcao'); await naFolha('Voltar').click(); assert.equal((await estoque()).a, 1); await btn('Concluir venda').click(); await naFolha('Continuar mesmo assim').click(); await h1('Venda concluída'); assert.equal((await estoque()).a, 0);
+    await ir('produto/a'); await btn('Vender').click(); await btn('Concluir venda').click(); await folha.getByText('Peça reservada').waitFor(); assert((await texto('#folha')).includes('Rosa <u>Dias</u>')); await foto('10-aviso-balcao'); await naFolha('Voltar').click(); assert.equal((await estoque()).a, 1); await btn('Concluir venda').click(); await naFolha('Continuar mesmo assim').click(); await naFolha('Sim, já pagou').click(); await h1('Venda concluída'); assert.equal((await estoque()).a, 0);
     await btn('Nova venda').click(); await ve('Falta peça para um pedido reservado'); await p.locator('[data-a=verReservados]').click(); await cart('Rosa').click(); await ve('Falta peça no estoque.'); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await ve('o pedido leva 1 e o estoque tem 0'); assert.equal((await peds())[0].estado, 'aprovado');
     await ir('historico'); await linha('Argola').click(); await naFolha('Desfazer esta').click(); await naFolha('Desfazer').click(); await ve('Movimentação desfeita');
     // entrega vira venda; desfazer volta a reservar
-    await aba('Pedidos'); await cart('Rosa').click(); await btn('Confirmar entrega').click(); assert((await texto('#folha')).includes('Se for Pix, veja se o dinheiro entrou. Print não é prova.')); await foto('10b-entregou'); await naFolha('Ainda não').click(); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await h1('Entrega feita'); await foto('11-entregue'); let e = await estoque(); assert.deepEqual([e.a, e.b], [0, 8]); let u = await ultima(); assert.deepEqual([u.motivo, u.clienteNome, u.pedidoId], ['venda', 'Rosa <u>Dias</u>', ped.id]);
+    await aba('Pedidos'); await cart('Rosa').click(); await btn('Confirmar entrega').click(); assert((await texto('#folha')).includes('Se for Pix, veja se o dinheiro entrou. Print não é prova.')); await foto('10b-entregou'); await naFolha('Ainda não').click(); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); await foto('11-entregue'); let e = await estoque(); assert.deepEqual([e.a, e.b], [0, 8]); let u = await ultima(); assert.deepEqual([u.motivo, u.clienteNome, u.pedidoId], ['venda', 'Rosa <u>Dias</u>', ped.id]);
     await btn('Desfazer entrega').click(); await naFolha('Desfazer').click(); await h1('Rosa'); e = await estoque(); assert.deepEqual([e.a, e.b], [1, 10]); assert.equal((await peds())[0].estado, 'aprovado');
-    await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await h1('Entrega feita'); await btn('Voltar aos pedidos').click(); await cart('Rosa').waitFor(); await cart('Rosa').click(); await ve('Já está nas suas vendas'); await ir('historico'); await linha('Argola').click(); await naFolha('Desfazer esta').click(); assert((await texto('#folha')).includes('continuam guardadas para o pedido')); await naFolha('Desfazer').click(); await ve('Movimentação desfeita'); assert.equal((await peds())[0].estado, 'aprovado');
+    await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); await btn('Voltar aos pedidos').click(); await cart('Rosa').waitFor(); await cart('Rosa').click(); await ve('Já está nas suas vendas'); await ir('historico'); await linha('Argola').click(); await naFolha('Desfazer esta').click(); assert((await texto('#folha')).includes('continuam guardadas para o pedido')); await naFolha('Desfazer').click(); await ve('Movimentação desfeita'); assert.equal((await peds())[0].estado, 'aprovado');
     // prazo vencido: avisa, nao cancela, da para renovar
     [ped] = await peds(); await por('pedidos', [{ ...ped, dia: dia(-2), reservaAte: new Date(Date.now() - 864e5).toISOString() }]); await p.goto(U + '#/pedidos'); await p.reload(); await seg('Reservados'); await ve('Guardado desde'); await cart('Rosa').getByText('Era para').waitFor(); await foto('12a-era-para'); await cart('Rosa').click(); await ve('Passou do prazo.'); await btnZap('Perguntar se ainda quer').waitFor(); assert.equal(await zap(), 'Oi, Rosa! Seu pedido ainda está separado: 1 Argola <b>x</b> e 2 Batom vermelho. Ainda quer?'); await foto('12-prazo'); await btn('Guardar por mais 7 dias').click(); await ve('Guardado para Rosa'); assert(new Date((await peds())[0].reservaAte) > new Date(Date.now() + 6 * 864e5));
     // backup leva os pedidos; cancelar solta as pecas; recuperar traz de volta
@@ -608,7 +610,7 @@ const PARTES = {
     await ir('mais'); const [d] = await Promise.all([p.waitForEvent('download'), btn('Fazer backup agora').click()]); const arq = x.foto.pasta + 'b.json'; await d.saveAs(arq);
     const b = JSON.parse(fs.readFileSync(arq, 'utf8')); assert(b.tipos.includes('Relógios')); const { tipos, ...velho } = b; fs.writeFileSync(arq + '2.json', JSON.stringify(velho));
     await ir('tipos'); await linha('Relógios').click(); await naFolha('Apagar tipo').click(); await ve('Tipo Relógios apagado.');
-    await ir('mais'); await p.setInputFiles('#arqB', arq); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert((await cfg()).includes('Relógios'));
+    await ir('mais'); await p.setInputFiles('#arqB', arq); await p.evaluate(() => { window.__lembretes = null; }); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert((await cfg()).includes('Relógios'));
     await ir('mais'); await p.setInputFiles('#arqB', arq + '2.json'); await naFolha('Recuperar').click(); await p.waitForTimeout(300); assert((await cfg()).includes('Relógios'));
     await ir('editar/' + (await prod('Vela')).id); assert(await p.locator('#tiposF', { hasText: 'Relógios' }).count());
     await apertado(['tipos', 'produtos', 'novo']);
@@ -656,10 +658,177 @@ const PARTES = {
     // vai no backup; o antigo, sem marcas, nao apaga as dela
     await ir('mais'); const [d] = await Promise.all([p.waitForEvent('download'), btn('Fazer backup agora').click()]), arq = x.foto.pasta + 'm.json'; await d.saveAs(arq); const b = JSON.parse(fs.readFileSync(arq, 'utf8')); assert.deepEqual(b.marcas, await cfg());
     const { marcas, ...velho } = b; fs.writeFileSync(arq + '2.json', JSON.stringify(velho)); await por('config', [{ k: 'marcas', v: [] }]); await p.reload(); await ir('mais'); await p.setInputFiles('#arqB', arq + '2.json'); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert.deepEqual(await cfg(), []);
-    await p.setInputFiles('#arqB', arq); await naFolha('Recuperar').click(); await p.waitForTimeout(400); assert.deepEqual(await cfg(), marcas);
+    await p.setInputFiles('#arqB', arq); await p.evaluate(() => { window.__lembretes = null; }); await naFolha('Recuperar').click(); await p.waitForTimeout(400); assert.deepEqual(await cfg(), marcas);
     await apertado(['novo', 'editar/' + q.id, 'produtos', 'marcas', 'marca/Avon', 'marca/' + encodeURIComponent('Natura / Ekos'), 'produto/' + q.id]);
     async function linha0(t) { await folha.locator('.lista .rg').filter({ has: p.locator('b.t', { hasText: new RegExp('^' + t + '$') }) }).first().click(); }
   },
+  // venda para pagar depois: as perguntas, a conta na ficha, "A receber", devolucao, pedido e lembretes
+  async contas(novo) {
+    const x = await novo(true), { p, ir, btn, naFolha, folha, ve, h1, loja, foto, aba, tile, estoque, ultima, texto, por, apertado, linha } = x;
+    const dia = (n) => p.evaluate((n) => import('./js/contas.js').then((m) => m.daquiA(n)), n), curta = (d) => d.slice(8) + '/' + d.slice(5, 7);
+    const quem = async (id) => (await loja('clientes')).find((c) => c.id === id), achar = async (nome) => (await loja('clientes')).find((c) => c.nome === nome);
+    const tudo = async () => JSON.stringify([await loja('produtos'), await loja('operacoes'), await loja('clientes'), await loja('pedidos')]);
+    const folhaTexto = () => x.texto('#folha'), semFolha = () => folha.waitFor({ state: 'hidden' });
+    const chipDia = (n) => folha.locator('[data-dia]', { hasText: n }).click(), campo = () => folha.locator('input.valor');
+    const sacola = async (produto = 'Perfume', vezes = 1) => { await ir('inicio'); for (let i = 0; i < vezes; i++) await tile(produto).click(); await p.locator('.sacola-bar').click(); await h1('Está certo?'); };
+    const paraQuem = async (nome) => { await p.locator('.quem .tipo', { hasText: nome.split(' ')[0] }).click(); };
+    const pergunta = () => btn('Concluir venda').click(), depois = () => naFolha('Não, vai pagar depois').click(), salvar = () => naFolha('Concluir venda').click();
+    const feito = () => h1('Venda concluída');
+    // o Android de mentira para os lembretes
+    await p.addInitScript(() => {
+      window.__pediu = 0; window.__liberado = true;
+      window.Capacitor.Plugins.Avisos = { programar: async ({ lista }) => { window.__lembretes = lista; }, estado: async () => ({ liberado: localStorage.bloqueado !== '1' }), pedir: async () => { window.__pediu++; return { liberado: true }; }, addListener: async (e, f) => { window.__tocar = f; }, rota: async () => ({ rota: sessionStorage.rota || null }) };
+    });
+    await por('clientes', [{ id: 'r', nome: 'Rosa Lima', telefone: '(11) 98888-7777', obs: '' }, { id: 'j', nome: 'Joana', telefone: '', obs: '' }]);
+    await por('produtos', [{ id: 'f', nome: 'Perfume floral', marca: 'Avon', categoria: 'Kits', preco: 50000, custo: 2000, minimo: 0, codigos: [], apelidos: [], lotes: [{ validade: null, qtd: 30 }] }]);
+    await p.reload(); await p.waitForSelector('.grade');
+
+    // fechar em qualquer folha nao grava nada e a sacola fica
+    await sacola(); const antes = await tudo(), rasc = () => p.evaluate(() => localStorage.rascunho);
+    let r0 = await rasc();
+    await pergunta(); assert((await folhaTexto()).includes('Pago à vista?') && (await folhaTexto()).includes('R$ 500,00') && !(await folhaTexto()).includes('Venda para')); await foto('1-pago'); await naFolha('Voltar para a venda').click(); await semFolha();
+    await pergunta(); await p.keyboard.press('Escape'); await semFolha();
+    await pergunta(); await depois(); await folha.getByText('Quem vai pagar depois?').waitFor(); await foto('2-quem'); await naFolha('Cancelar').click(); await semFolha();
+    await pergunta(); await depois(); await folha.locator('.rg', { hasText: 'Rosa' }).click(); await folha.getByText('Quando a Rosa vai pagar?').waitFor(); assert.equal(await p.evaluate(() => window.voltarApp()), true); await semFolha();
+    assert.equal(await tudo(), antes); assert.equal(await rasc(), r0); await h1('Está certo?');
+
+    // o caso completo: 500, paga 200, deve 300, quita
+    await paraQuem('Rosa'); await pergunta(); assert((await folhaTexto()).includes('Venda para Rosa Lima')); await depois();
+    assert.equal(await folha.locator('[aria-pressed=true]').count(), 0); assert.equal(await folha.locator('input[type=date]').isVisible(), false);
+    // erros ficam na folha, sem perder o digitado
+    await campo().pressSequentially('50000'); await salvar(); await folha.getByRole('alert').filter({ hasText: 'Se ela já pagou tudo' }).waitFor(); assert.equal(await campo().inputValue(), '500,00');
+    await campo().fill(''); await salvar(); await folha.getByRole('alert').filter({ hasText: 'Escolha o dia de pagar.' }).waitFor(); await foto('3-erro');
+    await chipDia('Escolher dia'); await folha.locator('input[type=date]').fill('2020-01-05'); await salvar(); await folha.getByRole('alert').filter({ hasText: 'Esse dia já passou.' }).waitFor(); assert.equal(await tudo(), antes);
+    await chipDia('Em 15 dias'); const d15 = await dia(15); assert((await folha.locator('.extenso').textContent()).endsWith(', ' + curta(d15))); assert((await folhaTexto()).includes('Fica devendo R$ 500,00') && !(await folhaTexto()).includes('Com o que já devia')); await foto('4-quando');
+    await salvar(); await feito(); await ve(`ficaram na conta da Rosa, para ${curta(d15)}.`); await foto('5-feito');
+    let v = await ultima(); assert.deepEqual([v.naConta, v.combinado, v.clienteId], [50000, d15, 'r']); assert.equal((await quem('r')).conta.combinado, d15); assert.equal((await estoque()).f, 29);
+    assert.equal(await p.evaluate(() => window.__pediu), 1); await p.waitForFunction(() => window.__lembretes?.length === 1); assert.equal(await p.evaluate(() => window.__lembretes[0].rota), 'cliente/r');
+    await ir('cliente/r'); await h1('Rosa Lima'); let t = await texto(); for (const s of ['Pagamento pendente', 'R$ 500,00', 'Combinado para ' + curta(d15), 'Conta da Rosa', 'Falta']) assert(t.includes(s), s);
+    assert.equal(decodeURIComponent(await p.getAttribute('a:has-text("Cobrar no WhatsApp")', 'href')).replace(/\u00a0/g, ' '), `https://wa.me/5511988887777?text=Oi, Rosa! Tudo bem? Passando para lembrar do pagamento de R$ 500,00, combinado para ${curta(d15)}.`);
+    await foto('6-ficha');
+    // pagamento em parte: ao vivo, erro na folha, cancelar nao grava
+    const a1 = await tudo(); await btn('Adicionar pagamento').click(); await folha.getByText('Quanto a Rosa pagou?').waitFor(); await naFolha('Cancelar').click(); await semFolha(); assert.equal(await tudo(), a1);
+    await btn('Adicionar pagamento').click(); await naFolha('Salvar pagamento').click(); await folha.getByRole('alert').filter({ hasText: 'Escreva quanto ela pagou.' }).waitFor();
+    await campo().pressSequentially('60000'); await naFolha('Salvar pagamento').click(); await folha.getByRole('alert').filter({ hasText: 'não pode ser maior' }).waitFor(); assert.equal(await campo().inputValue(), '600,00');
+    await campo().fill(''); await campo().pressSequentially('20000'); assert((await folhaTexto()).includes('Ainda vai faltar R$ 300,00')); assert.equal(await folha.locator('[aria-pressed=true]').textContent().then((s) => s.includes('já combinado')), true); await chipDia('Em 30 dias'); await foto('7-pagar');
+    const d30 = await dia(30); await naFolha('Salvar pagamento').click(); await ve('Rosa pagou'); await p.waitForTimeout(80); assert((await p.textContent('#aviso')).replace(/\u00a0/g, ' ').includes('Rosa pagou R$ 200,00. Falta R$ 300,00.'));
+    t = await texto(); assert(t.includes('R$ 300,00') && t.includes('Combinado para ' + curta(d30)) && t.includes('− R$ 200,00'), t); assert.equal((await quem('r')).conta.combinado, d30); await foto('8-parte');
+    // quitar: os chips somem; desfazer pelo aviso
+    await btn('Adicionar pagamento').click(); await naFolha('Pagou tudo: R$').click(); assert.equal(await campo().inputValue(), '300,00'); assert.equal(await folha.locator('[data-dia]').first().isVisible(), false); await foto('9-quitar'); await naFolha('Salvar pagamento').click(); await ve('Rosa pagou tudo.');
+    t = await texto(); assert(!t.includes('Pagamento pendente') && t.includes('Conta da Rosa') && t.includes('R$ 0,00'), t); await foto('10-quitada'); await p.locator('#aviso button').click(); await ve('Pagamento pendente'); assert.equal((await quem('r')).conta.combinado, d30);
+    // desfazer um pagamento pela conta
+    await p.locator('.lance', { hasText: 'Pagamento' }).click(); await folha.getByText('Desfazer este pagamento').waitFor(); await foto('11-pagamento'); await naFolha('Desfazer este pagamento').click(); await ve('Desfeito.'); assert.equal((await quem('r')).conta.pagamentos.length, 0); assert.equal((await quem('r')).conta.combinado, d15);
+    // mudar o dia e editar sem perder a conta
+    await btn('Mudar o dia').click(); await chipDia('Em 7 dias'); await naFolha('Salvar o dia').click(); await ve('Dia combinado:'); const d7 = await dia(7); assert.equal((await quem('r')).conta.combinado, d7);
+    await btn('Editar cliente').click(); await p.fill('[name=obs]', 'aro 16'); await btn('Salvar').click(); await h1('Rosa Lima'); assert.equal((await quem('r')).conta.combinado, d7);
+    // apagar quem deve nao pode
+    await btn('Editar cliente').click(); await btn('Apagar cliente').click(); await ve('A Rosa ainda deve'); assert.equal(await folha.isVisible(), false); assert(await quem('r'));
+    // a venda no historico
+    await ir('cliente/r'); await p.locator('.lance', { hasText: 'Compra' }).click(); assert((await folhaTexto()).includes('Ficou para pagar depois: R$ 500,00')); await foto('12-verop'); await naFolha('Fechar').click();
+
+    // segunda venda: ja tem dia combinado; parte na hora
+    await sacola(); await paraQuem('Rosa'); await pergunta(); await depois(); assert((await folha.locator('[aria-pressed=true]').textContent()).includes(`Dia ${curta(d7)}, já combinado`));
+    await campo().pressSequentially('10000'); t = await folhaTexto(); assert(t.includes('Fica devendo R$ 400,00') && t.includes('Com o que já devia: R$ 900,00'), t); await foto('13-ja-devia'); await salvar(); await feito(); await ve('R$ 400,00'); assert.equal((await ultima()).naConta, 40000);
+    // desfazer a venda pela tela de venda feita
+    await btn('Desfazer venda').click(); assert((await folhaTexto()).includes('Sai da conta da Rosa: R$ 400,00.')); await foto('14-desfazer'); await naFolha('Desfazer').click(); await h1('Está certo?'); assert.equal((await loja('operacoes')).filter((o) => !o.desfeita).length, 1); assert.equal((await quem('r')).conta.combinado, d7); await btn('Descartar').click(); await naFolha('Descartar').click();
+    // "Sim" e como sempre
+    await sacola(); await paraQuem('Rosa'); await pergunta(); await naFolha('Sim, já pagou').click(); await feito(); v = await ultima(); assert(!('naConta' in v)); assert(!(await texto()).includes('ficaram na conta'));
+    assert.equal(await p.evaluate(() => window.__pediu), 1);
+
+    // cliente nova com nome que parece HTML: entra no mesmo gravar; cancelar na data nao cadastra
+    const feio = 'Lia "<b>" d\'Avila';
+    await sacola(); const a2 = await tudo(); await pergunta(); await depois(); await folha.locator('input').fill(feio); await folha.locator('.rg', { hasText: 'Cadastrar' }).click(); await folha.getByText('Quando a Lia vai pagar?').waitFor(); await naFolha('Cancelar').click(); assert.equal(await tudo(), a2);
+    await pergunta(); await depois(); await folha.locator('input').fill(feio); await folha.locator('.rg', { hasText: 'Cadastrar' }).click(); await chipDia('Em 30 dias'); await salvar(); await feito(); const lia = await achar(feio); assert(lia && lia.conta.combinado === d30); assert.equal((await ultima()).clienteId, lia.id);
+    await ir('cliente/' + lia.id); await h1(feio); await ve('Pagamento pendente'); assert.equal(await p.locator('#tela h1 b, #tela .pendente b b').count(), 0);
+    // pagou mais do que vai restar: avisa o credito
+    await btn('Adicionar pagamento').click(); await campo().pressSequentially('20000'); await naFolha('Salvar pagamento').click(); await ve('Lia pagou');
+    await p.locator('.lance', { hasText: 'Compra' }).click(); await naFolha('Desfazer esta').click(); assert((await folhaTexto()).includes('Ela fica com R$ 200,00 de crédito.')); await naFolha('Desfazer').click(); await ve('Lia tem R$ 200,00 de crédito'); await foto('15-credito');
+    // o credito: nao deixa apagar, desconta da proxima compra, cobre tudo sem pedir dia, e pode ser devolvido
+    await btn('Editar cliente').click(); await btn('Apagar cliente').click(); await ve('de crédito. Devolva o dinheiro'); assert(await quem(lia.id));
+    await sacola(); await paraQuem('Lia'); await pergunta(); await depois(); await folha.getByText('Ela tem R$ 200,00 de crédito.').waitFor(); assert((await folhaTexto()).includes('Fica devendo R$ 300,00')); await foto('15b-usa-credito');
+    await campo().pressSequentially('30000'); assert.equal(await folha.locator('[data-dia]').first().isVisible(), false); assert((await folhaTexto()).includes('Fica devendo R$ 0,00')); await salvar(); await feito(); await ve('O valor saiu do crédito da Lia.'); await btn('Desfazer venda').click(); await naFolha('Desfazer').click(); await h1('Está certo?'); await btn('Descartar').click(); await naFolha('Descartar').click();
+    await ir('cliente/' + lia.id); await btn('Devolvi o dinheiro').click(); await foto('15c-devolvi'); await naFolha('Sim, devolvi').click(); await ve('Crédito devolvido.'); t = await texto(); assert(t.includes('Dinheiro devolvido') && t.includes('R$ 0,00') && !t.includes('de crédito.'), t);
+    await p.locator('.lance', { hasText: 'Dinheiro devolvido' }).click(); await naFolha('Desfazer a devolução').click(); await ve('Lia tem R$ 200,00 de crédito');
+
+    // devolucao de quem deve
+    const devolve = async () => { await ir('produto/f'); await btn('Dar entrada').click().catch(() => {}); await h1('Dar entrada'); await btn('Devolução de cliente').click(); await paraQuem('Rosa'); await p.fill('.iv', '3000'); await btn('Confirmar entrada').click(); await folha.getByText('Descontar da conta da Rosa?').waitFor(); };
+    await devolve(); const a3 = await tudo(); await foto('16-devolucao'); await naFolha('Cancelar').click(); await semFolha(); assert.equal(await tudo(), a3);
+    await btn('Confirmar entrada').click(); await naFolha('Não descontar').click(); await ve('Movimentação salva.'); assert(!('naConta' in (await ultima())));
+    await devolve(); await naFolha('Descontar R$').click(); await ve('saíram da conta da Rosa.'); v = await ultima(); assert.equal(v.naConta, -3000);
+    await ir('cliente/r'); t = await texto(); assert(t.includes('Devolução') && t.includes('R$ 470,00'), t); await foto('17-conta-devolucao');
+    await p.locator('.lance', { hasText: 'Devolução' }).click(); await naFolha('Desfazer esta').click(); assert((await folhaTexto()).includes('Volta para a conta da Rosa: R$ 30,00.')); await naFolha('Desfazer').click(); await ve('Movimentação desfeita'); await ve('Pagamento pendente');
+    assert((await texto()).includes('R$ 500,00'));
+
+    // pedidos entregues
+    await por('pedidos', []);
+    const pedir = (nome, telefone, clienteId) => p.evaluate(async ([nome, telefone, clienteId]) => {
+      const P = await import('/js/pedidos.js'), { dados, gravar } = await import('/js/banco.js'), ctx = { pedidos: [...dados.pedidos.values()], produtoPorId: (i) => dados.produtos.get(i), kitPorId: () => null };
+      const q = P.aprovar(P.criarPedido({ nome, telefone, clienteId, itens: [{ produtoId: 'f', qtd: 1, preco: 50000 }] }, ctx), ctx);
+      await gravar({ pedidos: [q] }); return q.id;
+    }, [nome, telefone, clienteId]);
+    const entregar = async (id) => { await ir('pedido/' + id); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); };
+    const peds = async () => loja('pedidos'), ped = async (id) => (await peds()).find((q) => q.id === id);
+    const p1 = await pedir('Rosa', '11988887777', 'r'), a4 = await tudo();
+    await entregar(p1); await folha.getByText('Pago à vista?').waitFor(); assert((await folhaTexto()).includes('Venda para Rosa Lima')); await naFolha('Voltar').click(); await semFolha(); assert.equal(await tudo(), a4);
+    await entregar(p1); await depois(); await folha.getByText('Quando a Rosa vai pagar?').waitFor(); await naFolha('Cancelar').click(); assert.equal(await tudo(), a4);
+    await entregar(p1); await depois(); await chipDia('Em 7 dias'); await salvar(); await h1('Entrega feita'); await ve('ficaram na conta da Rosa'); v = await ultima(); assert.deepEqual([v.naConta, v.pedidoId, v.clienteId], [50000, p1, 'r']); assert.equal((await ped(p1)).estado, 'entregue');
+    await btn('Desfazer entrega').click(); assert((await folhaTexto()).includes('Sai da conta da Rosa: R$ 500,00.')); await naFolha('Desfazer').click(); await ve('Movimentação desfeita'); assert.equal((await ped(p1)).estado, 'aprovado'); assert.equal((await quem('r')).conta.combinado, d7);
+    // sem cliente ligada: acha pelo telefone, ou cadastra com nome e telefone do pedido
+    const n0 = (await loja('clientes')).length, p2 = await pedir('Rosinha', '(11) 8888-7777', null);
+    await entregar(p2); await depois(); await folha.getByText('Quando a Rosa vai pagar?').waitFor(); await chipDia('Em 7 dias'); await salvar(); await h1('Entrega feita'); assert.equal((await loja('clientes')).length, n0); assert.equal((await ped(p2)).clienteId, 'r');
+    const p3 = await pedir('Bia Souza', '11977776666', null);
+    await entregar(p3); await depois(); await chipDia('Em 7 dias'); await campo().pressSequentially('5000'); await salvar(); await h1('Entrega feita'); const bia = await achar('Bia Souza'); assert.equal(bia.telefone, '11977776666'); assert.equal((await ped(p3)).clienteId, bia.id); assert.equal((await ultima()).naConta, 45000);
+    // telefone novo, mas o nome ja existe: pergunta quem e, em vez de cadastrar outra
+    const n1 = (await loja('clientes')).length, p6 = await pedir('rosa lima', '11955554444', null);
+    await entregar(p6); await depois(); await folha.getByText('Quem vai pagar depois?').waitFor(); await folha.locator('.rg', { hasText: 'Rosa Lima' }).click(); await chipDia('Em 7 dias'); await salvar(); await h1('Entrega feita'); assert.equal((await loja('clientes')).length, n1); assert.equal((await ped(p6)).clienteId, 'r');
+    // desfazer a entrega pela ficha tambem avisa da conta
+    await ir('cliente/r'); await p.locator('.lance', { hasText: 'Compra' }).first().click(); await naFolha('Desfazer esta').click(); assert((await folhaTexto()).includes('Sai da conta da Rosa: R$ 500,00.')); await naFolha('Voltar').click();
+    const p4 = await pedir('Sem Conta', '', null);
+    await entregar(p4); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); assert(!(await achar('Sem Conta'))); assert(!('naConta' in (await ultima())));
+    // pago pela loja nao pergunta
+    const p5 = await pedir('Joana', '', 'j');
+    await por('pedidos', [{ ...(await ped(p5)), loja: { id: 'x', numero: 7, itens: 1 } }]);
+    await por('config', [{ k: 'lojaSync', v: { cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: { x: [{ forma: 'pix', estado: 'pago', valor: 50000, devolvido: 0, quando: '' }] } } }]); await p.reload();
+    await entregar(p5); await h1('Entrega feita'); assert.equal(await folha.isVisible(), false); assert(!('naConta' in (await ultima())));
+
+    // faixa, aba e lista: hoje, atrasada e futura
+    const contaDe = (id, nome, combinado) => ({ id, nome, telefone: '', obs: '', conta: { combinado, pagamentos: [] } });
+    const divida = (id, valor) => ({ id: 'op-' + id, tipo: 'saida', motivo: 'venda', data: new Date().toISOString(), clienteId: id, clienteNome: id, naConta: valor, itens: [{ produtoId: 'f', nome: 'Perfume floral', qtd: 1, valor, custo: 2000, lotes: [{ validade: null, qtd: 1 }] }] });
+    const limpar = () => p.evaluate(() => new Promise((o) => { const r = indexedDB.open('meu-estoque'); r.onsuccess = () => { const t = r.result.transaction(['clientes', 'operacoes', 'pedidos'], 'readwrite'); ['clientes', 'operacoes', 'pedidos'].forEach((n) => t.objectStore(n).clear()); t.oncomplete = () => { r.result.close(); o(); }; }; }));
+    await limpar(); await por('clientes', [contaDe('r', 'Rosa Lima', await dia(0))]); await por('operacoes', [divida('r', 30000)]); await p.reload(); await ir('inicio');
+    await ve('Hoje a Rosa combinou de pagar'); assert.equal(await p.locator('#abas a[data-aba=clientes] .n').textContent(), '1 para cobrar'); await foto('18-faixa-hoje'); await p.locator('.aviso', { hasText: 'Rosa' }).click(); await h1('Rosa Lima'); await ve('Combinado para hoje');
+    await por('clientes', [contaDe('r', 'Rosa Lima', await dia(-20))]); await p.reload(); await ir('inicio'); await ve('O pagamento da Rosa está atrasado');
+    await por('clientes', [contaDe('j', 'Joana', await dia(0)), contaDe('l', 'Lia', await dia(12)), contaDe('z', 'Zélia', null)]); await por('operacoes', [divida('j', 12000), divida('l', 5000), divida('z', 1000)]); await p.reload(); await ir('inicio');
+    await ve('2 clientes para cobrar'); await p.locator('.aviso', { hasText: 'clientes para cobrar' }).click(); await h1('A receber'); t = await texto(); assert(t.includes('R$ 480,00'), t);
+    assert.deepEqual(await p.locator('#tela .rg b.t').allTextContents(), ['Rosa Lima', 'Joana', 'Lia', 'Zélia']); for (const s of ['Atrasada desde', 'Paga hoje', 'Paga em ' + curta(await dia(12)), 'Sem dia combinado']) assert(t.includes(s), s); assert.equal(await p.locator('#semAvisos').isVisible(), false); await foto('19-receber');
+    await aba('Clientes'); await ve('A receber: R$'); t = await texto(); assert(t.includes('Paga hoje · R$ 120,00') && /Atrasada desde \d\d\/\d\d · R\$ 300,00/.test(t), t); await foto('20-clientes'); await p.locator('.aviso', { hasText: 'A receber' }).click(); await h1('A receber');
+    await ir('avisos'); await ve('Para receber'); assert.equal(await p.locator('#tela .rg .deve').count(), 2); await foto('21-avisos');
+    await ir('vendas'); await ve('Ainda falta receber'); assert((await texto()).includes('Ainda falta receber R$ 480,00 de 4 clientes.')); await foto('22-resultado'); await p.locator('.aviso', { hasText: 'Ainda falta' }).click(); await h1('A receber');
+    // notificacao tocada: so rotas conhecidas
+    await p.evaluate(() => window.__tocar({ rota: 'mais' })); await h1('A receber'); await p.evaluate(() => window.__tocar({ rota: 'cliente/l' })); await h1('Lia'); await p.evaluate(() => window.__tocar({ rota: 'cliente/sumiu' })); await h1('Não encontrado');
+    await p.evaluate(() => { localStorage.bloqueado = '1'; sessionStorage.rota = 'receber'; }); await ir('inicio'); await p.reload(); await h1('A receber'); await p.locator('#semAvisos').waitFor(); await btn('Ligar avisos').click(); await ve('Avisos ligados.'); await foto('23-bloqueado'); await p.evaluate(() => { delete localStorage.bloqueado; delete sessionStorage.rota; });
+    // vira o dia com o app aberto
+    await ir('inicio'); await ve('2 clientes para cobrar'); await p.clock.install({ time: new Date(Date.now() + 13 * 864e5) }); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await ve('3 clientes para cobrar'); assert.equal(await p.locator('#abas a[data-aba=clientes] .n').textContent(), '3 para cobrar'); await p.clock.resume();
+
+    // backup leva a conta e traz de volta
+    await p.reload(); await ir('mais'); const [d] = await Promise.all([p.waitForEvent('download'), btn('Fazer backup agora').click()]), arq = x.foto.pasta + 'contas.json'; await d.saveAs(arq); await p.waitForTimeout(150);
+    const contas = JSON.stringify([await loja('clientes'), await loja('operacoes')]); await limpar(); await p.reload(); await ir('mais'); await p.setInputFiles('#arqB', arq); await p.evaluate(() => { window.__lembretes = null; }); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert.equal(JSON.stringify([await loja('clientes'), await loja('operacoes')]), contas); await p.waitForFunction(() => Array.isArray(window.__lembretes));
+
+    // conta comprida e nome grande, em 320px e letra de 30px
+    await por('clientes', [contaDe('l', 'Maria Aparecida dos Santos Albuquerque de Vasconcelos', await dia(12))]); await por('operacoes', Array.from({ length: 10 }, (_, i) => ({ ...divida('l', 123456789), id: 'n' + i, data: new Date(Date.now() - i * 864e5).toISOString() }))); await p.reload(); await ir('cliente/l'); assert.equal(await p.locator('.lance').count(), 8); await btn('Ver a conta toda').click(); assert((await p.locator('.lance').count()) >= 10);
+    await apertado(['inicio', 'clientes', 'receber', 'cliente/l', 'cliente/r', 'avisos', 'vendas']);
+    // as folhas apertadas
+    await p.emulateMedia({ reducedMotion: 'reduce' }); await p.setViewportSize({ width: 320, height: 640 });
+    const ruins = [], olha = async (nome) => { await p.waitForTimeout(80); ruins.push(...await x.cabe(nome)); await foto('320-folha-' + nome); };
+    for (const letra of ['', '30px']) {
+      const f = () => p.evaluate((v) => { document.documentElement.style.fontSize = v; }, letra);
+      await ir('cliente/r'); await f(); await btn('Adicionar pagamento').click(); await campo().pressSequentially('1000'); await olha('pagar' + letra); await naFolha('Salvar pagamento').scrollIntoViewIfNeeded(); await olha('pagar-fim' + letra); await naFolha('Cancelar').click();
+      await ir('inicio'); await f(); await tile('Perfume').click(); await p.locator('.sacola-bar').click(); await paraQuem('Rosa'); await pergunta(); await olha('pago' + letra); await depois(); await olha('quando' + letra); await salvar(); await olha('quando-erro' + letra); await naFolha('Cancelar').click();
+      await btn('Descartar').click(); await naFolha('Descartar').click();
+    }
+    assert(!ruins.length, 'nao cabe em 320px:\n' + ruins.join('\n'));
+  },
+
   // tutorial, app vazio: primeira pergunta, foco, voltar, teclado
   async tutorialVazio(novo) {
     const x = await novo(false), { p, naFolha, folha, ve, h1, foto } = x, { tut, titulo, dar, parado, fechado } = apoioTutorial(x);

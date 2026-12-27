@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LeitorPlugin.class);
         registerPlugin(DitadoVozPlugin.class);
         registerPlugin(ArquivoPlugin.class);
+        registerPlugin(AvisosPlugin.class);
         super.onCreate(estado);
         limparFotosDaCamera();
         abrirEspacoParaOTeclado();
