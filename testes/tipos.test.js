@@ -40,10 +40,8 @@ test('entradas vazias', () => {
     assert.equal(T.chaveTipo(v), '');
     assert.equal(T.chaveMarca(v), '');
     assert.equal(T.acharTipo(v, ['Cremes']), '');
-    assert.equal(T.acharMarca(v, ['Avon']), '');
   }
   assert.equal(T.acharTipo('Velas', undefined), 'Velas');
-  assert.equal(T.acharMarca('Avon', [undefined, '', null]), 'Avon');
   assert.deepEqual(T.tiposRepetidos([]), []);
   assert.deepEqual(T.tiposRepetidos([P('a', ''), P('b', undefined), P('c', '  ')]), []);
 });
@@ -63,20 +61,11 @@ test('acharTipo: padrao, depois o existente, depois o digitado', () => {
   assert.equal(T.acharTipo('  Porta   retrato ', ['Velas']), 'Porta retrato');
 });
 
-test('acharMarca: a grafia mais usada, so entre as existentes', () => {
-  const marcas = ['o boticario', 'O Boticário', 'O Boticário', 'Avon'];
-  assert.equal(T.acharMarca('O BOTICARIO', marcas), 'O Boticário');
-  assert.equal(T.acharMarca('avons', marcas), 'avons');
-  assert.equal(T.acharMarca(' cremes ', []), 'cremes');
-  assert.equal(T.acharMarca('avon', ['AVON', 'Avon']), 'Avon');
-});
-
 test('achar e idempotente', () => {
   const ex = ['Colares', 'colar', 'Velas'];
   for (const t of ['creme', 'colar', 'vela', 'Lápis', 'Outra coisa']) {
     const um = T.acharTipo(t, ex);
     assert.equal(T.acharTipo(um, ex), um);
-    assert.equal(T.acharMarca(T.acharMarca(t, ex), ex), T.acharMarca(t, ex));
   }
 });
 

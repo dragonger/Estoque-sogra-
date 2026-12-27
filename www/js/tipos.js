@@ -48,12 +48,6 @@ export function acharTipo(texto, existentes) {
   return padraoDe(chave) ?? mesmaChave(chave, existentes, chaveTipo) ?? t;
 }
 
-export function acharMarca(texto, existentes) {
-  const t = limpar(texto);
-  if (!t) return '';
-  return mesmaChave(chaveMarca(t), existentes, chaveMarca) ?? t;
-}
-
 // tipos gravados que parecem o mesmo; `separados` sao as chaves que ela disse serem diferentes
 export function tiposRepetidos(produtos, separados = []) {
   const grupos = new Map();

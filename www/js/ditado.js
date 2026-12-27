@@ -58,7 +58,7 @@ const melhorPar = (t, lista) => lista.reduce((m, p) => Math.max(m, parecidas(t, 
 export class Catalogo {
   constructor(produtos, clientes = []) {
     this.produtos = produtos.map((p) => ({
-      p, nome: palavras(p.nome), extra: palavras(`${p.marca || ''} ${p.categoria || ''}`),
+      p, nome: palavras(p.nome), extra: palavras(`${p.marca || ''} ${p.linha || ''} ${p.categoria || ''}`),
       apelidos: (p.apelidos || []).map(palavras).filter((a) => a.length),
     }));
     this.clientes = clientes.map((c) => ({ c, nome: palavras(c.nome) }));

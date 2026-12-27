@@ -34,7 +34,30 @@ export function lerDinheiro(texto) {
 }
 export const dinheiro = (c) =>
   (c < 0 ? '-' : '') + 'R$ ' + (Math.abs(c || 0) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const dinheiroCampo = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+export const dinheiroCampo = (c) => (c == null ? '' : (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+/** Como no aplicativo do banco: so os numeros contam e os dois ultimos sao os centavos. Apagar tudo deixa vazio. */
+export function digitarDinheiro(texto, apagando) {
+  const n = String(texto ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 9);
+  return !n || (apagando && n === '0') ? '' : dinheiroCampo(Number(n));
+}
+
+// ---- validade: gravada 'AAAA-MM', escrita e mostrada MM/AA ----
+export function digitarValidade(texto, apagando) {
+  let n = String(texto ?? '').replace(/\D/g, '');
+  if (/^[2-9]/.test(n)) n = '0' + n; // 3 so pode ser marco
+  // ano inteiro: 01/202 espera o ultimo numero, e 01/2028 vira 01/28
+  if (n.length < 5 || n.slice(2, 4) !== '20') n = n.slice(0, 4);
+  else if (n.length > 5) n = n.slice(0, 2) + n.slice(4, 6);
+  return n.length > 2 || (n.length === 2 && !apagando) ? `${n.slice(0, 2)}/${n.slice(2)}` : n;
+}
+/** 'AAAA-MM', null se vazio, ou undefined se nao e um mes e ano. */
+export function lerValidade(texto) {
+  const t = String(texto ?? '').trim();
+  if (!t) return null;
+  const m = /^(0[1-9]|1[0-2])\/(\d\d)$/.exec(t);
+  return m ? `20${m[2]}-${m[1]}` : undefined;
+}
+export const validadeCampo = (v) => (v ? `${v.slice(5, 7)}/${v.slice(2, 4)}` : '');
 
 // ---- lotes: [{ validade: 'AAAA-MM' | null, qtd }] ----
 export const estoque = (p) => (p.lotes || []).reduce((s, l) => s + l.qtd, 0);

@@ -10,7 +10,7 @@ export function ligarTipos(d) {
   const quantos = (t) => produtos().filter((p) => p.categoria === t).length;
 
   // pede o nome e so fecha com um que sirva; devolve null se ela desistiu
-  const pedirNome = (titulo, valor, botao, conferir, resto = '') => folha(h`<h2>${titulo}</h2><form autocomplete="off" novalidate><div class="campo-f"><label>Nome do tipo<input class="caixa" name="tipo" maxlength="${Tp.MAX_TIPO}" value="${valor}" placeholder="Ex.: Bolsas" aria-describedby="erroTipo"></label></div><p id="erroTipo" class="erro-tipo" role="alert"></p><div class="pilha"><button class="bt pri">${botao}</button>${resto}<button type="button" class="bt txt" data-v="">Cancelar</button></div></form>`,
+  const pedirNome = (titulo, valor, botao, conferir, resto = '', rotulo = 'Nome do tipo', ex = 'Ex.: Bolsas') => folha(h`<h2>${titulo}</h2><form autocomplete="off" novalidate><div class="campo-f"><label>${rotulo}<input class="caixa" name="tipo" maxlength="${Tp.MAX_TIPO}" value="${valor}" placeholder="${ex}" aria-describedby="erroTipo"></label></div><p id="erroTipo" class="erro-tipo" role="alert"></p><div class="pilha"><button class="bt pri">${botao}</button>${resto}<button type="button" class="bt txt" data-v="">Cancelar</button></div></form>`,
     (el, fim) => {
       const campo = $('input', el), erro = $('#erroTipo', el);
       campo.oninput = () => { erro.textContent = ''; campo.classList.remove('errado'); };
@@ -70,5 +70,5 @@ export function ligarTipos(d) {
     });
   };
 
-  return { criarTipo, todos };
+  return { criarTipo, todos, pedirNome };
 }

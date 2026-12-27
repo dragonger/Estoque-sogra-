@@ -1,4 +1,5 @@
 import { pedidosValidos } from './pedidos.js';
+import { marcasDoBackup } from './marcas.js';
 
 // Guarda tudo dentro do celular (IndexedDB). Produtos, clientes, kits, pedidos e movimentacoes ficam tambem na memoria.
 let bd;
@@ -83,7 +84,7 @@ export async function exportar() {
   return {
     formato: 'meu-estoque', versao: 1, data: new Date().toISOString(),
     produtos: [...dados.produtos.values()], clientes: [...dados.clientes.values()], operacoes: dados.operacoes,
-    kits: [...dados.kits.values()], pedidos: [...dados.pedidos.values()], tipos: dados.config.tipos || [],
+    kits: [...dados.kits.values()], pedidos: [...dados.pedidos.values()], tipos: dados.config.tipos || [], marcas: dados.config.marcas || [],
     fotos: Object.fromEntries(fotos.map((f) => [f.k, f.v])),
   };
 }
@@ -101,6 +102,7 @@ export async function restaurar(b) {
     for (const l of ['produtos', 'clientes', 'operacoes']) b[l].forEach((x) => loja(l).put(x));
     (b.kits || []).forEach((x) => loja('kits').put(x));
     if (b.tipos) loja('config').put({ k: 'tipos', v: b.tipos });
+    if (b.marcas) loja('config').put({ k: 'marcas', v: marcasDoBackup(b.marcas) });
     (b.pedidos || []).forEach((x) => loja('pedidos').put(x));
     for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
   });
