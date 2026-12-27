@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS lojas (
   whatsapp TEXT NOT NULL DEFAULT '',
   aberta INTEGER NOT NULL DEFAULT 0,
   pagar_online INTEGER NOT NULL DEFAULT 0,
+  sobre_retirada TEXT NOT NULL DEFAULT '',
+  sobre_entrega TEXT NOT NULL DEFAULT '',
   itens TEXT NOT NULL DEFAULT '[]',
   livre TEXT NOT NULL DEFAULT '{}',    -- quantidades exatas: nunca saem para a cliente
   atualizado TEXT,

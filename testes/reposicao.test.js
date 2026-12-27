@@ -131,3 +131,22 @@ test('peca vencida nao segura o aviso de acabando', () => {
   const [i] = listaDeCompras({ produtos: [p], operacoes: [], pedidos: [], kitPorId: () => null, produtoPorId: () => p }, new Date(2026, 5, 15));
   assert.deepEqual([i.motivo, i.tem, i.sugestao], ['acabando', 2, 2]);
 });
+
+test('o que pediram e nao tinha: maior, nunca soma, ate comprar', () => {
+  const falta = (dias, qtd, id = 'a') => ({ id: 'f' + dias, estado: 'recusado', itens: [], faltou: [{ produtoId: id, qtd }], faltouEm: ha(dias) });
+  const de = (pedidos, ops = [], extra = {}) => resumo(reposicao(entradaDe([prod('a', 1, extra)], ops, pedidos), HOJE)[0], 'pediram', 'sugestao', 'motivo');
+  const nada = { pediram: 0, sugestao: 0, motivo: null };
+  assert.deepEqual(de([falta(2, 2), falta(60, 1)]), { pediram: 3, sugestao: 3, motivo: 'pediram' });
+  assert.deepEqual(de([falta(61, 2)]), nada);
+  // ja ia comprar 5: fica o maior
+  assert.deepEqual(de([falta(2, 2)], [], { minimo: 5 }), { pediram: 2, sugestao: 5, motivo: 'acabando' });
+  assert.deepEqual(de([falta(2, 9)], [], { minimo: 5 }), { pediram: 9, sugestao: 9, motivo: 'acabando' });
+  // compra depois zera; antes, desfeita, devolucao e acerto nao
+  assert.deepEqual(de([falta(10, 2)], [op('compra', 5, 1)]), nada);
+  for (const o of [op('compra', 20, 1), op('compra', 5, 1, 'a', { desfeita: ha(1) }), op('devolucao_cliente', 5, 1), op('ajuste_mais', 5, 1)])
+    assert.equal(de([falta(10, 2)], [o]).pediram, 2);
+  assert.deepEqual(de([falta(2, 2)], [], { semRepor: true }), nada);
+  // pedido antigo e backup estragado
+  const ruins = [{ id: '1', estado: 'entregue', itens: [] }, { ...falta(2, 1), faltou: 'x' }, { ...falta(2, 1), faltou: [null, { produtoId: 'a', qtd: -3 }, { produtoId: 'a', qtd: '2' }] }, { ...falta(2, 4), faltouEm: 'ontem' }];
+  assert.deepEqual(de(ruins), nada);
+});

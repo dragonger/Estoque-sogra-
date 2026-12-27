@@ -1,4 +1,4 @@
-// Foto grande do produto e a imagem pronta para mandar à cliente. Só nome e preço saem daqui:
+// Foto grande do produto e a imagem pronta para mandar à cliente. Só nome, preço e o link da loja saem daqui:
 // custo, ganho, estoque e reserva nunca aparecem nesta tela nem na imagem.
 
 const LARGURA = 1080, ALTURA_MAX = 1440, MARGEM = 56;
@@ -75,9 +75,15 @@ export async function montarImagem({ src, nome, preco }) {
 // nome próprio a cada envio: o WhatsApp pode ainda estar lendo a imagem anterior
 const nomeArquivo = (nome) => `${nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'produto'}-${Date.now().toString(36)}.jpg`;
 
+/** Legenda que vai com a imagem; '' quando a peça não pode ser pedida pela loja agora. */
+export const textoDaFoto = (nome, preco, link) => (link ? `${nome}, ${preco}. Para pedir pela loja: ${link}`.replace(/\u00a0/g, ' ') : '');
+
 /** d: apoio de tela que vem de app.js. Acrescenta a tela foto em T e a ação mandarFoto em A. */
 export function ligarFoto(d) {
-  const { T, A, I, h, reais, produto, fotos, corTipo, avisar, tentar, nativo } = d;
+  const { T, A, I, h, tela, reais, produto, fotos, corTipo, avisar, tentar, nativo, loja } = d;
+  // o link é um extra: se der errado, a foto vai sozinha
+  const linkDe = (id) => { try { return loja().linkDaPeca(id) || ''; } catch (e) { console.error('link:', e); return ''; } };
+  const oQueVai = (link) => (link ? 'Vai a foto com o link para pedir.' : 'Vai só a foto.');
 
   T.foto = (id) => {
     const p = produto(id);
@@ -87,7 +93,7 @@ export function ligarFoto(d) {
     const preco = p.preco == null ? '' : h`<p class="vf-preco">${reais(p.preco)}</p>`;
     const mandar = p.preco == null
       ? h`<p class="vf-falta">Para mandar à cliente, ponha o preço no produto.</p>`
-      : h`<button type="button" class="bt pri" data-a="mandarFoto" data-id="${id}">${I.zap}Mandar para cliente</button>`;
+      : h`<p class="vf-leva" role="status">${oQueVai(linkDe(id))}</p><button type="button" class="bt pri" data-a="mandarFoto" data-id="${id}">${I.zap}Mandar para cliente</button>`;
     return h`<div class="vf" style="--c:${corTipo(p.categoria)}">
       <div class="vf-palco">${src ? h`<img src="${src}" alt="Foto de ${p.nome}">` : h`<p>Este produto ainda não tem foto.</p>`}</div>
       <div class="vf-texto"><h1>${p.nome}</h1>${preco}</div>
@@ -100,7 +106,10 @@ export function ligarFoto(d) {
     if (!p || !src || p.preco == null) return;
     try {
       const imagem = await montarImagem({ src, nome: p.nome, preco: reais(p.preco) });
-      await nativo.compartilharImagem(nomeArquivo(p.nome), imagem);
+      // a loja pode ter mudado com esta tela aberta: o aviso acompanha o que vai
+      const link = linkDe(id), aviso = tela.querySelector('.vf-leva');
+      if (aviso) aviso.textContent = oQueVai(link);
+      await nativo.compartilharImagem(nomeArquivo(p.nome), imagem, textoDaFoto(p.nome, reais(p.preco), link));
     } catch (e) {
       console.error('foto:', e);
       avisar('Não consegui mandar a foto. Tente de novo.');

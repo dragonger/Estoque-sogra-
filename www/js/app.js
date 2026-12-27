@@ -8,9 +8,12 @@ import * as P from './pedidos.js';
 import { ligarPedidos, pedidos } from './telas-pedidos.js';
 import { ligarLoja } from './telas-loja.js';
 import { ligarCompras } from './telas-compras.js';
+import { ligarClientes } from './telas-clientes.js';
+import { haMaisTempo, linkZap, textoOi } from './clientes.js';
 import { ligarFoto } from './telas-foto.js';
 import { ritmoDe } from './reposicao.js';
 import * as Tp from './tipos.js';
+import * as Md from './modelos.js';
 import { ligarSincronia, conferirLoja } from './sincronia.js';
 
 // ---------- apoio de tela ----------
@@ -465,6 +468,7 @@ function grade() {
   return h`<div class="grade">${antes.map(tileK)}${ps.slice(0, 8).map(tileP)}${resto.map(tileK)}${ps.slice(8).map(tileP)}${filtroV.kits ? h`<button class="bt novo-kit" data-a="novoKitVenda">${I.mais}Montar novo kit</button>` : ''}</div>`;
 }
 const sacolaBar = () => h`<button type="button" class="sacola-bar" data-ir="movimento"><span class="q"><small>${plural(contar(), 'item', 'itens')} na sacola</small><strong>${reais(totalRasc())}</strong></span><span class="ver">${I.sacola}Ver sacola</span></button>`;
+const avisoPrazo = (n) => (n ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>${plural(n, 'reserva passou', 'reservas passaram')} do prazo</span><b>Ver</b></button>` : '');
 T.inicio = () => {
   const a = N.avisos(produtos()), atencao = new Set([...a.baixos.map((p) => p.id), ...a.vencendo.map((v) => v.produto.id)]).size;
   const ult = dados.config.ultimoBackup, dias = ult ? Math.floor((Date.now() - new Date(ult)) / 864e5) : null;
@@ -474,7 +478,7 @@ T.inicio = () => {
     <h1 class="oculto">Vender</h1>
     <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar" aria-label="Buscar produto ou kit" value="${filtroV.t}"></label><button class="ferr" data-ir="ditar">${I.mic}Falar</button><button class="ferr clara" data-a="escanearVenda">${I.scan}Escanear</button></div>
     ${pendente ? h`<div class="faixa"><span>${rasc.tipo === 'entrada' ? 'Entrada' : 'Saída'} não terminada</span><button class="bt" data-ir="movimento">Continuar</button><button class="bt txt" data-a="descartar">Descartar</button></div>` : ''}
-    ${Pd.comProblema() ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>` : ''}
+    ${Pd.comProblema() ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>` : avisoPrazo(Pd.vencidas?.())}
     ${atencao ? recado('avisos', atencao === 1 ? '1 produto pede atenção' : `${atencao} produtos pedem atenção`, 'Ver')
     : dados.produtos.size && (dias == null || dias >= 7) ? recado('mais', dias == null ? 'Faça o primeiro backup' : `Faça backup: já são ${dias} dias`, 'Abrir') : ''}
     ${tipos(filtroV, 'tipoV')}
@@ -629,6 +633,10 @@ function fraseRitmo(p) {
   const dura = !r.duraDias || !livre(p) ? '' : r.duraDias > 90 ? ` ${oQue} dura mais de 3 meses.` : ` ${oQue} dura uns ${plural(r.duraDias, 'dia', 'dias')}.`;
   return h`<p class="nota">Vende cerca de ${r.porMes} por mês.${dura}</p>`;
 }
+const outrasOpcoes = (p) => {
+  const l = Md.irmas(produtos(), p);
+  return l.length ? h`<p class="rot opcoes">Outras opções</p><div class="chips">${l.map((x) => h`<button type="button" class="tipo" data-ir="produto/${x.id}">${x.opcao}${N.estoque(x) ? '' : h` <small>acabou</small>`}</button>`)}</div>` : '';
+};
 T.produto = (id) => {
   const p = produto(id);
   if (!p) return T.sumiu();
@@ -636,6 +644,7 @@ T.produto = (id) => {
   const tem = N.estoque(p), ganho = p.preco != null && p.custo != null ? p.preco - p.custo : null;
   return h`<div class="pg"><div class="ficha" style="--c:${corTipo(p.categoria)}">${botaoVolta()}<div class="des">${desenho(p)}</div>${fotos.has(id) ? h`<button type="button" class="bt ver-foto" data-ir="foto/${id}">${I.imagem}Ver foto grande</button>` : ''}</div>
   <h1>${p.nome}</h1><p>${[p.marca || 'Sem marca', p.categoria].filter(Boolean).join(' · ')}</p>
+  ${outrasOpcoes(p)}
   <div class="numeros">
     ${numero('Preço de venda', p.preco == null ? 'Sem preço' : reais(p.preco))}
     ${numero('No estoque', pecas(tem), tem ? '' : 'zero')}
@@ -647,6 +656,7 @@ T.produto = (id) => {
   <div class="bts" style="margin-top:18px"><button class="bt" data-a="acertar" data-id="${id}">Corrigir quantidade</button><button class="bt" data-a="tirarSemVender" data-id="${id}">Tirar sem vender</button><button class="bt" data-ir="editar/${id}">Editar produto</button><button class="bt" data-ir="parecido/${id}">Cadastrar parecido</button></div>
   ${p.lotes.some((l) => l.validade) ? h`<h2>Validade</h2><div class="conta">${p.lotes.map((l) => { const d = l.validade ? N.diasAteVencer(l.validade) : null; return h`<div><span>${l.validade ? validadeNome(l.validade) : 'Sem validade informada'} ${d == null || d > 60 ? '' : h`<span class="marca ${d < 0 ? 'ruim' : ''}">${d < 0 ? 'Vencido' : 'Vence logo'}</span>`}</span><b>${pecas(l.qtd)}</b></div>`; })}</div>` : ''}
   ${deQuem(id).length ? h`<h2>Guardado para</h2>${deQuem(id).map(({ pedido: x, qtd }) => linha(`data-ir="pedido/${esc(x.id)}"`, inicial({ id: x.clienteId, nome: x.nome }), x.nome, pecas(qtd)))}` : ''}
+  ${p.detalhes ? h`<h2>Detalhes para a cliente</h2><p class="linhas">${p.detalhes}</p>` : ''}
   <h2>Código de barras</h2><p>${p.codigos?.length ? p.codigos.join(', ') : 'Nenhum.'}</p>
   <p><small>${p.apelidos?.length ? `Apelido para falar: ${p.apelidos.join(', ')}. ` : ''}${p.semRepor ? 'Você não vai repor: fica fora da lista de compras e dos avisos.' : p.minimo ? `Avisa quando sobrar ${p.minimo}.` : 'Não avisa quando está acabando.'}</small></p>
   <button class="bt cheio depois" data-a="ligarCodigo" data-id="${id}">${I.scan}Adicionar código</button>
@@ -718,6 +728,26 @@ async function usarRepetido(c, outros) {
 // ---------- cadastro ----------
 const campoF = (rotulo, atr, dica) => h`<div class="campo-f"><label>${rotulo}${dica ? h` <small>${dica}</small>` : ''}<input class="caixa" ${cru(atr)}></label></div>`;
 const at = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(' ');
+const campoNome = (nome) => campoF('Nome do produto', at({ name: 'nome', maxlength: 120, value: nome || '', placeholder: 'Ex.: Creme para mãos' }));
+const campoOpcao = (rotulo, name, valor, ex) => campoF(rotulo, at({ name, maxlength: Md.MAX_OPCAO, value: valor || '', placeholder: 'Ex.: ' + ex }));
+const campoModelo = (nome, dica) => campoF('Nome do modelo', at({ name: 'nomeModelo', maxlength: Md.MAX_MODELO, value: Md.curto(nome, Md.MAX_MODELO), placeholder: 'Ex.: Brinco argola' }), dica);
+// peca com modelo: o nome dela e montado do modelo e da opcao
+function camposDoModelo(p) {
+  const n = Md.irmas(produtos(), p).length + 1;
+  return h`${campoModelo(p.modelo.nome)}${n > 1 ? h`<p><small>Este nome vale para as ${n} peças do modelo. Se mudar aqui, muda em todas.</small></p>` : ''}
+    ${campoOpcao('Cor ou tamanho', 'opcao', p.opcao, 'Prata')}
+    <button type="button" class="bt txt" id="separar">Separar deste modelo</button>`;
+}
+// parecido: ou e outra cor ou tamanho do mesmo modelo, ou e outro produto
+function escolhaParecido(p) {
+  const tem = Md.temModelo(p), l = tem ? Md.doModelo(produtos(), p.modelo.id) : [];
+  return h`<div class="seg" role="group" aria-label="O que você vai cadastrar?">${chip(true, 'data-par="cor"', 'Outra cor ou tamanho')}${chip(false, 'data-par="outro"', 'Outro produto')}</div>
+    <div id="parCor">${tem ? h`<p class="nota">Modelo “${p.modelo.nome}”. Você já tem: ${l.map((x) => x.opcao).join(', ')}.</p>` : ''}
+      ${campoOpcao('Cor ou tamanho desta peça', 'opcao', '', 'Prata')}
+      ${tem ? '' : h`${campoOpcao('Cor ou tamanho da peça que você já tem', 'opcaoOrig', '', 'Dourado')}${campoModelo(p.nome, '(sem a cor e o tamanho)')}`}
+      <p id="comoFica" role="status"></p></div>
+    <div id="parOutro" hidden>${campoNome(p.nome)}</div>`;
+}
 function formProduto(p, codigo, modelo) {
   fotoNova = undefined;
   const novo = !p.id;
@@ -726,8 +756,9 @@ function formProduto(p, codigo, modelo) {
   const comQtd = novo && voltaNovo == null && !(voltaItem != null && rasc.tipo === 'entrada');
   const src = fotos.get(p.id);
   return h`<div class="pg">${topo(modelo ? 'Cadastrar parecido' : novo ? 'Novo produto' : 'Editar produto')}
-  ${modelo ? h`<p>Copiado de “${modelo.nome}”. Mude no nome o que for diferente, como a cor ou o tamanho.</p>` : ''}
+  ${modelo ? h`<p>Copiado de “${modelo.nome}”. O que você vai cadastrar agora?</p>` : ''}
   <form id="fp" autocomplete="off" novalidate>
+    ${modelo ? escolhaParecido(modelo) : ''}
     <div class="foto"><span class="campo" id="quadro" style="--c:${corTipo(p.categoria)}">${novo && !p.nome ? cru(`<svg viewBox="0 0 120 120" aria-hidden="true">${desenhoDe({ id: 'x', nome: '', desenho: 'caixa' })}</svg>`) : desenho(p)}<img id="previa" alt="Foto do produto" ${cru(src ? `src="${src}"` : 'hidden')}></span>
       <div class="bts">
         <label class="bt">${I.camera}<span id="rotCamera">${p.temFoto ? 'Tirar outra' : 'Tirar foto'}</span><input type="file" accept="image/*" capture="environment" id="arqCamera" class="oculto"></label>
@@ -736,7 +767,7 @@ function formProduto(p, codigo, modelo) {
     <button type="button" class="bt txt" id="tirarFoto" ${cru(p.temFoto ? '' : 'hidden')}>Remover foto</button>
     <div class="campo-f"><label for="codigos">Código de barras <small>(se tiver)</small></label>
       <div class="com-bt"><input class="caixa" id="codigos" name="codigos" inputmode="numeric" value="${(p.codigos || (codigo ? [codigo] : [])).join(', ')}"><button type="button" class="ferr clara" id="lerCod">${I.scan}Escanear</button></div></div>
-    ${campoF('Nome do produto', at({ name: 'nome', maxlength: 120, value: p.nome || '', placeholder: 'Ex.: Creme para mãos' }))}
+    ${modelo ? '' : h`<div id="nomes">${!novo && Md.temModelo(p) ? camposDoModelo(p) : campoNome(p.nome)}</div>`}
     <div class="duas">
       ${campoF('Preço de venda', at({ name: 'preco', inputmode: 'decimal', value: N.dinheiroCampo(p.preco), placeholder: '0,00' }))}
       ${campoF('Quanto custou', at({ name: 'custo', inputmode: 'decimal', value: N.dinheiroCampo(p.custo), placeholder: '0,00' }))}
@@ -746,6 +777,9 @@ function formProduto(p, codigo, modelo) {
     <datalist id="marcas">${marcasL.map((m) => h`<option value="${m}">`)}</datalist>
     <div class="campo-f"><label>Tipo <small>(toque ou escreva)</small><input class="caixa" name="categoria" maxlength="60" value="${p.categoria || ''}" placeholder="Ex.: Cremes"></label>
       <div class="chips">${cats.map((c) => chip(c === p.categoria, `data-tipo="${esc(c)}"`, c, corTipo(c)))}</div></div>
+    <details class="abre campo-f" ${cru(p.detalhes ? 'open' : '')}><summary>Detalhes para a cliente${I.seta}</summary>
+      <textarea class="caixa obs" name="detalhes" rows="3" maxlength="${Md.MAX_DETALHES}" placeholder="aro 16, 100 ml" aria-label="Detalhes para a cliente" aria-describedby="dicaDetalhes">${p.detalhes || ''}</textarea>
+      <small id="dicaDetalhes">Só o que você tem certeza. A cliente lê na loja.</small></details>
     ${campoF('Avisar quando sobrar', at({ name: 'minimo', type: 'number', inputmode: 'numeric', min: 0, step: 1, value: p.minimo ?? 1 }), '(0 = não avisar)')}
     <label class="marcar"><input type="checkbox" name="semRepor" ${cru(p.semRepor ? 'checked' : '')}><span class="info"><b class="t">Não vou repor</b><small>Para peça única: fica fora da lista de compras e dos avisos</small></span></label>
     ${campoF('Apelido para falar', at({ name: 'apelidos', value: (p.apelidos || []).join(', ') }), '(como você costuma falar)')}
@@ -755,7 +789,7 @@ function formProduto(p, codigo, modelo) {
 let prefill = '';
 T.novo = (codigo) => formProduto({ nome: prefill }, codigo ? decodeURIComponent(codigo) : '');
 T.editar = (id) => (produto(id) ? formProduto(produto(id)) : T.sumiu());
-// copia so o que costuma ser igual; codigo, foto, apelido, validade e quantidade sao de cada peca
+// copia so o que costuma ser igual; codigo, foto, apelido, detalhes, validade e quantidade sao de cada peca
 T.parecido = (id) => {
   const p = produto(id);
   return p ? formProduto({ nome: p.nome, marca: p.marca, categoria: p.categoria, preco: p.preco, custo: p.custo, minimo: p.minimo, semRepor: p.semRepor }, '', p) : T.sumiu();
@@ -764,7 +798,55 @@ T.novo.base = T.editar.base = T.parecido.base = () => h`<button type="submit" fo
 T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
   const f = $('#fp');
   if (!f) return;
-  const atual = rota() === 'editar' ? produto(id) : null, modelo = rota() === 'parecido' ? produto(id) : null;
+  let atual = rota() === 'editar' ? produto(id) : null;
+  const modelo = rota() === 'parecido' ? produto(id) : null;
+  let cor = !!modelo;
+  const comoFica = () => {
+    const l = Md.temModelo(modelo) ? [[modelo.modelo.nome, 'opcao']] : [[f.elements.nomeModelo.value, 'opcaoOrig'], [f.elements.nomeModelo.value, 'opcao']];
+    const nomes = l.map(([m, c]) => [Md.curto(m, Md.MAX_MODELO), Md.curto(f.elements[c].value, Md.MAX_OPCAO)]);
+    $('#comoFica').textContent = nomes.every(([m, o]) => m && o) ? `${nomes.length > 1 ? 'As duas ficam assim' : 'Fica assim'}: ${listaE(nomes.map(([m, o]) => Md.nomeCompleto(m, o)))}.` : '';
+  };
+  if (modelo) {
+    for (const b of f.querySelectorAll('[data-par]')) b.onclick = () => {
+      cor = b.dataset.par === 'cor';
+      for (const x of f.querySelectorAll('[data-par]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+      $('#parCor').hidden = !cor;
+      $('#parOutro').hidden = cor;
+    };
+    for (const x of $('#parCor').querySelectorAll('input')) x.oninput = comoFica;
+    // "Batom vermelho" + "Vermelho": tira a cor do nome do modelo, enquanto ela nao mexer nele
+    const nm = f.elements.nomeModelo, orig = f.elements.opcaoOrig;
+    if (nm && orig) {
+      let dela = false;
+      nm.oninput = () => { dela = true; comoFica(); };
+      orig.oninput = () => { if (!dela) nm.value = Md.semOpcao(modelo.nome, orig.value); comoFica(); };
+    }
+  }
+  // grava na hora, sem perder o que ela ja mudou nos outros campos
+  if ($('#separar')) $('#separar').onclick = async () => {
+    const outras = Md.irmas(produtos(), atual);
+    const sozinha = outras.length === 1 ? ` “${outras[0].nome}” ficaria sozinha e também sai.` : '';
+    if (!(await perguntar('Separar deste modelo?', `“${atual.nome}” continua com o mesmo nome e o mesmo estoque, mas deixa de ser uma opção de “${atual.modelo.nome}”.${sozinha}`, 'Separar'))) return;
+    tentar(async () => {
+      await gravar({ produtos: Md.separar(produtos(), produto(atual.id)) });
+      atual = produto(atual.id);
+      if (!f.isConnected) return;
+      $('#nomes').innerHTML = campoNome(atual.nome);
+      avisar('Peça separada do modelo.');
+    });
+  };
+  // confere os campos de modelo; devolve { modelo, opcao, junto } ou null se falta algo. junto: outras pecas que mudam de nome
+  const lerModelo = (v) => {
+    const outra = atual || produto(modelo.id), ja = Md.temModelo(outra);
+    const m = { id: ja ? outra.modelo.id : N.novoId(), nome: Md.curto(v.nomeModelo ?? outra.modelo.nome, Md.MAX_MODELO) };
+    const usadas = !ja ? [v.opcaoOrig] : (atual ? Md.irmas(produtos(), atual) : Md.doModelo(produtos(), m.id)).map((x) => x.opcao);
+    const falha = (campo, texto) => { apontar(`[name=${campo}]`, texto); return null; };
+    if (Md.erroOpcao(v.opcao, []) === 'vazia') return falha('opcao', atual ? 'Escreva a cor ou o tamanho.' : 'Escreva a cor ou o tamanho desta peça.');
+    if (!ja && Md.erroOpcao(v.opcaoOrig, [])) return falha('opcaoOrig', 'Escreva a cor ou o tamanho da peça que você já tem.');
+    if (Md.erroOpcao(v.opcao, usadas)) return falha('opcao', ja ? `Este modelo já tem “${Md.curto(v.opcao, Md.MAX_OPCAO)}”.` : 'As duas peças estão com a mesma cor ou tamanho.');
+    if (!m.nome) return falha('nomeModelo', 'Escreva o nome do modelo.');
+    return { modelo: m, opcao: v.opcao, junto: ja ? Md.renomear(produtos(), m.id, m.nome).filter((x) => x.id !== atual?.id) : [Md.por(outra, m, v.opcaoOrig)] };
+  };
   // codigo lido que tem virgula dentro (QR Code) fica inteiro
   const inteiros = [...(atual?.codigos || []), rota() === 'novo' && id ? decodeURIComponent(id) : ''].filter((x) => x.includes(','));
   const lista = (t) => {
@@ -816,9 +898,11 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f));
-    const nome = v.nome.trim();
+    const md = (modelo ? cor : Md.temModelo(atual)) ? lerModelo(v) : undefined;
+    if (md === null) return;
+    const nome = md ? Md.nomeCompleto(md.modelo.nome, md.opcao) : v.nome.trim();
     if (!nome) return apontar('[name=nome]', 'Escreva o nome do produto.');
-    if (modelo && N.semAcento(nome) === N.semAcento(modelo.nome)) return apontar('[name=nome]', 'Mude o nome, por exemplo a cor ou o tamanho.');
+    if (modelo && !md && N.semAcento(nome) === N.semAcento(modelo.nome)) return apontar('[name=nome]', 'Mude o nome: já existe um produto com este.');
     // “creme” vira “Cremes”: so no que ela escreveu agora
     const outros = produtos().filter((x) => x.id !== atual?.id);
     const digitado = (campo, achar) => (atual && v[campo].trim() === (atual[campo] || '') ? v[campo].trim() : achar(v[campo], outros.map((x) => x[campo]).filter(Boolean)));
@@ -831,11 +915,15 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     };
     const codigos = [...new Set(lista(v.codigos).map(N.normalizarCodigo))];
     for (const c of codigos) if (!(await podeUsar(c))) return;
-    const p = {
+    let p = {
       lotes: [], criado: new Date().toISOString(), ...atual, id: atual?.id || N.novoId(), nome,
       marca: digitado('marca', Tp.acharMarca), categoria: digitado('categoria', tipoCerto), preco: N.lerDinheiro(v.preco), custo: N.lerDinheiro(v.custo),
       minimo: Math.max(0, parseInt(v.minimo) || 0), semRepor: v.semRepor === 'on', codigos, apelidos: lista(v.apelidos),
     };
+    const detalhes = Md.textoLongo(v.detalhes, Md.MAX_DETALHES);
+    if (detalhes) p.detalhes = detalhes; else delete p.detalhes;
+    if (md) p = Md.por(p, md.modelo, md.opcao);
+    if (md && !atual) p.apelidos = [...new Set([...p.apelidos, ...Md.apelidosGerais(modelo, v.opcaoOrig ?? modelo.opcao)])];
     const igual = !atual && produtos().find((x) => N.semAcento(x.nome) === N.semAcento(nome) && N.semAcento(x.marca) === N.semAcento(p.marca));
     if (igual && !(await perguntar('Já existe um produto assim', `“${igual.nome}” já está cadastrado. Quer criar outro mesmo assim?`, 'Criar outro'))) return;
     if (fotoNova !== undefined) p.temFoto = !!fotoNova;
@@ -846,11 +934,12 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
       g.produtos = r.produtos;
       g.operacoes = [r.operacao];
     }
+    if (md) g.produtos = [...g.produtos, ...md.junto];
     const foiFoto = fotoNova;
     await tentar(async () => {
       await gravar(g);
       if (foiFoto !== undefined) foiFoto ? fotos.set(p.id, foiFoto) : fotos.delete(p.id);
-      avisar(atual ? 'Alterações salvas.' : 'Produto cadastrado.');
+      avisar(!atual ? 'Produto cadastrado.' : md?.junto.length ? `Alterações salvas. O nome mudou em ${md.junto.length + 1} peças.` : 'Alterações salvas.');
       if (devolverProduto(p)) return;
       if (atual) voltar();
       else troca('produto/' + p.id);
@@ -1174,15 +1263,18 @@ T.historico = () => {
   return h`<div class="pg">${topo('Histórico')}<div style="margin-top:12px">${seg('filtroH', [['', 'Tudo'], ['venda', 'Vendas'], ['saida', 'Saídas'], ['entrada', 'Entradas']], filtroH)}</div>
   ${l.length ? h`${porDia(l)}${l.length > limiteH ? h`<button class="bt cheio depois" data-a="maisH">Mostrar mais</button>` : ''}` : h`<p class="vazio">Nada por aqui ainda.</p>`}</div>`;
 };
-let filtroC = '';
+let filtroC = '', ordemC = 'total';
 const comprasDeTodos = () => new Map(N.painel(produtos(), clientes(), dados.operacoes, { tipo: 'tudo' }).clientes.map((c) => [c.id, c]));
 function listaClientes() {
   const compras = comprasDeTodos();
-  const l = filtrar(clientes(), filtroC, (c) => c.nome + ' ' + (c.telefone || '')).sort((a, b) => (compras.get(b.id)?.total || 0) - (compras.get(a.id)?.total || 0));
+  const tempo = ordemC === 'tempo', achados = filtrar(clientes(), filtroC, (c) => c.nome + ' ' + (c.telefone || ''));
+  const l = tempo ? haMaisTempo(achados, compras) : achados.sort((a, b) => (compras.get(b.id)?.total || 0) - (compras.get(a.id)?.total || 0));
   if (!l.length) return h`<p class="vazio">${dados.clientes.size ? 'Nenhum cliente encontrado.' : 'Nenhum cliente ainda.'}</p>`;
-  return h`${l.map((c) => { const x = compras.get(c.id); return linha(`data-ir="cliente/${esc(c.id)}"`, inicial(c), c.nome, x ? `Já comprou ${reais(x.total)} · última ${diaCurto(x.ultima)}` : 'Nenhuma compra ainda'); })}`;
+  return h`${l.map((c) => { const x = compras.get(c.id); return linha(`data-ir="cliente/${esc(c.id)}"`, inicial(c), c.nome, !x?.ultima ? 'Nenhuma compra ainda' : tempo ? `Última compra anotada em ${diaCurto(x.ultima)}` : `Já comprou ${reais(x.total)} · última ${diaCurto(x.ultima)}`); })}`;
 }
-T.clientes = () => h`<div class="pg"><h1>Clientes</h1><p style="margin:2px 0 14px"><small>Quem mais comprou aparece primeiro.</small></p>
+T.clientes = () => h`<div class="pg"><h1>Clientes</h1>
+  ${dados.clientes.size ? h`<button type="button" class="bt cheio depois" data-ir="repor">${I.gente}Quem chamar para repor</button>
+  <div class="ordem" role="group" aria-label="Ordem da lista">${seg('ordemClientes', [['total', 'Quem mais comprou'], ['tempo', 'Há mais tempo sem comprar']], ordemC)}</div>` : ''}
   <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar pelo nome" aria-label="Buscar cliente" value="${filtroC}"></label></div>
   <div id="res" style="margin-top:6px">${listaClientes()}</div></div>`;
 T.clientes.base = () => h`<button class="bt pri cheio" data-ir="clienteEditar/novo">${I.mais}Nova cliente</button>`;
@@ -1195,7 +1287,7 @@ T.cliente = (id) => {
   return h`<div class="pg"><div class="topo">${botaoVolta()}</div>${h`<span class="mini inicial pessoa" style="--c:${CORES[soma(c.id) % CORES.length]};display:grid" aria-hidden="true">${c.nome.trim().charAt(0).toUpperCase()}</span>`}<h1>${c.nome}</h1>
   ${c.telefone ? h`<p>${c.telefone}${P.chaveTelefone(c.telefone) ? '' : h`<br><small>Para chamar no WhatsApp, edite e ponha o telefone com DDD.</small>`}</p>` : ''}${c.obs ? h`<p>${c.obs}</p>` : ''}
   <div class="numeros">${numero('Já comprou', reais(x?.total || 0))}${numero('Compras', x?.compras || 0)}</div>
-  <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt" target="_blank" rel="noopener" href="https://wa.me/55${P.telefoneInteiro(c.telefone)}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
+  <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
   ${Pd.doCliente(id)}
   <h2>Compras</h2>${ops.length ? ops.map((o) => linhaOp(o, false, true)) : h`<p class="vazio">Nenhuma compra ainda.</p>`}</div>`;
 };
@@ -1296,6 +1388,7 @@ async function lancarCodigo(c) {
 }
 const A = {
   voltar,
+  ordemClientes: ({ c }) => { ordemC = c; desenhar(true); },
   verReservados: () => { Pd.abrirReservados(); vai('pedidos'); },
   async por(d, botao) {
     const k = kit(d.id), p = k || produto(d.id);
@@ -1706,7 +1799,8 @@ const Pd = ligarPedidos({
 const Lj = ligarLoja({ T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, tentar, desenhar, vai, campoF, at, apontar, porNome, diaNome, hora });
 
 const Cp = ligarCompras({ T, A, I, h, cru, esc, tela, reais, plural, produto, kit, produtos, pedidos, operacoes: () => dados.operacoes, miniP, passo, chip, topo, avisar, desenhar, tentar, gravar, vai, N });
-ligarFoto({ T, A, I, h, cru, tela, reais, produto, fotos, corTipo, avisar, tentar, nativo });
+ligarClientes({ T, A, I, h, cliente, clientes, produtos, operacoes: () => dados.operacoes, inicial, diaCurto, topo, tentar, gravar, desenhar, rota });
+ligarFoto({ T, A, I, h, cru, tela, reais, produto, fotos, corTipo, avisar, tentar, nativo, loja: () => Lj });
 
 // ---------- novidades da loja ----------
 // Nunca redesenha enquanto ela digita ou com uma folha aberta; so as telas de pedidos e a da loja mudam sozinhas.
@@ -1725,7 +1819,7 @@ function chegou({ chegaram }) {
 
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
-const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', foto: 'produtos', compras: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
+const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', foto: 'produtos', compras: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
 let telaAtual = null, hashAtual = null, abaAtual = 'inicio', pilha = [], rolagem = {};
 // ir desliza de um lado, voltar do outro, trocar de aba so sobe
 function transitar(r, hash) {

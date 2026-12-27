@@ -66,7 +66,29 @@ export const conflitos = (pedidos, produtoPorId) => [...reservas(pedidos)]
   .map(([id, qtd]) => ({ id, produto: produtoPorId(id) || null, reservado: qtd }))
   .map((c) => ({ ...c, tem: c.produto ? estoque(c.produto) : 0 })).filter((c) => c.tem < c.reservado);
 
-export const vencidas = (pedidos, agora = new Date()) => pedidos.filter((p) => p.estado === 'aprovado' && new Date(p.reservaAte) < agora);
+// ---- prazo da reserva e dia combinado ('AAAA-MM-DD' no relogio do celular) ----
+const doisDigitos = (n) => String(n).padStart(2, '0');
+export const diaDe = (d) => { d = new Date(d); return `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`; };
+/** O dia como data local: new Date('AAAA-MM-DD') seria em UTC, um dia antes no Brasil. */
+export const dataDoDia = (dia, h = 0, m = 0, s = 0) => { const [a, me, d] = dia.split('-').map(Number); return new Date(a, me - 1, d, h, m, s); };
+export const diaValido = (dia) => typeof dia === 'string' && /^[12]\d{3}-\d{2}-\d{2}$/.test(dia) && diaDe(dataDoDia(dia)) === dia;
+
+export const passouDoPrazo = (p, agora = new Date()) => p.estado === 'aprovado' && new Date(p.reservaAte) < agora;
+/** Passou do prazo e ninguem marcou dia de hoje em diante. */
+export const reservaVencida = (p, agora = new Date()) => passouDoPrazo(p, agora) && !(p.dia >= diaDe(agora));
+export const vencidas = (pedidos, agora = new Date()) => pedidos.filter((p) => reservaVencida(p, agora));
+export const diaPassaDoPrazo = (p) => p.estado === 'aprovado' && !!p.dia && p.dia > diaDe(p.reservaAte);
+
+/** Marca o dia combinado, ou apaga com null. E so dela: nao muda rev nem o prazo, entao nada vai para a loja. */
+export function marcarDia(pedido, dia) {
+  exigir(pedido, 'aprovado', 'marcar o dia');
+  const { dia: _, ...resto } = pedido;
+  if (dia == null) return resto;
+  if (!diaValido(dia)) throw new Error('Escolha um dia que exista.');
+  return { ...resto, dia };
+}
+/** Primeiro quem tem dia, do mais antigo ao mais distante; o resto fica na ordem em que veio. */
+export const porDia = (pedidos) => [...pedidos].sort((a, b) => (!a.dia) - (!b.dia) || (a.dia || '').localeCompare(b.dia || ''));
 
 /** Quanto de cada item da para atender agora, na ordem. Kit e peca avulsa disputam o mesmo estoque. */
 export function daParaAtender(pedido, { pedidos, produtoPorId, kitPorId }) {
@@ -84,6 +106,26 @@ export function daParaAtender(pedido, { pedidos, produtoPorId, kitPorId }) {
   });
 }
 
+export const PECA_ACABOU = 'A peça acabou';
+/** Pecas que ela pediu e nao tinha: [{ produtoId, qtd }]. quantidades: o que foi aprovado de cada item.
+ * So conta peca de item que ficou de fora ou com menos, e so o que passa do estoque nao vencido e livre. */
+export function pecasQueFaltaram(pedido, quantidades, { pedidos, produtoPorId, kitPorId }, agora = new Date()) {
+  const pediu = new Map(), fora = new Set(), presos = reservas(pedidos, pedido.id);
+  pedido.itens.forEach((i, k) => {
+    let partes = [i];
+    if (i.kitId != null) { try { partes = abrirKits([{ kitId: i.kitId, qtd: i.qtd }], kitPorId, produtoPorId).itens; } catch { return; } } // kit apagado ou vazio
+    for (const c of partes) {
+      pediu.set(c.produtoId, (pediu.get(c.produtoId) || 0) + c.qtd);
+      if (quantidades[k] < i.qtd) fora.add(c.produtoId);
+    }
+  });
+  return [...fora].filter(produtoPorId).map((id) => {
+    const bons = (produtoPorId(id).lotes || []).filter((l) => !l.validade || diasAteVencer(l.validade, agora) >= 0);
+    return { produtoId: id, qtd: Math.max(0, pediu.get(id) - disponivel({ id, lotes: bons }, presos)) };
+  }).filter((f) => f.qtd);
+}
+const anotarFalta = (...x) => { const faltou = pecasQueFaltaram(...x); return faltou.length ? { faltou, faltouEm: x[3].toISOString() } : {}; };
+
 // ---- mudancas de estado: devolvem um pedido novo, nunca alteram o que recebem ----
 /** quantidades: uma por item (0 = nao vai). Sem ela, aprova tudo. Congela o preco e o conteudo dos kits. */
 export function aprovar(pedido, ctx, quantidades = pedido.itens.map((i) => i.qtd), agora = new Date()) {
@@ -96,12 +138,14 @@ export function aprovar(pedido, ctx, quantidades = pedido.itens.map((i) => i.qtd
     : { produtoId: i.produtoId, qtd: i.qtdAprovada, valor: i.preco, validade: null })), ctx.kitPorId, ctx.produtoPorId);
   const falta = emFalta(fechado.itens, reservas(ctx.pedidos, pedido.id), ctx.produtoPorId);
   if (falta.length) throw new Error('Não tem o bastante livre: ' + falta.map((f) => `${f.produto.nome} (livre: ${f.livre})`).join(', ') + '.');
-  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: fimDaReserva(agora) });
+  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: fimDaReserva(agora), ...anotarFalta(pedido, quantidades, ctx, agora) });
 }
 
-export function recusar(pedido, motivo = '') {
+/** Com ctx e o motivo PECA_ACABOU, anota tambem o que faltou. */
+export function recusar(pedido, motivo = '', ctx = null, agora = new Date()) {
   exigir(pedido, 'novo', 'recusar');
-  return mudar(pedido, { estado: 'recusado', motivo: String(motivo).trim() || null });
+  const falta = ctx && motivo === PECA_ACABOU ? anotarFalta(pedido, pedido.itens.map(() => 0), ctx, agora) : {};
+  return mudar(pedido, { estado: 'recusado', motivo: String(motivo).trim() || null, ...falta });
 }
 
 export function cancelar(pedido, motivo = '') {
@@ -109,10 +153,15 @@ export function cancelar(pedido, motivo = '') {
   return mudar(pedido, { estado: 'cancelado', motivo: String(motivo).trim() || null });
 }
 
+/** Ate quando fica guardado se renovar agora: mais 7 dias, ou o fim do dia combinado se ele for depois. */
+export function novoPrazo(pedido, agora = new Date()) {
+  const fim = fimDaReserva(agora);
+  return pedido.dia > diaDe(fim) ? dataDoDia(pedido.dia, 23, 59, 59).toISOString() : fim;
+}
 /** Comeca de novo o prazo da reserva. */
 export function renovar(pedido, agora = new Date()) {
   exigir(pedido, 'aprovado', 'renovar a reserva');
-  return mudar(pedido, { reservaAte: fimDaReserva(agora) });
+  return mudar(pedido, { reservaAte: novoPrazo(pedido, agora) });
 }
 
 /** A entrega vira uma venda. Devolve { pedido, operacao, produtos } para gravar juntos. */
@@ -164,6 +213,8 @@ export function pedidosValidos(lista) {
   const itemOk = (i) => i && typeof i.nome === 'string' && inteiro(i.qtd) && (typeof i.produtoId === 'string' || typeof i.kitId === 'string');
   return Array.isArray(lista) && lista.every((p) => p && typeof p.id === 'string' && typeof p.nome === 'string' && Object.hasOwn(ESTADOS, p.estado)
     && (p.loja == null || (typeof p.loja.id === 'string' && Number.isInteger(p.loja.numero) && Number.isInteger(p.loja.itens) && p.loja.itens <= 60))
+    && (p.dia == null || diaValido(p.dia)) && (p.faltouEm == null || !Number.isNaN(Date.parse(p.faltouEm)))
+    && (p.faltou == null || (Array.isArray(p.faltou) && p.faltou.every((f) => f && typeof f.produtoId === 'string' && inteiro(f.qtd))))
     && Number.isInteger(p.codigo) && Number.isInteger(p.rev) && !Number.isNaN(Date.parse(p.criado)) && Array.isArray(p.itens) && p.itens.every(itemOk)
     && (!['aprovado', 'entregue'].includes(p.estado) || (!Number.isNaN(Date.parse(p.reservaAte)) && Array.isArray(p.fechado?.itens) && Array.isArray(p.fechado.kits)
       && p.fechado.itens.length > 0 && p.fechado.itens.every((i) => i && typeof i.produtoId === 'string' && inteiro(i.qtd)))));

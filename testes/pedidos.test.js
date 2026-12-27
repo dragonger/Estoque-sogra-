@@ -177,3 +177,63 @@ test('backup: pedido da loja guarda o id e o numero do servidor, e nao entra est
   assert(P.pedidosValidos([{ ...p, loja: { id: 'ab', numero: 3, itens: 1 } }]));
   for (const loja of [{ id: 5, numero: 3, itens: 1 }, { id: 'ab', numero: 'x', itens: 1 }, { id: 'ab', numero: 3, itens: 1e9 }, 'x']) assert(!P.pedidosValidos([{ ...p, loja }]), JSON.stringify(loja));
 });
+
+test('dia combinado: so dela, sem mexer em rev nem prazo', () => {
+  const c = cena([prod('a', 5)]), novo = c.pedir([{ produtoId: 'a', qtd: 1 }]), p = P.aprovar(novo, c, undefined, HOJE);
+  const m = P.marcarDia(p, '2026-12-28');
+  assert.deepEqual(m, { ...p, dia: '2026-12-28' });
+  assert.deepEqual(P.marcarDia(m, null), p);
+  assert.throws(() => P.marcarDia(novo, '2026-12-28'), /"Novo"/);
+  for (const ruim of ['', '28/12/2026', '2026-02-30', '2026-13-01', '0026-12-28', 20261228, '2026-12-28T00:00']) {
+    assert.throws(() => P.marcarDia(p, ruim), /exista/, String(ruim));
+    assert.equal(P.pedidosValidos([{ ...p, dia: ruim }]), false, String(ruim));
+  }
+  assert(P.pedidosValidos([p, m]));
+  assert.equal(P.diaDe(new Date(2026, 11, 25, 23, 59)), '2026-12-25'); // local, nao UTC
+  assert.equal(P.diaDe(P.dataDoDia('2026-12-25')), '2026-12-25');
+});
+
+test('dia combinado e prazo: nao vence antes do dia, avisa se passa e renovar alcanca', () => {
+  const c = cena([prod('a', 5)]), p = P.aprovar(c.pedir([{ produtoId: 'a', qtd: 1 }]), c, undefined, HOJE); // ate 01/01
+  assert.deepEqual(['2027-01-01', '2027-01-02'].map((d) => P.diaPassaDoPrazo(P.marcarDia(p, d))), [false, true]);
+  assert.equal(P.diaPassaDoPrazo(p), false);
+  const longe = P.marcarDia(p, '2027-01-10');
+  assert.equal(P.vencidas([longe], new Date(2027, 0, 10, 20)).length, 0);
+  assert.equal(P.passouDoPrazo(longe, new Date(2027, 0, 10, 20)), true);
+  assert.equal(P.vencidas([longe], new Date(2027, 0, 11, 1)).length, 1);
+  const r = P.renovar(longe, HOJE);
+  assert.deepEqual([P.diaDe(r.reservaAte), P.diaPassaDoPrazo(r), r.dia], ['2027-01-10', false, '2027-01-10']);
+  assert.equal(P.diaDe(P.renovar(P.marcarDia(p, '2026-12-26'), HOJE).reservaAte), '2027-01-01');
+});
+
+test('reservados: primeiro os que tem dia, do mais antigo ao mais distante', () => {
+  const l = [{ id: 1 }, { id: 2, dia: '2027-01-05' }, { id: 3 }, { id: 4, dia: '2026-12-20' }, { id: 5, dia: '2027-01-05' }];
+  assert.deepEqual(P.porDia(l).map((p) => p.id), [4, 2, 5, 1, 3]);
+  assert.deepEqual(l.map((p) => p.id), [1, 2, 3, 4, 5]);
+});
+
+test('pediram e nao tinha: conta por peca, abre kits, e so o que passa do livre', () => {
+  const c = cena([prod('a', 3), prod('b', 5)], [KIT]);
+  c.por(P.aprovar(c.pedir([{ produtoId: 'a', qtd: 1 }]), c, undefined, HOJE)); // livre: a 2, b 5
+  const p = c.pedir([{ kitId: 'k', qtd: 2 }, { produtoId: 'a', qtd: 1 }]); // pede a 5, b 2
+  assert.deepEqual(P.pecasQueFaltaram(p, [1, 0], c, HOJE), [{ produtoId: 'a', qtd: 3 }]);
+  const ap = P.aprovar(p, c, [1, 0], HOJE);
+  assert.deepEqual([ap.faltou, ap.faltouEm], [[{ produtoId: 'a', qtd: 3 }], HOJE.toISOString()]);
+  const re = P.recusar(p, P.PECA_ACABOU, c, HOJE);
+  assert.deepEqual([re.faltou, re.faltouEm], [ap.faltou, ap.faltouEm]);
+  for (const r of [P.recusar(p, 'Não consigo entregar', c, HOJE), P.recusar(p, P.PECA_ACABOU)]) assert(!('faltou' in r) && !('faltouEm' in r));
+  assert(P.pedidosValidos(JSON.parse(JSON.stringify([ap, re]))));
+  for (const faltou of ['x', [null], [{ produtoId: 'a', qtd: 0 }], [{ qtd: 1 }]]) assert.equal(P.pedidosValidos([{ ...re, faltou }]), false);
+  assert.equal(P.pedidosValidos([{ ...re, faltouEm: 'ontem' }]), false);
+});
+
+test('pediram e nao tinha: tirar item com sobra nao conta; vencido nao vale; apagado nao quebra', () => {
+  const c = cena([prod('a', 5), prod('b', 1), prod('v', 2, 1000, '2026-11')], [KIT]);
+  const p = c.pedir([{ produtoId: 'a', qtd: 1 }, { produtoId: 'b', qtd: 1 }]);
+  assert(!('faltou' in P.aprovar(p, c, [0, 1], HOJE)));
+  assert(!('faltou' in P.aprovar(p, c, undefined, HOJE)));
+  const v = c.pedir([{ produtoId: 'v', qtd: 2 }, { kitId: 'k', qtd: 1 }]);
+  assert.deepEqual(P.pecasQueFaltaram(v, [0, 1], c, HOJE), [{ produtoId: 'v', qtd: 2 }]);
+  c.k.clear(); c.m.delete('v');
+  assert.deepEqual(P.pecasQueFaltaram(v, [0, 0], c, HOJE), []);
+});

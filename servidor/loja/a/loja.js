@@ -1,6 +1,6 @@
 // A loja que a cliente abre pelo link: vitrine, sacola, dados e envio.
 import { I, cenaPresente } from './icones.js';
-import { S, G, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, fone, pintar, sujar, montar, rota, ir, dizer } from './base.js';
+import { S, G, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, temZap, temFoto, proporcao, fotoCarregou, desistir, SO_PECAS, fone, pintar, trocar, trocarRota, sujar, montar, rota, ir, dizer } from './base.js';
 import { telaPedido, telaMeus, seguir, voltouAVer, buscar, buscarMeus, situacao, ativo, acoesPagamento, digitouEmail, soltarCartao } from './pedido.js';
 
 const filtro = { q: '', tipo: 'Tudo' };
@@ -39,7 +39,15 @@ const barra = () => {
 };
 const conteudo = (k) => k.itens.map((i) => (i.qtd > 1 ? i.qtd + ' ' : '') + i.nome).join(', ');
 
+/** As cores e tamanhos deste modelo que estao a venda, contando esta. */
+const opcoesDe = (x) => (x.modelo ? S.loja.itens.filter((i) => i.modelo?.id === x.modelo.id) : []);
+function tileModelo(x, ops) {
+  const menor = Math.min(...ops.map((o) => o.preco)), varia = ops.some((o) => o.preco !== menor), n = ops.reduce((s, o) => s + (linha(refDe(o))?.qtd || 0), 0), nome = esc(x.modelo.nome);
+  return `<li class="item modelo${n ? ' tem-na-sacola' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${nome}</span><span class="preco">${varia ? '<small>a partir de </small>' : ''}${R(menor)}</span><span class="tem">${ops.length} opções${n ? ` · ${n} na sacola` : ''}</span></a><div class="sobre"><a class="por" href="${linkItem(x)}" aria-label="Escolher a opção: ${nome}">${I.volta}</a></div></li>`;
+}
 function tile(x) {
+  const ops = opcoesDe(x);
+  if (ops.length > 1) return tileModelo(x, ops);
   const ref = refDe(x), l = linha(ref), pouco = poucas(x);
   if (x.t === 'k') return `<li class="item largo${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo">${figura(x)}</span><span class="txtk"><span class="nome">${esc(x.nome)}</span><span class="contem">${esc(conteudo(x))}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem">${pouco}</span>` : ''}</span></a><div class="pk">${l ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.sacola}Pôr na sacola</button>`}</div></li>`;
   return `<li class="item${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${esc(x.nome)}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem pouco">${pouco}</span>` : ''}</a><div class="sobre">${l ? passo(ref, x.nome) : `<button type="button" class="por" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.mais}</button>`}</div></li>`;
@@ -47,9 +55,13 @@ function tile(x) {
 const tipoDe = (x) => (x.t === 'k' ? 'Kits' : x.tipo);
 function resultado() {
   const q = sem(filtro.q).split(/\s+/).filter(Boolean);
-  const r = S.loja.itens.filter((x) => (filtro.tipo === 'Tudo' || tipoDe(x) === filtro.tipo) && q.every((w) => sem([x.nome, x.marca, tipoDe(x), x.t === 'k' ? conteudo(x) : ''].join(' ')).includes(w)))
+  const achados = S.loja.itens.filter((x) => q.every((w) => sem([x.nome, x.marca, tipoDe(x), x.t === 'k' ? conteudo(x) : ''].join(' ')).includes(w)));
+  const doTipo = achados.filter((x) => filtro.tipo === 'Tudo' || tipoDe(x) === filtro.tipo), outros = !doTipo.length && q.length && achados.length;
+  // um cartao por modelo, no lugar da primeira opcao que casou com a busca: e nela que ele abre
+  const vistos = new Set();
+  const r = (outros ? achados : doTipo).filter((x) => !x.modelo || !vistos.has(x.modelo.id) && vistos.add(x.modelo.id))
     .sort((a, b) => (b.t === 'k') - (a.t === 'k'));
-  return r.length ? `<p class="vh" role="status">${r.length} ${r.length === 1 ? 'peça' : 'peças'}</p><ul class="grade">${r.map(tile).join('')}</ul>` : `<div class="vazio" role="status"><h2>Nada por aqui</h2><p>Tente outra palavra ou veja tudo.</p><button type="button" class="bt" data-a="limpar">Ver todas as peças</button></div>`;
+  return r.length ? `${outros ? '<p class="outros" role="status"><b>Achamos em outros tipos</b></p>' : ''}<p class="vh" role="status">${r.length} ${r.length === 1 ? 'peça' : 'peças'}</p><ul class="grade">${r.map(tile).join('')}</ul>` : `<div class="vazio" role="status"><h2>Nada por aqui</h2><p>Tente outra palavra ou veja tudo.</p><button type="button" class="bt" data-a="limpar">Ver todas as peças</button></div>`;
 }
 
 /* ---------- telas ---------- */
@@ -77,15 +89,24 @@ const inicio = precisaDaLoja(() => {
     ${G.meus.length ? '<div class="rodape"><a href="#pedidos">Meus pedidos</a></div>' : ''}</div>` };
 });
 
+const modeloDe = new Map(); // peca ja vista -> modelo: se ela acabar com a pagina aberta, ainda da para oferecer as outras cores
+const botoesOpcao = (ops, atual, titulo) => `<div class="ops" role="group" aria-labelledby="h-ops"><b id="h-ops">${titulo}</b>${ops.map((o) => `<button type="button" class="tipo${o === atual ? ' on' : ''}"${atual ? ` aria-pressed="${o === atual}"` : ''} data-a="opcao" data-ref="${esc(refDe(o))}">${esc(o.opcao)}</button>`).join('')}</div>`;
 const item = precisaDaLoja((ref) => {
   const x = peca(ref);
-  if (!x) return /^[pk]:./.test(ref) ? { titulo: 'Acabou · ' + nomeLoja(), pe: '<a class="bt pri cheio" href="#inicio">Ver outras peças</a>', h: `<div class="pg">${volta('inicio', 'Peças')}<div class="vazio"><h1>Esta peça não está mais disponível</h1><p>Quem sabe outra?</p></div></div>` } : naoAchou();
-  const l = linha(ref), k = x.t === 'k', pouco = poucas(x);
+  if (x?.modelo) modeloDe.set(ref, x.modelo);
+  const resta = !x && modeloDe.has(ref) ? opcoesDe({ modelo: modeloDe.get(ref) }) : [];
+  if (!x) return /^[pk]:./.test(ref) ? { titulo: 'Acabou · ' + nomeLoja(), pe: '<a class="bt pri cheio" href="#inicio">Ver outras peças</a>', h: `<div class="pg">${volta('inicio', 'Peças')}<div class="vazio"><h1>Esta peça não está mais disponível</h1><p>${resta.length ? `De ${esc(modeloDe.get(ref).nome)}, ainda tem:` : 'Quem sabe outra?'}</p>${resta.length ? botoesOpcao(resta, null, 'Outras opções') : ''}</div></div>` } : naoAchou();
+  const l = linha(ref), k = x.t === 'k', pouco = poucas(x), todas = opcoesDe(x), ops = todas.length > 1 ? todas : [];
+  // com opcoes o quadro da foto nao muda de tamanho, para os botoes ficarem parados ao trocar
+  const des = ops.some(temFoto) ? ' foto fixa' : temFoto(x) ? ' foto' : '';
   return { titulo: `${x.nome} · ${nomeLoja()}`, pe: `<div class="linhape">${l ? passo(ref, x.nome) + '<a class="bt pri" href="#sacola">Ver sacola</a>' : `<button type="button" class="bt pri" data-a="por" data-ref="${esc(ref)}">${I.sacola}Pôr na sacola</button>`}</div>`,
-    h: `<div class="pg"><div class="ficha" style="--c:${corDe(x)}">${volta('inicio', 'Peças')}<div class="des">${figura(x, false)}</div></div><h1>${esc(x.nome)}</h1>${k || !(x.marca || x.tipo) ? '' : `<p><small>${esc([x.marca, x.tipo].filter(Boolean).join(' · '))}</small></p>`}
-    <p class="precao">${R(x.preco)}</p>${pouco ? `<p><b class="pouco">${pouco}</b></p>` : ''}
+    h: `<div class="pg"><div class="ficha" style="--c:${corDe(x)}">${volta('inicio', 'Peças')}<div class="des${des}"${des ? ` style="--p:${proporcao(x)}"` : ''}>${figura(x, false)}</div></div><h1>${esc(x.nome)}</h1>${k || !(x.marca || x.tipo) ? '' : `<p><small>${esc([x.marca, x.tipo].filter(Boolean).join(' · '))}</small></p>`}
+    <p class="precao">${R(x.preco)}</p>
+    ${ops.length ? botoesOpcao(ops, x, 'Escolha a opção') : ''}
+    ${pouco ? `<p><b class="pouco">${pouco}</b></p>` : ''}${x.detalhes ? `<p class="detalhes">${esc(x.detalhes)}</p>` : ''}
     ${k ? `<h2>O que vem no kit</h2><ul>${x.itens.map((c) => `<li class="it centro">${mini({ ...c, t: 'p' })}<div class="info"><b class="t">${c.qtd > 1 ? c.qtd + ' ' : ''}${esc(c.nome)}</b><small>${esc(c.marca)}</small></div></li>`).join('')}</ul>` : ''}
-    ${bilhete(`Está com a ${esc(V())}. Você retira ou ela entrega, como combinarem.`)}</div>` };
+    ${bilhete(`Está com a ${esc(V())}. Você retira ou ela entrega, como combinarem.`)}
+    ${temZap() ? botaoZap(S.loja.whatsapp, `Oi, ${V()}! Quero saber mais sobre: ${x.nome}.`, `Perguntar sobre ${k ? 'este kit' : 'esta'}`, 'txt') : ''}</div>` };
 });
 
 const sacola = precisaDaLoja(() => {
@@ -98,19 +119,19 @@ const sacola = precisaDaLoja(() => {
     h: `<div class="pg">${volta('inicio', 'Escolher mais')}<h1>Sua sacola</h1>
     ${falta ? bilhete(`<b>Acabou enquanto você escolhia.</b> Veja abaixo quanto ainda dá para pedir.`, 'ruim', I.alerta, ' role="alert"') : ''}
     ${preco || mudouPreco ? bilhete(preco ? '<b>O preço mudou.</b> Confira os valores antes de continuar.' : '<b>O preço mudou.</b> Confira o total e continue.', 'amarelo', I.alerta, ' role="alert"') : ''}
-    <ul>${ls.map((l) => { const x = l.x || l, ref = refDe(l); return `<li class="it">${mini(x)}<div class="info"><b class="t">${esc(x.nome)}</b>${l.x && l.t === 'k' ? `<small>${esc(conteudo(l.x))}</small>` : ''}${l.da < l.qtd ? `<span class="fica">${l.da ? `Agora só dá para pedir ${l.da}` : 'Acabou'}</span>` : ''}${l.x && l.x.preco !== l.preco ? `<span class="fica">Era ${R(l.preco)}, agora é ${R(l.x.preco)} cada</span>` : ''}<div class="linha2">${l.da ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="tirar" data-ref="${esc(ref)}" aria-label="Tirar ${esc(x.nome)}">Tirar</button>`}<span class="preco">${l.da ? R(l.x.preco * l.da) : ''}</span></div></div></li>`; }).join('')}</ul></div>` };
+    <ul>${ls.map((l) => { const x = l.x || l, ref = refDe(l); return `<li class="it">${mini(x)}<div class="info"><b class="t">${esc(x.nome)}</b>${l.x && l.t === 'k' ? `<small>${esc(conteudo(l.x))}</small>` : ''}${l.da < l.qtd ? `<span class="fica">${l.da ? `Agora só dá para pedir ${l.da}` : 'Acabou'}</span>` : ''}${l.x && l.x.preco !== l.preco ? `<span class="fica">Era ${R(l.preco)}, agora é ${R(l.x.preco)} cada</span>` : ''}<div class="linha2${l.da ? '' : ' saiu'}">${l.da ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="tirar" data-ref="${esc(ref)}" aria-label="Tirar ${esc(x.nome)}">Tirar</button>${temZap() ? `<a class="bt txt" target="_blank" rel="noopener" href="${esc(zapLink(S.loja.whatsapp, `Oi, ${V()}! Vi que ${x.nome} saiu da loja. Você ainda tem ou vai ter?`))}" aria-label="Perguntar à ${esc(V())} no WhatsApp: ${esc(x.nome)}">${I.zap}Perguntar</a>` : ''}`}${l.da ? `<span class="preco">${R(l.x.preco * l.da)}</span>` : ''}</div></div></li>`; }).join('')}</ul></div>` };
 });
 
 function caixaFalha() {
   if (!falha) return '';
   const t = {
     rede: '<b>Sem internet.</b> Nada se perdeu. Quando a conexão voltar, toque em enviar de novo.',
-    muitos: '<b>Chegaram muitos pedidos agora há pouco.</b> Espere cerca de uma hora e tente de novo. Sua sacola continua guardada.',
+    muitos: `<b>Não deu para receber seu pedido agora.</b> Tente mais tarde${temZap() ? ` ou chame a ${esc(V())} no WhatsApp` : ''}.`,
     dados: `<b>A loja não aceitou o pedido.</b> Confira seus dados. Se continuar, fale com a ${esc(V())}.`,
     preco: '<b>O preço mudou.</b> Confira a sacola.',
     servidor: '<b>A loja não respondeu.</b> Nada se perdeu. Tente de novo daqui a pouco.',
   };
-  return bilhete(t[falha] || t.servidor, 'ruim', I.alerta, ' role="alert" id="falha"') + (falha === 'muitos' || falha === 'dados' ? `<p>${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Não consegui enviar o pedido pela loja.`, `Falar com a ${V()}`)}</p>` : '');
+  return bilhete(t[falha] || t.servidor, 'ruim', I.alerta, ' role="alert" id="falha"') + ((falha === 'muitos' && temZap()) || falha === 'dados' ? `<p>${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Não consegui enviar o pedido pela loja.`, `Falar com a ${V()}`)}</p>` : '');
 }
 
 const dados = precisaDaLoja(() => {
@@ -121,10 +142,10 @@ const dados = precisaDaLoja(() => {
     h: `<div class="pg">${volta('sacola', 'Sacola')}<h1>Para quem é o pedido?</h1>${caixaFalha()}<form id="dadosForm" data-form="dados" novalidate>
     <div class="cp"><label for="nome">Seu nome</label><input class="cx" id="nome" data-d="nome" autocomplete="name" maxlength="60" value="${esc(d.nome)}"${inv('nome')}>${e('nome')}</div>
     <div class="cp"><label for="zap">Seu WhatsApp, com DDD</label><input class="cx" id="zap" data-d="zap" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 90000-0000" value="${esc(fone(d.zap))}"${inv('zap')}>${e('zap')}</div>
-    <fieldset class="cp"${inv('entrega')}><legend>Como você quer receber?</legend><div class="opcoes"><label class="op"><input type="radio" name="ent" value="retirar"${d.entrega === 'retirar' ? ' checked' : ''}><span>Vou retirar<small>O lugar e a hora a ${v} combina com você</small></span></label><label class="op"><input type="radio" name="ent" value="entregar"${d.entrega === 'entregar' ? ' checked' : ''}><span>Quero receber<small>O endereço vocês combinam pelo WhatsApp</small></span></label></div>${e('entrega')}</fieldset>
+    <fieldset class="cp"${inv('entrega')}><legend>Como você quer receber?</legend><div class="opcoes"><label class="op"><input type="radio" name="ent" value="retirar"${d.entrega === 'retirar' ? ' checked' : ''}><span>Vou retirar<small>${esc(S.loja.sobreRetirada) || `O lugar e a hora a ${v} combina com você`}</small></span></label><label class="op"><input type="radio" name="ent" value="entregar"${d.entrega === 'entregar' ? ' checked' : ''}><span>Quero receber<small>${esc(S.loja.sobreEntrega) || 'O endereço vocês combinam pelo WhatsApp'}</small></span></label></div>${S.loja.pagamento ? `<p class="dica" id="so-pecas"${d.entrega === 'entregar' ? '' : ' hidden'}>${SO_PECAS}</p>` : ''}${e('entrega')}</fieldset>
     <div class="cp"><label for="obs">Quer dizer alguma coisa? (se quiser)</label><textarea class="cx" id="obs" data-d="obs" maxlength="300" placeholder="Ex.: é para presente">${esc(d.obs)}</textarea></div>
     <p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido. Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado.</p></form>
-    ${bilhete(`<b>Você não paga nada agora.</b> Só depois que a ${v} confirmar o pedido.`)}</div>` };
+    ${bilhete(`<b>Você não paga nada agora.</b> Só depois que a ${v} confirmar o pedido.`)}${desistir()}</div>` };
 });
 
 function enviado() {
@@ -196,6 +217,7 @@ const acoes = {
     salvar(); pintar(); dizer('Sacola atualizada.');
   },
   aceitarPreco: () => { for (const l of G.sacola) l.preco = peca(refDe(l))?.preco ?? l.preco; mudouPreco = false; salvar(); ir('dados'); },
+  opcao: (ref) => trocarRota(linkItem(peca(ref)).slice(1), `a:opcao:${ref}`),
   tipo: (t) => { filtro.tipo = t; pintar(); },
   limpar: () => { filtro.q = ''; filtro.tipo = 'Tudo'; pintar(); },
   recarregar: async () => { S.erroLoja = ''; pintar(); await carregarLoja(); pintar(); },
@@ -221,13 +243,13 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('input', (e) => {
   const x = e.target;
-  if (x.id === 'q') { filtro.q = x.value; document.querySelector('#res').innerHTML = resultado(); sujar(); }
+  if (x.id === 'q') { filtro.q = x.value; trocar(document.querySelector('#res'), resultado()); sujar(); }
   else if (x.id === 'email') digitouEmail(x.closest('form').dataset.ref, x.value);
   else if (x.dataset.d === 'zap') {
     if (x.selectionStart === x.value.length && !/delete/.test(e.inputType || '')) x.value = fone(x.value);
     G.dados.zap = x.value.replace(/\D/g, '').slice(0, 11); salvar();
   } else if (x.dataset.d) { G.dados[x.dataset.d] = x.value; salvar(); }
-  else if (x.name === 'ent') { G.dados.entrega = x.value; salvar(); }
+  else if (x.name === 'ent') { G.dados.entrega = x.value; salvar(); const s = document.querySelector('#so-pecas'); if (s) { s.hidden = x.value !== 'entregar'; sujar(); } }
   // mexeu no campo, o aviso de erro dele sai; o envio confere tudo de novo
   const campo = x.name === 'ent' ? 'entrega' : x.dataset.d;
   if (campo && erros[campo]) {
@@ -237,7 +259,7 @@ document.addEventListener('input', (e) => {
   }
 });
 // foto que carrega cobre o desenho; foto que falha sai da frente
-document.addEventListener('load', (e) => { if (e.target.dataset?.foto) e.target.parentElement.classList.add('com-foto'); }, true);
+document.addEventListener('load', (e) => { if (e.target.dataset?.foto) fotoCarregou(e.target); }, true);
 document.addEventListener('error', (e) => {
   const x = e.target, hash = x.dataset?.foto || /\/fotos\/([0-9a-f]{64})$/.exec(x.getAttribute?.('href') || '')?.[1];
   if (!hash || fotosRuins.has(hash)) return;

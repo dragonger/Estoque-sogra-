@@ -68,13 +68,27 @@ export function figura(x, lazy = true) {
   const src = urlFoto(x.foto);
   return src ? `${desenho}<img src="${src}" data-foto="${x.foto}" alt="" width="240" height="240" decoding="async"${lazy ? ' loading="lazy"' : ''}>` : desenho;
 }
+// a proporcao de cada foto ja vista: a pagina da peca reserva o lugar certo antes de pintar
+const proporcoes = new Map();
+export const temFoto = (x) => !!urlFoto(x.foto);
+export const proporcao = (x) => proporcoes.get(x.foto) || 1;
+export function fotoCarregou(img) {
+  img.parentElement.classList.add('com-foto');
+  if (!img.naturalWidth || !img.naturalHeight || proporcoes.has(img.dataset.foto)) return;
+  proporcoes.set(img.dataset.foto, +(img.naturalWidth / img.naturalHeight).toFixed(4));
+  if (img.closest('.des')) pintar();
+}
 export const mini = (x) => `<span class="mini" style="--c:${corDe(x)}">${figura(x)}</span>`;
 
 /* ---------- pedacos ---------- */
 export const volta = (r, t = 'Voltar') => `<div class="topo"><a class="volta" href="#${r}">${I.volta}${t}</a></div>`;
 export const toldo = () => `<svg class="toldo" width="100%" height="62" aria-hidden="true"><defs><pattern id="toldo" width="72" height="62" patternUnits="userSpaceOnUse"><path class="t1" d="M0 0h36v44a18 18 0 0 1-36 0z"/><path class="t2" d="M36 0h36v44a18 18 0 0 1-36 0z"/></pattern></defs><rect width="100%" height="62" fill="url(#toldo)"/></svg>`;
+export const temZap = () => /^[1-9]\d{9,10}$/.test(S.loja?.whatsapp || '');
 export const zapLink = (numero, msg) => `https://wa.me/${/^[1-9]\d{9,10}$/.test(numero) ? '55' + numero : ''}?text=${encodeURIComponent(msg)}`;
 export const botaoZap = (numero, msg, rotulo, classe = '') => `<a class="bt cheio ${classe}" target="_blank" rel="noopener" href="${esc(zapLink(numero, msg))}">${I.zap}${esc(rotulo)}</a>`;
+/** Direito de desistir (CDC, art. 49, e Decreto 7.962/2013). Para defeito os prazos sao outros: a loja nao da numero. */
+export const desistir = () => `<p class="dica">Você pode desistir em até 7 dias depois de receber, e o dinheiro volta. É só falar com a ${esc(V())}${temZap() ? ' pelo WhatsApp' : ''}. Em caso de defeito, valem os prazos do Código de Defesa do Consumidor.</p>`;
+export const SO_PECAS = 'O pagamento pela internet é só das peças.';
 export const bilhete = (h, classe = '', icone = '', extra = '') => `<div class="bilhete ${classe}"${extra}>${icone}<div>${h}</div></div>`;
 
 export function quando(iso) {
@@ -95,8 +109,9 @@ export const peca = (ref) => S.loja?.itens.find((i) => refDe(i) === ref);
 export async function carregarLoja() {
   try {
     const v = await api(`/v1/lojas/${encodeURIComponent(slug)}`);
-    const item = (i) => ({ t: i.t === 'k' ? 'k' : 'p', id: texto(i.id), nome: texto(i.nome), marca: texto(i.marca), tipo: texto(i.tipo), desenho: texto(i.desenho), foto: texto(i.foto), qtd: inteiro(i.qtd, 1), preco: inteiro(i.preco), resta: [1, 2, 3].includes(i.resta) ? i.resta : null, itens: lista(i.itens).map(item) });
-    S.loja = { nome: texto(v.nome), vendedora: texto(v.vendedora), whatsapp: texto(v.whatsapp).replace(/\D/g, ''), aberta: v.aberta === true, pagamento: v.pagamento === true, itens: lista(v.itens).map(item) };
+    const modelo = (i) => { const id = texto(i.modelo?.id), nome = texto(i.modelo?.nome); return i.t !== 'k' && id && nome && texto(i.opcao) ? { modelo: { id, nome }, opcao: i.opcao } : {}; };
+    const item = (i) => ({ t: i.t === 'k' ? 'k' : 'p', id: texto(i.id), nome: texto(i.nome), marca: texto(i.marca), tipo: texto(i.tipo), desenho: texto(i.desenho), foto: texto(i.foto), qtd: inteiro(i.qtd, 1), preco: inteiro(i.preco), resta: [1, 2, 3].includes(i.resta) ? i.resta : null, itens: lista(i.itens).map(item), detalhes: texto(i.detalhes).trim(), ...modelo(i) });
+    S.loja = { nome: texto(v.nome), vendedora: texto(v.vendedora), whatsapp: texto(v.whatsapp).replace(/\D/g, ''), aberta: v.aberta === true, pagamento: v.pagamento === true, sobreRetirada: texto(v.sobreRetirada).trim(), sobreEntrega: texto(v.sobreEntrega).trim(), itens: lista(v.itens).map(item) };
     S.erroLoja = ''; S.falta = {}; S.lidoEm = Date.now();
     return true;
   } catch (e) { S.erroLoja = e.codigo; return false; }
@@ -104,7 +119,7 @@ export async function carregarLoja() {
 
 /* ---------- pintura: so troca o que mudou, sem perder foco nem rolagem ---------- */
 const $ = (s) => document.querySelector(s);
-let tela, pe, rotas, ultimaRota = null, ultimoHtml = '', some, dito = 0;
+let tela, pe, rotas, ultimaRota = null, ultimoHtml = '', some, dito = 0, doInicio = [0, 0];
 const chaveFoco = (el) => !el || el === document.body ? '' : el.id ? `#${el.id}` : el.dataset?.a ? `a:${el.dataset.a}:${el.dataset.ref || ''}` : el.name ? `n:${el.name}:${el.value}` : el.getAttribute?.('href') ? `h:${el.getAttribute('href')}` : el.tagName === 'H1' ? 'h1' : '';
 const acharFoco = (k) => k && [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app h1[tabindex]')].find((el) => chaveFoco(el) === k);
 
@@ -114,6 +129,17 @@ export function rota() {
   const i = h.indexOf('/');
   return i < 0 ? [h || 'inicio', ''] : [h.slice(0, i), h.slice(i + 1)];
 }
+/** Troca o conteudo sem jogar fora as fotos ja carregadas: criar outra igual faz a tela piscar. */
+export function trocar(el, h) {
+  const prontas = [...el.querySelectorAll('img[data-foto]')].filter((i) => i.complete && i.naturalWidth);
+  el.innerHTML = h;
+  for (const nova of el.querySelectorAll('img[data-foto]')) {
+    const i = prontas.findIndex((p) => p.dataset.foto === nova.dataset.foto);
+    if (i < 0) continue;
+    nova.parentElement.classList.add('com-foto');
+    nova.replaceWith(prontas.splice(i, 1)[0]);
+  }
+}
 export function pintar() {
   const [nome, arg] = rota(), id = `${nome}/${arg}`, mesma = id === ultimaRota;
   const v = (Object.hasOwn(rotas, nome) ? rotas[nome] : rotas.nada)(arg);
@@ -122,7 +148,9 @@ export function pintar() {
   if (mesma && html === ultimoHtml) return;
   const f = document.activeElement, foco = mesma ? chaveFoco(f) : '', sel = foco && typeof f.selectionStart === 'number' ? [f.selectionStart, f.selectionEnd] : null;
   const topo = tela.scrollTop, peTopo = pe.scrollTop, chips = tela.querySelector('.tipos')?.scrollLeft;
-  tela.innerHTML = v.h; pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
+  // so ao sair do inicio: a volta cai no mesmo ponto da lista
+  if (!mesma && ultimaRota === 'inicio/') doInicio = [topo, chips || 0];
+  trocar(tela, v.h); pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
   const primeira = ultimaRota === null;
   ultimaRota = id; ultimoHtml = html;
   if (mesma) {
@@ -137,7 +165,8 @@ export function pintar() {
     }
   } else {
     if (Date.now() - dito > 300) $('#recado').classList.remove('on');
-    tela.scrollTop = 0; pe.scrollTop = 0;
+    tela.scrollTop = nome === 'inicio' ? doInicio[0] : 0; pe.scrollTop = 0;
+    const c = tela.querySelector('.tipos'); if (c) c.scrollLeft = doInicio[1];
     const t = tela.querySelector('h1');
     if (t && !primeira && nome !== 'inicio') { t.tabIndex = -1; t.focus({ preventScroll: true }); } else if (!primeira) tela.focus({ preventScroll: true });
   }
@@ -145,6 +174,15 @@ export function pintar() {
 /** Quem escreveu direto num pedaco da tela avisa, para a proxima pintura conferir de novo. */
 export const sujar = () => { ultimoHtml = ''; };
 export const montar = (r) => { tela = $('#tela'); pe = $('#pe'); rotas = r; };
+/** Outra opcao da mesma peca: nao entra no historico (voltar volta a lista) e o botao tocado fica no lugar. */
+export function trocarRota(r, chave) {
+  const onde = () => acharFoco(chave)?.getBoundingClientRect().top || 0, antes = onde();
+  history.replaceState(null, '', '#' + r);
+  ultimaRota = rota().join('/');
+  $('#recado').classList.remove('on');
+  pintar();
+  tela.scrollTop += onde() - antes;
+}
 export const ir = (r) => { if (location.hash === '#' + r) pintar(); else location.hash = r; };
 export function dizer(t) {
   const c = $('#recado');

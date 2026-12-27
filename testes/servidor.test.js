@@ -123,3 +123,27 @@ test('reenviar o mesmo estado nao renova o prazo dos dados da cliente', async ()
   await mudar('entregue'); assert.equal(s.sql.prepare('SELECT mudou FROM pedidos').get().mudou, '2020-01-01');
   await mudar('cancelado'); assert.notEqual(s.sql.prepare('SELECT mudou FROM pedidos').get().mudou, '2020-01-01');
 });
+
+test('textos de retirada e entrega, detalhes e modelo: opcionais, com limite e so no pedido aberto', async () => {
+  const s = ligarServidor(), pub = (m) => s.pedir('/v1/minha/vitrine', { metodo: 'PUT', chave: true, corpo: { ...VITRINE, ...m } });
+  const loja = async () => (await s.pedir('/v1/lojas/' + SLUG)).json();
+  assert.equal((await pub({})).status, 200);
+  let l = await loja();
+  assert.deepEqual([l.sobreRetirada, l.sobreEntrega, 'detalhes' in l.itens[0], 'modelo' in l.itens[0]], ['', '', false, false]);
+
+  const a = { ...VITRINE.itens[0], detalhes: 'aro 16\nprata', modelo: { id: 'm', nome: 'Argola' }, opcao: 'Prata' };
+  assert.equal((await pub({ sobreRetirada: 'No Centro', sobreEntrega: 'Com taxa', itens: [a] })).status, 200);
+  l = await loja();
+  assert.deepEqual([l.sobreRetirada, l.sobreEntrega, l.itens[0].detalhes, l.itens[0].modelo, l.itens[0].opcao], ['No Centro', 'Com taxa', 'aro 16\nprata', { id: 'm', nome: 'Argola' }, 'Prata']);
+  const minha = await (await s.pedir('/v1/minha', { chave: true })).json();
+  assert.deepEqual([minha.sobreRetirada, minha.sobreEntrega], ['No Centro', 'Com taxa']);
+  for (const ruim of [{ sobreRetirada: 'x'.repeat(81) }, { sobreEntrega: 5 }, { itens: [{ ...a, detalhes: 'x'.repeat(201) }] }, { itens: [{ ...a, opcao: '' }] }, { itens: [{ ...a, modelo: 'm' }] }, { itens: [{ ...a, modelo: { id: 'm' } }] }])
+    assert.equal((await pub(ruim)).status, 400, JSON.stringify(ruim).slice(0, 60));
+
+  const pedir = async (chave, entrega) => (await (await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: chave.repeat(32), nome: 'Rosa', telefone: '11900001111', entrega, obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } })).json()).id;
+  const combinado = async (id) => (await (await s.pedir('/v1/acompanhar/' + id)).json()).combinado;
+  const r = await pedir('1', 'retirar'), e = await pedir('2', 'entregar');
+  assert.deepEqual([await combinado(r), await combinado(e)], ['No Centro', 'Com taxa']);
+  await s.pedir('/v1/minha/pedidos/' + r, { metodo: 'PUT', chave: true, corpo: { estado: 'recusado', motivo: '', aprovadas: [0] } });
+  assert.equal(await combinado(r), '');
+});

@@ -38,9 +38,11 @@ export function ligarCompras(d) {
   function porque(i) {
     const tem = i.tem ? `Tem ${i.tem}.` : 'Acabou.';
     const vencido = i.tem < N.estoque(i.produto) ? ' Há peças vencidas.' : '';
-    if (i.motivo === 'pedido') return `${i.falta === 1 ? 'Falta' : 'Faltam'} ${i.falta} para pedidos.${vencido}`;
+    const pediram = i.pediram ? ' Pediram e não tinha.' : '';
+    if (i.motivo === 'pedido') return `${i.falta === 1 ? 'Falta' : 'Faltam'} ${i.falta} para pedidos.${vencido}${pediram}`;
     const emPedido = i.comprometido ? ` ${plural(i.comprometido, 'já está em pedido', 'já estão em pedidos')}.` : '';
-    return `${tem}${vencido}${emPedido} ${i.base === 'vendas' ? `Vende cerca de ${i.porMes} por mês.` : 'Ainda há poucas vendas para calcular.'}`;
+    if (i.motivo === 'pediram') return `${tem}${vencido}${emPedido}${pediram}`;
+    return `${tem}${vencido}${emPedido}${pediram} ${i.base === 'vendas' ? `Vende cerca de ${i.porMes} por mês.` : 'Ainda há poucas vendas para calcular.'}`;
   }
 
   function item(i) {

@@ -34,6 +34,26 @@ function historico(ids, operacoes, hoje) {
   return por;
 }
 
+const PEDIRAM = 60; // dias em que o que faltou num pedido ainda pesa
+
+// Por produto: o que faltou em pedidos e ainda nao teve compra depois. Aceita pedido antigo e backup estragado.
+function faltaram(pedidos, operacoes, hoje) {
+  const comprado = new Map(), total = new Map();
+  for (const o of operacoes) {
+    if (o.desfeita || o.motivo !== 'compra') continue;
+    for (const i of o.itens) comprado.set(i.produtoId, Math.max(comprado.get(i.produtoId) || 0, Date.parse(o.data) || 0));
+  }
+  for (const p of pedidos) {
+    const quando = Date.parse(p.faltouEm), dia = Math.round((meiaNoite(hoje) - meiaNoite(new Date(quando))) / 864e5);
+    if (!Array.isArray(p.faltou) || !(dia <= PEDIRAM)) continue;
+    for (const i of p.faltou) {
+      if (!Number.isInteger(i?.qtd) || i.qtd <= 0 || comprado.get(i.produtoId) > quando) continue;
+      total.set(i.produtoId, (total.get(i.produtoId) || 0) + i.qtd);
+    }
+  }
+  return total;
+}
+
 // Anda de hoje para tras refazendo o estoque: conta o dia que comecou com peca ou que teve venda.
 function diasComEstoque(atual, { mudou, vendeu }) {
   let tinha = atual, dias = 0;
@@ -72,6 +92,7 @@ function comprometidos(pedidos, kitPorId, produtoPorId) {
 export function reposicao({ produtos, operacoes, pedidos, kitPorId, produtoPorId, dias = 30 }, hoje = new Date()) {
   const hist = historico(produtos.map((p) => p.id), operacoes, hoje);
   const preso = comprometidos(pedidos, kitPorId, produtoPorId);
+  const faltou = faltaram(pedidos, operacoes, hoje);
   return produtos.map((produto) => {
     const x = hist.get(produto.id), total = estoque(produto), minimo = produto.minimo > 0 ? produto.minimo : 0;
     const tem = (produto.lotes || []).reduce((s, l) => s + (l.validade && diasAteVencer(l.validade, hoje) < 0 ? 0 : l.qtd), 0);
@@ -82,13 +103,14 @@ export function reposicao({ produtos, operacoes, pedidos, kitPorId, produtoPorId
     const media = divisor ? (x.unidades * dias) / divisor : null; // multiplica antes para nao sobrar resto
     // "nao vou repor": so entra se faltar para um pedido
     const alvo = produto.semRepor ? 0 : Math.max(media ? Math.ceil(media + FOLGA * Math.sqrt(media)) : 0, minimo ? minimo + 1 : 0);
-    const motivo = falta > 0 ? 'pedido' : produto.semRepor ? null : minimo && posicao <= minimo ? 'acabando' : media != null && posicao < media ? 'ritmo' : null;
+    const pediram = produto.semRepor ? 0 : faltou.get(produto.id) || 0;
+    const motivo = falta > 0 ? 'pedido' : produto.semRepor ? null : minimo && posicao <= minimo ? 'acabando' : media != null && posicao < media ? 'ritmo' : pediram ? 'pediram' : null;
     return {
       produto, tem, comprometido, falta, media,
       porMes: divisor ? Math.round((x.unidades * 30) / divisor) : null,
       duraDias: ritmo > 0 ? Math.floor(Math.max(0, posicao) / ritmo) : null,
-      sugestao: Math.max(0, alvo - posicao, falta),
-      base, motivo,
+      sugestao: Math.max(0, alvo - posicao, falta, pediram),
+      pediram, base, motivo,
     };
   });
 }

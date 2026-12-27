@@ -3,7 +3,8 @@
 import { diasAteVencer, estoque, novoId, precoKit, tipoDesenho } from './nucleo.js';
 import { acharCliente, reservas, totalPedido } from './pedidos.js';
 
-const cortar = (t, max) => String(t ?? '').trim().slice(0, max).trim();
+// o servidor troca caractere de controle por espaco e recusa a vitrine inteira se sobrar vazio: aqui e igual
+const cortar = (t, max) => String(t ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max).trim();
 const inteiroEntre = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 
 /** Codigo de ligacao "https://servidor/#slug.chave" -> { url, slug, chave }, ou null. */
@@ -14,6 +15,8 @@ export function lerCodigo(texto) {
   if (u.protocol !== 'https:' || u.username || u.password || u.search || !m) return null;
   return { url: u.origin + u.pathname.replace(/\/+$/, ''), slug: m[1], chave: m[2] };
 }
+/** O servidor apaga o pedido fechado depois de 30 dias e o parado depois de 90. Aqui so se sabe quando foi criado: na duvida, sem link. */
+export const pedidoJaApagado = (p, agora = new Date()) => (agora - new Date(p.criado)) / 864e5 > (['entregue', 'recusado', 'cancelado'].includes(p.estado) ? 30 : 90);
 export const linkDaLoja = (loja) => `${loja.url}/${loja.slug}`;
 
 // ---------- o que aparece ----------
@@ -67,12 +70,18 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
     id: p.id, nome: cortar(p.nome, 120), marca: cortar(p.marca, 80), tipo: cortar(p.categoria, 80),
     desenho: tipoDesenho(desenhoDe), foto: fotos.get(p.id) ?? null,
   });
-  const cabe = (x) => typeof x.id === 'string' && x.id.length <= 60 && cortar(x.nome, 120);
+  const extras = (p) => {
+    const detalhes = cortar(p.detalhes, 200), opcao = cortar(p.opcao, 40), modelo = cortar(p.modelo?.nome, 120), id = cortar(p.modelo?.id, 60);
+    return { ...(detalhes ? { detalhes } : {}), ...(opcao && modelo && id ? { modelo: { id, nome: modelo }, opcao } : {}) };
+  };
+  const cabe = (x) => typeof x.id === 'string' && x.id && x.id.length <= 60 && cortar(x.id, 60) === x.id && cortar(x.nome, 120);
   const usar = (p) => { livre[p.id] = Math.min(c.livre.get(p.id), 1e6); };
   if (aberta) {
-    for (const { t, x, preco, motivo: fora } of prateleira(dados, hoje)) {
-      if (fora || ocultos.has(x.id) || !cabe(x) || preco > 1e9) continue;
-      if (t === 'p') { usar(x); itens.push({ t, ...peca(x), preco }); continue; }
+    // kits na frente; depois o ultimo cadastrado primeiro, e peca sem data no fim
+    const recentes = { ...dados, produtos: [...dados.produtos].sort((a, b) => String(b.criado || '').localeCompare(String(a.criado || ''))) };
+    for (const { t, x, preco, motivo: fora } of prateleira(recentes, hoje)) {
+      if (fora || ocultos.has(x.id) || !cabe(x) || !inteiroEntre(preco, 1, 1e9)) continue;
+      if (t === 'p') { usar(x); itens.push({ t, ...peca(x), preco, ...extras(x) }); continue; }
       const partes = dentro(x, c);
       if (!partes.every((i) => cabe(i.p))) continue;
       partes.forEach((i) => usar(i.p));
@@ -81,7 +90,7 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
   }
   return {
     nome: cortar(loja.nome, 60) || 'Minha loja', vendedora: cortar(loja.vendedora, 40) || 'Vendedora', whatsapp: loja.whatsapp || '',
-    aberta, pagarOnline: !!(loja.pagarOnline && loja.podePagar), itens: itens.slice(0, 3000), livre,
+    aberta, pagarOnline: !!(loja.pagarOnline && loja.podePagar), sobreRetirada: cortar(loja.sobreRetirada, 80), sobreEntrega: cortar(loja.sobreEntrega, 80), itens: itens.slice(0, 3000), livre,
   };
 }
 
@@ -119,11 +128,12 @@ export function pedidoDaLoja(remoto, { clientes, pedidos }, agora = new Date()) 
   };
 }
 
-/** Corpo de PUT /v1/minha/pedidos/:id. "aprovadas" segue a ordem dos itens como o servidor mandou. */
+/** O motivo que ela anotou fica so aqui: a cliente veria, e pode ser "A pessoa desistiu".
+ * Corpo de PUT /v1/minha/pedidos/:id. "aprovadas" segue a ordem dos itens como o servidor mandou. */
 export function resumo(pedido) {
   const aprovadas = Array.from({ length: pedido.loja.itens }, () => (pedido.estado === 'novo' ? null : 0));
   for (const i of pedido.itens) aprovadas[i.pos] = i.qtdAprovada;
-  return { estado: pedido.estado, motivo: cortar(pedido.motivo, 200), reservaAte: pedido.reservaAte, aprovadas };
+  return { estado: pedido.estado, motivo: '', reservaAte: pedido.reservaAte, aprovadas };
 }
 
 // ---------- pagamentos ----------

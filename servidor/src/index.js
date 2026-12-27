@@ -31,7 +31,12 @@ function peca(p) {
 function itemVitrine(i) {
   const base = peca(i), preco = inteiro(i.preco, 0, 1e9);
   exigir(i.t === 'p' || i.t === 'k', 400, 'dados');
-  if (i.t === 'p') return { t: 'p', ...base, preco };
+  if (i.t === 'p') {
+    const detalhes = texto(i.detalhes ?? '', 200, false);
+    // cores e tamanhos do mesmo modelo: cada opcao e uma peca com estoque proprio
+    const m = i.modelo == null ? null : { id: texto(objeto(i.modelo).id, 60), nome: texto(i.modelo.nome, 120) };
+    return { t: 'p', ...base, preco, ...(detalhes ? { detalhes } : {}), ...(m ? { modelo: m, opcao: texto(i.opcao, 40) } : {}) };
+  }
   const itens = lista(i.itens, 60).map((c) => ({ ...peca(c), qtd: inteiro(c.qtd, 1, 999) }));
   exigir(itens.length, 400, 'dados');
   return { t: 'k', ...base, preco, itens };
@@ -58,7 +63,7 @@ function lojaPublica(env, l) {
   const livre = JSON.parse(l.livre);
   // so diz a quantidade quando esta acabando
   const itens = !l.aberta ? [] : JSON.parse(l.itens).map((i) => ({ i, n: da(i, livre) })).filter((x) => x.n > 0).map(({ i, n }) => ({ ...i, resta: n <= 3 ? n : null }));
-  return { nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, aberta: !!l.aberta, pagamento: podePagar(env, l), itens };
+  return { nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, aberta: !!l.aberta, pagamento: podePagar(env, l), sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, itens };
 }
 
 // ---------- cliente ----------
@@ -119,9 +124,11 @@ async function acompanhar(env, id, agora) {
   const bd = env.BD, p = /^[0-9a-f]{32}$/.test(id) ? await bd.prepare('SELECT * FROM pedidos WHERE id = ?').bind(id).first() : null;
   exigir(p, 404, 'pedido');
   await conferirPedido(env, p.id, agora);
-  const loja = await bd.prepare('SELECT slug, pagar_online FROM lojas WHERE slug = ?').bind(p.loja).first();
+  const loja = await bd.prepare('SELECT slug, pagar_online, sobre_retirada, sobre_entrega FROM lojas WHERE slug = ?').bind(p.loja).first();
   // quem tem o link nao ve nome nem telefone
   return json({ id: p.id, loja: p.loja, numero: p.numero, criado: p.criado, entrega: p.entrega, estado: p.estado, motivo: p.motivo, reservaAte: p.reserva_ate, itens: JSON.parse(p.itens),
+    // so enquanto o pedido esta aberto: depois, o texto de hoje ja nao fala dele
+    combinado: ['novo', 'aprovado'].includes(p.estado) ? (p.entrega === 'entregar' ? loja.sobre_entrega : loja.sobre_retirada) : '',
     total: totalDe(p), pagamento: await situacao(env, p, loja, agora) });
 }
 
@@ -139,8 +146,8 @@ async function publicar(bd, req, slug, agora) {
   for (const [id, n] of Object.entries(objeto(v.livre))) livre[texto(id, 60)] = inteiro(n, 0, 1e6);
   const whatsapp = String(v.whatsapp ?? '').replace(/\D/g, '');
   exigir(whatsapp === '' || /^[1-9]\d{9,10}$/.test(whatsapp), 400, 'telefone');
-  await bd.prepare('UPDATE lojas SET nome = ?, vendedora = ?, whatsapp = ?, aberta = ?, pagar_online = ?, itens = ?, livre = ?, atualizado = ? WHERE slug = ?')
-    .bind(texto(v.nome, 60), texto(v.vendedora, 40), whatsapp, aberta ? 1 : 0, v.pagarOnline === true ? 1 : 0, JSON.stringify(itens), JSON.stringify(livre), agora.toISOString(), slug).run();
+  await bd.prepare('UPDATE lojas SET nome = ?, vendedora = ?, whatsapp = ?, aberta = ?, pagar_online = ?, sobre_retirada = ?, sobre_entrega = ?, itens = ?, livre = ?, atualizado = ? WHERE slug = ?')
+    .bind(texto(v.nome, 60), texto(v.vendedora, 40), whatsapp, aberta ? 1 : 0, v.pagarOnline === true ? 1 : 0, texto(v.sobreRetirada ?? '', 80, false), texto(v.sobreEntrega ?? '', 80, false), JSON.stringify(itens), JSON.stringify(livre), agora.toISOString(), slug).run();
   const usadas = new Set(itens.flatMap((i) => [i.foto, ...(i.itens || []).map((c) => c.foto)]).filter(Boolean));
   const { results } = await bd.prepare('SELECT hash FROM fotos WHERE loja = ?').bind(slug).all();
   const tem = new Set(results.map((r) => r.hash)), sobra = [...tem].filter((h) => !usadas.has(h));
@@ -200,7 +207,7 @@ async function pagina(env, req, slug) {
   let l;
   try { l = await acharLoja(env.BD, slug); } catch (e) { if (!(e instanceof Erro)) throw e; }
   const html = await (await env.ASSETS.fetch(new Request(new URL('/pagina.html', req.url)))).text(), nome = escHtml(l?.nome ?? 'Loja não encontrada');
-  return new Response(html.replaceAll('{{NOME}}', () => nome), { status: l ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEGURANCA } });
+  return new Response(html.replaceAll('{{NOME}}', () => nome).replaceAll('{{ORIGEM}}', () => escHtml(new URL(req.url).origin)), { status: l ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEGURANCA } });
 }
 
 async function rotear(req, env) {
@@ -220,7 +227,7 @@ async function rotear(req, env) {
     if (a === 'avisos' && n === 3 && b === 'mercadopago' && m === 'POST') return await receberAviso(env, req, searchParams, agora);
     if (a === 'minha') {
       const l = await entrar(bd, req);
-      if (n === 2 && m === 'GET') return json({ slug: l.slug, nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, pagamento: temPagamento(env, l.slug) });
+      if (n === 2 && m === 'GET') return json({ slug: l.slug, nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, pagamento: temPagamento(env, l.slug) });
       if (n === 3 && b === 'vitrine' && m === 'PUT') return await publicar(bd, req, l.slug, agora);
       if (n === 4 && b === 'fotos' && m === 'PUT' && /^[0-9a-f]{64}$/.test(c)) return await guardarFoto(bd, req, l.slug, c);
       if (n === 3 && b === 'pedidos' && m === 'GET') return await buscarPedidos(bd, l.slug, searchParams.get('depois') || '0');

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import servidor from '../servidor/src/index.js';
 
 const raiz = fileURLToPath(new URL('../servidor/', import.meta.url));
-const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
 export const CHAVE = 'ab'.repeat(32), SLUG = 'joana-abc123';
 const MP_TOKEN = 'token-de-mentira', MP_ASSINATURA = 'segredo-de-mentira';
 

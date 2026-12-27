@@ -81,6 +81,8 @@ public class ArquivoPlugin extends Plugin {
             Intent i = new Intent(Intent.ACTION_SEND).setType("image/jpeg")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String texto = call.getString("texto", "");
+            if (texto != null && !texto.trim().isEmpty()) i.putExtra(Intent.EXTRA_TEXT, texto);
             i.setClipData(ClipData.newRawUri("", uri));
             getActivity().startActivity(Intent.createChooser(i, "Mandar para cliente"));
             call.resolve();

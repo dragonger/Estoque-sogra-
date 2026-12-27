@@ -1,6 +1,6 @@
 // Acompanhar o pedido, pagar e "Meus pedidos".
 import { I } from './icones.js';
-import { S, G, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, quando, nomeLoja, pintar, rota, dizer, slug } from './base.js';
+import { S, G, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, quando, nomeLoja, desistir, SO_PECAS, pintar, rota, dizer, slug } from './base.js';
 
 const pedidos = {};   // id -> { d, erro }
 const pagar = {};     // id -> o que a pessoa esta fazendo no pagamento; o e-mail so existe aqui
@@ -8,7 +8,7 @@ const pagar = {};     // id -> o que a pessoa esta fazendo no pagamento; o e-mai
 function arrumar(v) {
   const p = v.pagamento && typeof v.pagamento === 'object' ? v.pagamento : {};
   return {
-    id: texto(v.id), numero: inteiro(v.numero), criado: texto(v.criado), entrega: v.entrega, estado: texto(v.estado), motivo: texto(v.motivo), reservaAte: texto(v.reservaAte), total: inteiro(v.total),
+    id: texto(v.id), numero: inteiro(v.numero), criado: texto(v.criado), entrega: v.entrega, estado: texto(v.estado), motivo: texto(v.motivo), reservaAte: texto(v.reservaAte), combinado: texto(v.combinado).trim(), total: inteiro(v.total),
     itens: lista(v.itens).map((i) => ({ t: i.t === 'k' ? 'k' : 'p', id: texto(i.id), nome: texto(i.nome), tipo: texto(i.tipo), desenho: texto(i.desenho), qtd: inteiro(i.qtd, 1), aprovada: Number.isInteger(i.aprovada) ? i.aprovada : null, preco: inteiro(i.preco),
       itens: lista(i.itens).map((c) => ({ id: texto(c.id), nome: texto(c.nome), tipo: texto(c.tipo), desenho: texto(c.desenho) })) })),
     pagamento: { ligado: p.ligado === true, estado: texto(p.estado) || 'nenhum', forma: p.forma === 'pix' ? 'pix' : p.forma === 'cartao' ? 'cartao' : null, valor: inteiro(p.valor), analise: p.analise === true },
@@ -67,20 +67,21 @@ export const voltouAVer = () => rodar();
 const pg = (id) => (pagar[id] ||= { etapa: '', email: '', pix: null, erro: '', erroEmail: '', copiado: '' });
 const FORMA = { pix: ' com Pix', cartao: ' com cartão' };
 
+const soPecas = (d) => (d.entrega === 'entregar' ? `<p class="dica">${SO_PECAS}</p>` : '');
 function blocoPagamento(d) {
   const p = d.pagamento, estado = p.estado;
-  if (estado === 'pago') return `<section class="pagamento pago"><h2>${I.certo}Pago</h2><p><b>${R(p.valor || d.total)}</b>${FORMA[p.forma] || ''}. A ${esc(V())} vê o pagamento. Não precisa pagar de novo.</p>${p.valor > d.total ? `<p><b>Isso é mais que o total de ${R(d.total)}.</b> Fale com a ${esc(V())} para ela devolver a diferença.</p>` : ''}</section>`;
+  if (estado === 'pago') return `<section class="pagamento pago"><h2>${I.certo}Pago</h2><p><b>${R(p.valor || d.total)}</b>${FORMA[p.forma] || ''}. A ${esc(V())} vê o pagamento. Não precisa pagar de novo.</p>${p.valor > d.total ? `<p><b>Isso é mais que o total de ${R(d.total)}.</b> Fale com a ${esc(V())} para ela devolver a diferença.</p>` : ''}${soPecas(d)}</section>`;
   if (estado === 'devolvido') return bilhete(`<h2>Dinheiro devolvido</h2><p>A ${esc(V())} devolveu o pagamento pelo Mercado Pago. Se tiver dúvida, fale com ela.</p>`, 'amarelo');
   if (estado === 'contestado') return bilhete(`<h2>Pagamento contestado</h2><p>O pagamento está sendo contestado no Mercado Pago. Fale com a ${esc(V())}.</p>`, 'ruim', I.alerta);
   if (d.estado !== 'aprovado') return '';
   if (!p.ligado || d.total <= 0) return `<p class="dica">Você paga direto para a ${esc(V())}, na entrega.</p>`;
 
-  if (p.analise) return `<section class="pagamento" aria-labelledby="h-pagar"><h2 id="h-pagar">Pagamento</h2><div class="total"><span>Total</span><strong>${R(d.total)}</strong></div>${bilhete('<b>Cartão em análise.</b> O Mercado Pago está conferindo o pagamento. Não pague de novo: esta tela muda sozinha quando sair a resposta.', 'amarelo', I.relogio)}</section>`;
+  if (p.analise) return `<section class="pagamento" aria-labelledby="h-pagar"><h2 id="h-pagar">Pagamento</h2><div class="total"><span>Total</span><strong>${R(d.total)}</strong></div>${bilhete('<b>Cartão em análise.</b> O Mercado Pago está conferindo o pagamento. Não pague de novo: esta tela muda sozinha quando sair a resposta.', 'amarelo', I.relogio)}${soPecas(d)}</section>`;
 
   const x = pg(d.id), ref = d.id;
   // a vendedora mudou o que aprovou: o codigo antigo cobra outro valor
   if (x.pix && x.pix.valor !== d.total) x.pix = null;
-  const direto = `<p class="dica">Você também pode pagar direto para a ${esc(V())}, na entrega.</p>`;
+  const direto = `<p class="dica">Você também pode pagar direto para a ${esc(V())}, na entrega.</p>${soPecas(d)}`;
   const cabeca = `<section class="pagamento" aria-labelledby="h-pagar"><h2 id="h-pagar">Pagamento</h2><div class="total"><span>Total</span><strong>${R(d.total)}</strong></div>`;
   if (x.erro === 'pagamento') return `${cabeca}${bilhete(`<b>O pagamento pela internet não está funcionando agora.</b> Tente de novo daqui a pouco, ou combine o pagamento com a ${esc(V())}.`, 'ruim', I.alerta, ' role="alert"')}<div class="pilha"><button type="button" class="bt pri cheio" data-a="pagarDeNovo" data-ref="${ref}">Tentar de novo</button>${botaoZap(S.loja?.whatsapp, `Oi, ${V()}! Quero combinar o pagamento do pedido ${d.numero}.`, `Combinar com a ${V()}`)}</div></section>`;
   const falhas = { rede: '<b>Sem internet.</b> Confira a conexão e toque de novo.', muitos: `<b>Foram muitas tentativas neste pedido.</b> Tente de novo em 24 horas, ou combine o pagamento com a ${esc(V())}.` };
@@ -186,11 +187,12 @@ export function telaPedido(id) {
   const ate = d.estado === 'aprovado' && d.reservaAte && !Number.isNaN(Date.parse(d.reservaAte)) ? new Date(d.reservaAte).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
   return { titulo: `Pedido ${d.numero} · ${t}`, h: `<div class="pg">${topo}<div class="situ" style="--c:${cor}"><span class="rot">Pedido ${d.numero}</span><h1>${esc(t)}</h1><p>${esc(s)}</p>${ate ? `<p><b>Guardado até ${esc(ate)}.</b></p>` : ''}</div>
     ${reg.erro ? bilhete(reg.erro === 'rede' ? '<b>Sem internet.</b> Esta tela atualiza quando a conexão voltar.' : '<b>A loja não respondeu.</b> Vamos tentar de novo sozinhos.', 'amarelo', I.alerta) : ''}
+    ${d.combinado && ['novo', 'aprovado'].includes(d.estado) ? bilhete(`<b>${d.entrega === 'entregar' ? 'Entrega' : 'Retirada'}:</b> ${esc(d.combinado)}`) : ''}
     ${blocoPagamento(d)}
     <h2>${decidiu && nao.length ? 'Guardado para você' : 'Itens'}</h2><ul>${vai.map((i) => linhaItem(i, decidiu ? i.aprovada ?? i.qtd : i.qtd, true)).join('')}</ul>
-    ${d.estado === 'recusado' || d.estado === 'cancelado' ? '' : `<div class="total soma"><span>Total</span><strong>${R(d.total)}</strong></div>`}
+    ${d.estado === 'recusado' || d.estado === 'cancelado' ? '' : `<div class="total soma"><span>Total</span><strong>${R(d.total)}</strong></div>`}${d.estado === 'novo' && d.pagamento.ligado ? soPecas(d) : ''}
     ${nao.length ? `<h2>Não deu</h2><ul>${nao.map((i) => linhaItem(i, i.qtd - i.aprovada, false)).join('')}</ul>` : ''}
-    ${passos(d)}<div class="pilha acoes">${botaoZap(S.loja?.whatsapp, `Oi, ${V()}! É sobre o meu pedido ${d.numero}.`, `Falar com a ${V()}`)}${['recusado', 'cancelado', 'entregue'].includes(d.estado) && S.loja?.aberta ? '<a class="bt cheio" href="#inicio">Ver outras peças</a>' : ''}</div></div>` };
+    ${passos(d)}${['novo', 'aprovado', 'entregue'].includes(d.estado) ? `<div class="direito">${desistir()}</div>` : ''}<div class="pilha acoes">${botaoZap(S.loja?.whatsapp, `Oi, ${V()}! É sobre o meu pedido ${d.numero}.`, `Falar com a ${V()}`)}${['recusado', 'cancelado', 'entregue'].includes(d.estado) && S.loja?.aberta ? '<a class="bt cheio" href="#inicio">Ver outras peças</a>' : ''}</div></div>` };
 }
 
 export function telaMeus() {

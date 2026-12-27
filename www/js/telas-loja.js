@@ -6,7 +6,7 @@ import * as S from './sincronia.js';
 
 /** c: apoio de tela que vem de app.js. Acrescenta telas em T e acoes em A. */
 export function ligarLoja(c) {
-  const { T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, tentar, desenhar, vai, campoF, at, apontar } = c;
+  const { T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, desenhar, vai, campoF, at, apontar } = c;
   const loja = () => dados.config.loja;
   const mudarLoja = (p) => gravar({ config: { loja: { ...loja(), ...p } } });
   const conjunto = () => ({ produtos: [...dados.produtos.values()].sort(c.porNome), kits: [...dados.kits.values()].sort(c.porNome), pedidos: [...dados.pedidos.values()] });
@@ -103,35 +103,59 @@ export function ligarLoja(c) {
       ${campoF('Nome da loja', at({ id: 'nomeLoja', maxlength: 60, value: l.nome }))}
       ${campoF('Seu nome', at({ id: 'nomeVende', maxlength: 40, value: l.vendedora }))}
       ${campoF('WhatsApp com DDD', at({ id: 'zapLoja', type: 'tel', inputmode: 'tel', maxlength: 20, value: l.whatsapp }), '(para a cliente chamar você)')}
+      ${l.aberta && !l.whatsapp ? h`<p class="nota ruim">Escreva o seu WhatsApp: sem ele, a cliente não consegue falar com você.</p>` : ''}
+      <h2>Retirada e entrega</h2><p><small>A cliente lê ao escolher como quer receber. Se deixar vazio, a loja diz que vocês combinam por conversa. Não escreva o endereço da sua casa nem os horários em que fica sozinha.</small></p>
+      ${campoF('Sobre a retirada', at({ id: 'sobreRetirada', maxlength: 80, value: l.sobreRetirada || '', placeholder: 'Ex.: no Centro, em dias de semana' }), '(se quiser)')}
+      ${campoF('Sobre a entrega', at({ id: 'sobreEntrega', maxlength: 80, value: l.sobreEntrega || '', placeholder: 'Ex.: entrego no Centro, com taxa combinada antes' }), '(se quiser)')}
       ${l.podePagar ? h`<h2>Pagamento</h2>${chave('pagarOnline', l.pagarOnline, 'Aceitar Pix e cartão', h`<span class="info"><b class="t">Aceitar Pix e cartão</b><small>A cliente só paga depois que você aprovar. O dinheiro cai no seu Mercado Pago.</small></span>`)}` : ''}
       <h2>O que aparece</h2>${prateleira(l)}
       <button type="button" class="bt txt cheio desligar" data-a="desligarLoja">Desligar a loja deste celular</button></div>`;
   };
   T.loja.base = () => (loja() ? '' : h`<button type="submit" form="fl" class="bt pri cheio">Ligar</button>`);
 
-  // campos de texto: grava ao sair de cada um (e ao sair da tela)
+  // Tudo desta tela grava em fila: tocar numa chave tira o foco do campo, e as duas gravacoes chegam juntas.
+  // Com tentar(), a segunda seria descartada e a chave mostraria o contrario do que vale.
+  let fila = Promise.resolve();
+  const naFila = (f) => (fila = fila.then(async () => {
+    if (!loja()) return;
+    try { await f(); } catch (e) { console.error(e); if (aqui()) desenhar(true); avisar(e.message || 'Algo deu errado. Nada foi salvo.'); }
+  }));
+
+  // campos de texto: grava ao sair de cada um (e ao sair da tela). true = tem campo errado
   function salvarCampos() {
     const l = loja(), campo = (id) => tela.querySelector('#' + id);
-    if (!l || !campo('nomeLoja')) return;
+    if (!l || !campo('nomeLoja')) return false;
     const novo = {}, nome = campo('nomeLoja').value.trim(), vendedora = campo('nomeVende').value.trim(), zap = telefoneInteiro(campo('zapLoja').value);
     let erro = null;
     if (!nome) erro = ['#nomeLoja', 'Escreva o nome da loja.'];
     else if (nome !== l.nome) novo.nome = nome;
     if (!vendedora) erro = ['#nomeVende', 'Escreva o seu nome.'];
     else if (vendedora !== l.vendedora) novo.vendedora = vendedora;
-    if (zap && !/^[1-9]\d{9,10}$/.test(zap)) erro = ['#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.'];
+    if (!zap && l.aberta) erro = ['#zapLoja', 'Com a loja aberta, o WhatsApp não pode ficar vazio.'];
+    else if (zap && !/^[1-9]\d{9,10}$/.test(zap)) erro = ['#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.'];
     else if (zap !== l.whatsapp) novo.whatsapp = zap;
+    for (const k of ['sobreRetirada', 'sobreEntrega']) { const v = campo(k).value.trim(); if (v !== (l[k] || '')) novo[k] = v; }
     if (erro) apontar(...erro);
     else tela.querySelectorAll('.errado').forEach((x) => x.classList.remove('errado'));
-    if (Object.keys(novo).length) tentar(async () => { await mudarLoja(novo); if (!erro) avisar('Salvo.'); });
+    if (Object.keys(novo).length) naFila(async () => { await mudarLoja(novo); if (!erro) avisar('Salvo.'); });
+    return !!erro;
   }
   let conferido = false; // pergunta uma vez por visita se ja da para aceitar Pix e cartao
   T.loja.sair = () => { salvarCampos(); conferido = false; };
 
   async function abrirOuFechar(x) {
-    if (x.checked && !(await perguntar('Abrir a loja?', 'Quem tiver o link vê as peças com preço e pode fazer pedido.', 'Abrir a loja', 'Agora não'))) { desenhar(true); return; }
-    const aberta = x.checked;
-    tentar(async () => { await mudarLoja({ aberta }); desenhar(true); avisar(aberta ? 'Loja aberta.' : 'Loja fechada. Os pedidos já feitos continuam aqui.'); });
+    const aberta = x.checked, semZap = () => { x.checked = false; apontar('#zapLoja', 'Antes de abrir, escreva o seu WhatsApp com DDD.'); };
+    await fila; // o campo que ela acabou de preencher
+    if (!loja() || !aqui()) return;
+    if (aberta && salvarCampos()) { x.checked = false; return; }
+    if (aberta && !loja().whatsapp) return semZap();
+    if (aberta && !(await perguntar('Abrir a loja?', 'Quem tiver o link vê as peças com preço e pode fazer pedido.', 'Abrir a loja', 'Agora não'))) { desenhar(true); return; }
+    naFila(async () => {
+      if (aberta && !loja().whatsapp) return semZap();
+      await mudarLoja({ aberta });
+      if (aqui()) desenhar(true);
+      avisar(aberta ? 'Loja aberta.' : 'Loja fechada. Os pedidos já feitos continuam aqui.');
+    });
   }
   T.loja.depois = () => {
     const f = tela.querySelector('#fl');
@@ -156,15 +180,18 @@ export function ligarLoja(c) {
       S.conferirLoja().then((mudou) => { if (mudou && location.hash === '#/loja' && !tela.contains(document.activeElement)) desenhar(true); });
     }
     abre.onchange = () => abrirOuFechar(abre);
-    for (const id of ['nomeLoja', 'nomeVende', 'zapLoja']) tela.querySelector('#' + id).onchange = salvarCampos;
+    for (const id of ['nomeLoja', 'nomeVende', 'zapLoja', 'sobreRetirada', 'sobreEntrega']) tela.querySelector('#' + id).onchange = salvarCampos;
     const pix = tela.querySelector('#pagarOnline');
-    if (pix) pix.onchange = () => tentar(async () => { await mudarLoja({ pagarOnline: pix.checked }); avisar(pix.checked ? 'As clientes já podem pagar pela loja.' : 'Pagamento pela loja desligado.'); });
+    if (pix) pix.onchange = () => { const pagarOnline = pix.checked; naFila(async () => { await mudarLoja({ pagarOnline }); avisar(pagarOnline ? 'As clientes já podem pagar pela loja.' : 'Pagamento pela loja desligado.'); }); };
     for (const x of tela.querySelectorAll('[data-ver]')) {
-      x.onchange = () => tentar(async () => {
-        const sem = loja().ocultos.filter((id) => id !== x.dataset.ver);
-        await mudarLoja({ ocultos: x.checked ? sem : [...sem, x.dataset.ver] });
-        desenhar(true);
-      });
+      x.onchange = () => {
+        const mostra = x.checked;
+        naFila(async () => {
+          const sem = loja().ocultos.filter((id) => id !== x.dataset.ver);
+          await mudarLoja({ ocultos: mostra ? sem : [...sem, x.dataset.ver] });
+          if (aqui()) desenhar(true);
+        });
+      };
     }
   };
 
@@ -191,7 +218,8 @@ export function ligarLoja(c) {
   });
 
   return {
-    faixa, aDevolver, selo, avisoPago, falta, devolver,
+    faixa, aDevolver, selo, avisoPago, falta, devolver, pagamento,
+    linkDoPedido: S.linkDoPedido, linkDaPeca: S.linkDaPeca, linkDaLoja: () => (loja()?.aberta && !S.estadoSync().recusada ? L.linkDaLoja(loja()) : ''),
     atualizarSituacao() { const e = tela.querySelector('#situacaoLoja'); if (e && e.textContent !== situacao()) e.textContent = situacao(); },
   };
 }

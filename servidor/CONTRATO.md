@@ -12,15 +12,19 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
 - A vitrine nunca mostra a quantidade exata do estoque; só quem pede mais do que tem fica sabendo quanto dá, e essas tentativas contam no limite por hora. Quem acompanha o pedido não vê nome nem telefone.
 
 ## Loja (público)
-- `GET /v1/lojas/:slug` → `{ nome, vendedora, whatsapp, aberta, pagamento, itens }`
+- `GET /v1/lojas/:slug` → `{ nome, vendedora, whatsapp, aberta, pagamento, sobreRetirada, sobreEntrega, itens }`
   - `pagamento`: true se dá para pagar online. `whatsapp`: DDD e número, só dígitos, ou "".
   - item `{ t:'p', id, nome, marca, tipo, desenho, foto, preco, resta }`; kit tem `t:'k'` e `itens:[{ id, nome, marca, tipo, desenho, foto, qtd }]`
+  - `sobreRetirada` e `sobreEntrega`: até 80 letras, ou "". Nenhuma taxa entra no total nem no Pix.
+  - o item `p` pode trazer `detalhes` (até 200 letras) e `modelo: { id, nome }` com `opcao` (até 40): cores e tamanhos do mesmo modelo. Cada opção é um item, com `id`, preço e estoque próprios; a página junta num cartão só. O pedido é sempre pelo `id` da opção.
+  - `itens` já vem na ordem de mostrar: kits, depois o último cadastrado primeiro.
   - `resta`: 1, 2, 3 ou null (tem mais). `foto`: hash ou null. Item sem estoque não vem. Fechada: `itens` vazio.
 - `GET /v1/lojas/:slug/fotos/:hash` → imagem
 - `POST /v1/lojas/:slug/pedidos` `{ chave, nome, telefone, entrega:'retirar'|'entregar', obs, itens:[{ t, id, qtd, preco }] }` → 201 (ou 200 se repetido) `{ id, numero }`
   - `chave`: 32 hex sorteados na loja, a mesma ao reenviar. `preco`: o que a cliente viu. Até 20 por item e 40 itens.
   - erros: 409 `fechada`; 409 `falta` com `da:{ 'p:id': n }`; 409 `preco`; 400 `telefone`; 400 `dados`; 429 `muitos`
-- `GET /v1/acompanhar/:id` → `{ id, loja, numero, criado, entrega, estado, motivo, reservaAte, itens, total, pagamento }`
+- `GET /v1/acompanhar/:id` → `{ id, loja, numero, criado, entrega, estado, motivo, reservaAte, combinado, itens, total, pagamento }`
+  - `combinado`: o texto da loja sobre a retirada ou a entrega, conforme o pedido, só enquanto ele está `novo` ou `aprovado`; senão ""
   - `estado`: novo, aprovado, entregue, recusado, cancelado. item: `{ t, id, nome, tipo, desenho, qtd, aprovada, preco, itens? }`
   - `total`: centavos do que foi aprovado, ou do pedido todo se `novo`
   - `pagamento`: `{ ligado, estado:'nenhum'|'esperando'|'pago'|'devolvido'|'contestado', forma:'pix'|'cartao'|null, valor }`, mais `analise: true` se o Mercado Pago ainda analisa um cartão (não dá para cobrar de novo)
@@ -30,12 +34,13 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
 
 ## App da vendedora (cabeçalho `Authorization: Bearer slug.chave`, erro 401 `chave`)
 - Código de ligação, colado uma vez no app: `https://servidor/#slug.chave`
-- `GET /v1/minha` → `{ slug, nome, vendedora, whatsapp, pagamento }` (`pagamento`: o servidor tem Mercado Pago configurado)
-- `PUT /v1/minha/vitrine` `{ nome, vendedora, whatsapp, aberta, pagarOnline, itens, livre:{ produtoId: n } }` → `{ faltam:[hash] }`
+- `GET /v1/minha` → `{ slug, nome, vendedora, whatsapp, sobreRetirada, sobreEntrega, pagamento }` (`pagamento`: o servidor tem Mercado Pago configurado)
+- `PUT /v1/minha/vitrine` `{ nome, vendedora, whatsapp, aberta, pagarOnline, sobreRetirada?, sobreEntrega?, itens, livre:{ produtoId: n } }` → `{ faltam:[hash] }`
   - `itens` como em `GET /v1/lojas`, sem `resta`
 - `PUT /v1/minha/fotos/:hash` corpo = bytes da imagem (até 900 kB, JPEG, PNG ou WebP; o hash é o SHA-256 dos bytes)
 - `GET /v1/minha/pedidos?depois=seq` → `{ mais, pedidos:[{ seq, id, numero, criado, nome, telefone, entrega, obs, estado, itens:[{ t, id, nome, qtd, preco }] }] }` (50 por vez)
 - `PUT /v1/minha/pedidos/:id` `{ estado, motivo, reservaAte, aprovadas:[n ou null por item] }` → `{ ok }`
+  - o `motivo` aparece para a cliente. O app manda sempre "": o que a vendedora anota fica só no celular dela.
 - `GET /v1/minha/pagamentos?depois=seq` → `{ mais, pagamentos:[{ seq, id, pedido, forma, estado:'pago'|'devolvido'|'contestado', valor, devolvido, quando }] }`
   - um pagamento que muda volta com `seq` maior; `pedido` é o `id` do pedido
 

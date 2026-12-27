@@ -97,3 +97,40 @@ test('pagamentos: pago, devolvido, contestado, valor diferente, pago em dobro e 
   assert.equal(ver([pg()], { ...pedido, estado: 'cancelado' }).aDevolver, true);
   assert.deepEqual(L.juntarPagos({}, [null, { pedido: '__', estado: 'x' }, pg({ valor: -1 }), pg({ pedido: 5 })]), {});
 });
+
+test('vitrine: kits na frente, ultimo cadastrado primeiro e sem data no fim', () => {
+  const d = cena([prod('velho', 1, { criado: '2026-01-02T10:00:00.000Z' }), prod('semData', 1), prod('novo', 1, { criado: '2026-12-20T10:00:00.000Z' }), prod('semData2', 1)],
+    [{ id: 'k', nome: 'Kit', preco: 100, itens: [{ produtoId: 'velho', qtd: 1 }] }]);
+  assert.deepEqual(ids(L.montarVitrine(LOJA, d, new Map(), HOJE)), ['k', 'novo', 'velho', 'semData', 'semData2']);
+  assert.deepEqual(d.produtos.map((p) => p.id), ['velho', 'semData', 'novo', 'semData2']); // nao mexe no que recebeu
+});
+
+test('vitrine: detalhes, modelo e textos de retirada e entrega so vao quando existem', () => {
+  const v = L.montarVitrine({ ...LOJA, sobreRetirada: ' No Centro ', sobreEntrega: 'e'.repeat(90) }, cena([
+    prod('a', 1, { detalhes: 'd'.repeat(250), modelo: { id: 'm', nome: 'Argola' }, opcao: 'Prata' }), prod('b', 1, { modelo: { id: 'm', nome: 'Argola' }, opcao: ' ' }), prod('c', 1, { detalhes: ' ' })]), new Map(), HOJE);
+  assert.deepEqual([v.sobreRetirada, v.sobreEntrega.length], ['No Centro', 80]);
+  const [a, b, c] = v.itens;
+  assert.deepEqual([a.detalhes.length, a.modelo, a.opcao], [200, { id: 'm', nome: 'Argola' }, 'Prata']);
+  for (const x of [b, c]) for (const k of ['detalhes', 'modelo', 'opcao']) assert(!(k in x), k);
+  assert.deepEqual([L.montarVitrine(LOJA, cena([])).sobreRetirada, L.montarVitrine(LOJA, cena([])).sobreEntrega], ['', '']);
+});
+
+test('o motivo anotado nunca vai para o servidor', () => {
+  const r = L.resumo({ estado: 'recusado', motivo: 'A pessoa desistiu', reservaAte: null, itens: [], loja: { itens: 1 } });
+  assert.deepEqual(r, { estado: 'recusado', motivo: '', reservaAte: null, aprovadas: [0] });
+});
+
+test('peca estragada (backup mexido) fica fora, ou sem modelo, e nao derruba a vitrine inteira', () => {
+  const m = (extra) => ({ modelo: { id: 'm', nome: 'Anel' }, opcao: 'Prata', ...extra });
+  const v = L.montarVitrine({ ...LOJA, nome: '\u0001' }, cena([prod('ok', 1), prod('n', 1, { nome: '\u0001\u0002' }), prod('', 1), prod('\u0001', 1), prod('meio', 1, { preco: 10.5 }), prod('texto', 1, { preco: '100' }),
+    prod('m1', 1, m({ opcao: '\u0001' })), prod('m2', 1, m({ modelo: { id: ' ', nome: 'Anel' } })), prod('m3', 1, m({ modelo: { id: 'm', nome: '\u0001' } })), prod('m4', 1, m({ detalhes: 'a\nb\u0001c' }))]), new Map(), HOJE);
+  assert.deepEqual(ids(v).sort(), ['m1', 'm2', 'm3', 'm4', 'ok']);
+  assert.deepEqual(v.itens.filter((i) => i.modelo).map((i) => i.id), ['m4']);
+  assert.equal(v.itens.find((i) => i.id === 'm4').detalhes, 'a\nb c');
+  assert.equal(v.nome, 'Minha loja');
+});
+
+test('link do pedido: some quando o servidor ja pode ter apagado', () => {
+  const p = (estado, dias) => L.pedidoJaApagado({ estado, criado: new Date(HOJE - dias * 864e5).toISOString() }, HOJE);
+  assert.deepEqual([p('recusado', 29), p('recusado', 31), p('cancelado', 31), p('aprovado', 31), p('aprovado', 91)], [false, true, true, false, true]);
+});

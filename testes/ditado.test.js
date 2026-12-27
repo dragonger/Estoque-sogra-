@@ -79,3 +79,19 @@ test('acha o kit falado', () => {
   assert.deepEqual(v('vendi 2 kits dia das mães por 80 reais cada'), ['venda', [[2, 'kit']], [8000], null]);
   assert.deepEqual(v('vendi um kit dia das mães e um batom'), ['venda', [[1, 'kit'], [1, 'batom']], [null, null], null]);
 });
+
+// cores e tamanhos do mesmo modelo: nomes quase iguais
+const M = [['prata', 'Brinco argola - Prata'], ['dourado', 'Brinco argola - Dourado'], ['a16', 'Aliança fina - 16'], ['a18', 'Aliança fina - 18']].map(([id, nome]) => ({ id, nome, marca: 'Bravanel', categoria: 'Semijoias' }));
+const semBrinco = P.filter((p) => p.id !== 'brinco');
+for (const [f, esperado] of [
+  ['vendi brinco argola prata', [[1, 'prata']]], ['vendi brinco argola dourado', [[1, 'dourado']]],
+  ['vendi 2 brincos argola dourados para a Joana', [[2, 'dourado']]], ['vendi uma argola dourada', [[1, 'dourado']]],
+  ['vendi um brinco argola prata e um brinco argola dourado', [[1, 'prata'], [1, 'dourado']]],
+  ['vendi uma aliança fina 16', [[1, 'a16']]], ['vendi 2 alianças finas 18 para a Joana', [[2, 'a18']]],
+]) test('opcao do modelo: ' + f, () => assert.deepEqual(itens(entender(f, [...semBrinco, ...M], C)), esperado));
+test('so o nome do modelo pergunta qual opcao', () => {
+  for (const [f, qtd, ids] of [['vendi brinco argola', 1, ['dourado', 'prata']], ['vendi 2 brincos argola para a Joana', 2, ['dourado', 'prata']], ['vendi uma aliança fina', 1, ['a16', 'a18']]]) {
+    const [i, ...resto] = entender(f, [...semBrinco, ...M], C).itens;
+    assert.deepEqual([i.produto, i.qtd, i.opcoes.map((p) => p.id).sort(), resto.length], [null, qtd, ids, 0], f);
+  }
+});

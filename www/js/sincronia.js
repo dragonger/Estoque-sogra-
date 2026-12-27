@@ -81,7 +81,8 @@ async function buscarPedidos(pedir) {
       // conhecido so reaparece quando a leitura recomeca (backup recuperado, loja religada): vale o estado daqui
       if (meu) { if (x.estado !== meu.estado) reenviar[meu.id] = 0; continue; }
       const p = L.pedidoDaLoja(x, { clientes: [...dados.clientes.values()], pedidos: [...dados.pedidos.values(), ...novos] });
-      if (p) { novos.push(p); porLoja.set(p.loja.id, p); }
+      // ja veio recusado ou cancelado: o servidor sabe, nao ha o que enviar e o link vale
+      if (p) { novos.push(p); porLoja.set(p.loja.id, p); if (p.estado !== 'novo') reenviar[p.id] = p.rev; }
     }
     if (cursor === antes && !novos.length) break;
     await gravarSync((s) => ({ ...s, cursor, enviados: { ...s.enviados, ...reenviar } }), { pedidos: novos });
@@ -92,17 +93,23 @@ async function buscarPedidos(pedir) {
 }
 
 async function enviarEstados(pedir) {
+  let mudou = false;
   for (const p of [...dados.pedidos.values()]) {
     // pedido que ela nunca mexeu (rev 1) nao precisa ser enviado
     if (!p.loja || !(p.rev > (estadoSync().enviados[p.id] ?? 1))) continue;
     const rev = p.rev;
+    let apagado = false;
     try { await pedir(`/v1/minha/pedidos/${encodeURIComponent(p.loja.id)}`, { metodo: 'PUT', corpo: JSON.stringify(L.resumo(p)) }); }
     catch (e) {
       if (!soDeste(e)) throw e;
       if (e.status !== 404) continue; // 404: o servidor ja apagou este pedido antigo
+      apagado = true;
     }
-    await gravarSync((s) => ({ ...s, enviados: { ...s.enviados, [p.id]: rev } }));
+    await gravarSync((s) => ({ ...s, enviados: { ...s.enviados, [p.id]: rev }, ...(apagado ? { apagados: { ...s.apagados, [p.id]: true } } : {}) }));
+    mudou = true;
   }
+  // o link do pedido so entra na mensagem depois daqui
+  if (mudou) ouvintes.aoMudar({ enviou: true });
 }
 
 async function buscarPagamentos(pedir) {
@@ -131,9 +138,9 @@ async function publicar(pedir, vale) {
     else hashes.delete(p.id);
   }
   if (!vale()) throw new Falha(-1);
-  const corpo = JSON.stringify(L.montarVitrine(dados.config.loja, conjunto(), new Map([...hashes].map(([id, x]) => [id, x.hash]))));
+  const vitrine = L.montarVitrine(dados.config.loja, conjunto(), new Map([...hashes].map(([id, x]) => [id, x.hash]))), corpo = JSON.stringify(vitrine);
   const marca = await resumoDe(corpo);
-  if (marca === estadoSync().vitrine) return;
+  if (marca === estadoSync().vitrine && estadoSync().noAr) return;
   const r = await pedir('/v1/minha/vitrine', { metodo: 'PUT', corpo });
   const faltam = new Set(Array.isArray(r.faltam) ? r.faltam : []);
   for (const { hash, bytes } of hashes.values()) {
@@ -141,7 +148,21 @@ async function publicar(pedir, vale) {
     try { await pedir('/v1/minha/fotos/' + hash, { metodo: 'PUT', bytes, espera: ESPERA_FOTO }); } catch (e) { if (!soDeste(e)) throw e; }
   }
   // so anota depois das fotos: se cair no meio, o proximo ciclo manda o resto
-  await gravarSync((s) => ({ ...s, vitrine: marca }));
+  await gravarSync((s) => ({ ...s, vitrine: marca, noAr: Object.fromEntries(vitrine.itens.filter((i) => i.t === 'p').map((i) => [i.id, i.preco])) }));
+}
+
+// ---------- links para mandar ----------
+/** Link que abre a peca na loja, ou '' se agora ela nao pode ser pedida por la com este preco. */
+export function linkDaPeca(id) {
+  const loja = dados.config.loja, s = estadoSync(), p = dados.produtos.get(id);
+  if (!loja?.aberta || s.recusada || !p || (loja.ocultos || []).includes(id) || s.noAr?.[id] == null || s.noAr[id] !== p.preco) return '';
+  const { produtos, ...resto } = conjunto();
+  return L.prateleira({ ...resto, produtos, kits: [] }).find((i) => i.x.id === id)?.motivo === null ? `${L.linkDaLoja(loja)}#item/p:${encodeURIComponent(id)}` : '';
+}
+/** Link de acompanhar, so depois que o servidor confirmou o pedido como ele esta aqui. */
+export function linkDoPedido(p) {
+  const loja = dados.config.loja, s = estadoSync();
+  return loja && p?.loja && s.enviados[p.id] >= p.rev && !s.apagados?.[p.id] && !L.pedidoJaApagado(p) ? `${L.linkDaLoja(loja)}#pedido/${p.loja.id}` : '';
 }
 
 // ---------- quando rodar ----------
@@ -182,7 +203,8 @@ export async function conectar(codigo) {
   const antiga = dados.config.lojaSync?.de === ligacao.url + '/' + ligacao.slug ? dados.config.lojaSync : null;
   const loja = {
     ...ligacao, nome: String(m.nome || 'Minha loja').slice(0, 60), vendedora: String(m.vendedora || '').slice(0, 40),
-    whatsapp: String(m.whatsapp || '').replace(/\D/g, '').slice(0, 11), aberta: false, pagarOnline: false, podePagar: m.pagamento === true,
+    whatsapp: String(m.whatsapp || '').replace(/\D/g, '').slice(0, 11), aberta: false,
+    sobreRetirada: String(m.sobreRetirada || '').slice(0, 80), sobreEntrega: String(m.sobreEntrega || '').slice(0, 80), pagarOnline: false, podePagar: m.pagamento === true,
     ocultos: antiga?.ocultos || [],
   };
   // recomeca do zero: os pedidos repetidos sao reconhecidos pelo numero do servidor

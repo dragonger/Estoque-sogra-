@@ -55,3 +55,44 @@ test('backup recuperado: queda de rede, resposta atrasada e loja desligada nao p
   await Y.sincronizar(); await volta; filtro = null; demora = 1; await Y.sincronizar();
   assert.ok(volta); assert.equal(d.pedidos.size, 59);
 });
+
+test('links: pedido so depois de confirmado, peca so se da para pedir com este preco; textos voltam ao religar', async () => {
+  const s = ligarServidor(), d = B.dados, codigo = `https://loja.teste/#${SLUG}.${CHAVE}`; let filtro = null;
+  globalThis.fetch = async (u, o) => { await filtro?.(u, o); return s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body })); };
+  if (d.config.loja) await Y.desligar();
+  await B.restaurar({ produtos: [{ id: 'a', nome: 'Perfume', preco: 1000, lotes: [{ qtd: 9, validade: null }] }], clientes: [], operacoes: [], fotos: {}, kits: [], pedidos: [] });
+  assert.equal(Y.linkDaPeca('a'), '');
+  await Y.conectar(codigo); await Y.sincronizar();
+  assert.equal(Y.linkDaPeca('a'), ''); // fechada
+  const mudarLoja = (m) => B.gravar({ config: { loja: { ...d.config.loja, ...m } } });
+  await mudarLoja({ aberta: true, whatsapp: '11900001234', sobreRetirada: 'No Centro', sobreEntrega: 'Com taxa' });
+  assert.equal(Y.linkDaPeca('a'), ''); // ainda nao foi publicada
+  await Y.sincronizar();
+  const daPeca = `https://loja.teste/${SLUG}#item/p:a`, preco = (v) => B.gravar({ produtos: [{ ...d.produtos.get('a'), preco: v }] });
+  assert.equal(Y.linkDaPeca('a'), daPeca);
+  await preco(1200); assert.equal(Y.linkDaPeca('a'), ''); await Y.sincronizar(); assert.equal(Y.linkDaPeca('a'), daPeca);
+  await mudarLoja({ ocultos: ['a'] }); assert.equal(Y.linkDaPeca('a'), ''); await mudarLoja({ ocultos: [] });
+  const cheio = d.produtos.get('a'); await B.gravar({ produtos: [{ ...cheio, lotes: [] }] }); assert.equal(Y.linkDaPeca('a'), ''); await B.gravar({ produtos: [cheio] });
+  await Y.sincronizar();
+
+  const criar = async (n) => (await (await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: String(n).repeat(32), nome: 'Ana', telefone: '11900001111', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1200 }] } })).json()).id;
+  const id = await criar(7), some = await criar(8); await Y.sincronizar();
+  const meu = (x) => [...d.pedidos.values()].find((p) => p.loja.id === x);
+  const aprovar = (x) => B.gravar({ pedidos: [P.aprovar(meu(x), { pedidos: [...d.pedidos.values()], produtoPorId: (i) => d.produtos.get(i), kitPorId: () => null })] });
+  await aprovar(id); assert.equal(Y.linkDoPedido(meu(id)), '');
+  filtro = (u, o) => { if (o.method === 'PUT') throw new TypeError('rede'); }; await Y.sincronizar(); filtro = null;
+  assert.equal(Y.linkDoPedido(meu(id)), '');
+  await Y.sincronizar(); assert.equal(Y.linkDoPedido(meu(id)), `https://loja.teste/${SLUG}#pedido/${id}`);
+  await B.gravar({ pedidos: [P.cancelar(meu(id))] }); assert.equal(Y.linkDoPedido(meu(id)), ''); await Y.sincronizar(); assert(Y.linkDoPedido(meu(id)));
+  // apagado no servidor: nunca ganha link
+  s.sql.prepare('DELETE FROM pedidos WHERE id = ?').run(some);
+  await aprovar(some); await Y.sincronizar(); assert.equal(Y.linkDoPedido(meu(some)), '');
+
+  // celular novo: o pedido ja cancelado volta com o link valendo, sem esperar outro envio
+  const velho = meu(id); d.pedidos.delete(velho.id); await B.gravar({ config: { lojaSync: { ...d.config.lojaSync, cursor: 0 } } }); await Y.sincronizar();
+  assert.notEqual(meu(id).id, velho.id); assert.equal(meu(id).estado, 'cancelado'); assert(Y.linkDoPedido(meu(id)));
+
+  await Y.desligar(); assert.equal(Y.linkDoPedido(meu(id)), '');
+  await Y.conectar(codigo); await Y.sincronizar();
+  assert.deepEqual([d.config.loja.sobreRetirada, d.config.loja.sobreEntrega, d.config.loja.aberta], ['No Centro', 'Com taxa', false]);
+});

@@ -13,15 +13,16 @@ const FOTOS = path.join(os.tmpdir(), 'loja-telas');
 const BASE = 'https://loja.teste';
 
 /** Um PNG de duas cores, feito na hora, para fazer as vezes da foto de um produto. */
-function png(lado = 64) {
+function png(lado = 64, alto = lado) {
   const crc = (b) => { let c, x = 0xffffffff; for (const v of b) { c = (x ^ v) & 0xff; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; x = c ^ (x >>> 8); } return (x ^ 0xffffffff) >>> 0; };
   const bloco = (tipo, dados) => { const t = Buffer.concat([Buffer.from(tipo), dados]), n = Buffer.alloc(4), c = Buffer.alloc(4); n.writeUInt32BE(dados.length); c.writeUInt32BE(crc(t)); return Buffer.concat([n, t, c]); };
-  const cab = Buffer.alloc(13); cab.writeUInt32BE(lado, 0); cab.writeUInt32BE(lado, 4); cab[8] = 8; cab[9] = 2;
+  const cab = Buffer.alloc(13); cab.writeUInt32BE(lado, 0); cab.writeUInt32BE(alto, 4); cab[8] = 8; cab[9] = 2;
   const linhas = [];
-  for (let y = 0; y < lado; y++) { const l = Buffer.alloc(1 + lado * 3); for (let x = 0; x < lado; x++) l.set((x + y) < lado ? [40, 90, 70] : [230, 190, 120], 1 + x * 3); linhas.push(l); }
+  for (let y = 0; y < alto; y++) { const l = Buffer.alloc(1 + lado * 3); for (let x = 0; x < lado; x++) l.set((x + y) < lado ? [40, 90, 70] : [230, 190, 120], 1 + x * 3); linhas.push(l); }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bloco('IHDR', cab), bloco('IDAT', zlib.deflateSync(Buffer.concat(linhas))), bloco('IEND', Buffer.alloc(0))]);
 }
-const FOTO = png(), HASH = crypto.createHash('sha256').update(FOTO).digest('hex'), SEM_ARQUIVO = 'f'.repeat(64);
+const hashDe = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const FOTO = png(), HASH = hashDe(FOTO), SEM_ARQUIVO = 'f'.repeat(64);
 const NOME_MAU = '<img src=x onerror="window.pwned=1"> "Creme" & <b>noite</b>';
 
 const P = (id, nome, tipo, desenho, preco, extra = {}) => ({ t: 'p', id, nome, marca: 'Avon', tipo, desenho, preco, foto: null, ...extra });
@@ -325,10 +326,11 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     await ve(page, 'Sem internet');
     assert.equal(await page.getByLabel('Seu nome').inputValue(), 'Sandra Alves');
     await s.foto('15-sem-internet');
-    for (const [status, erro, texto] of [[429, 'muitos', 'Chegaram muitos pedidos'], [500, 'servidor', 'A loja não respondeu'], [400, 'telefone', 'Confira o número']]) {
+    for (const [status, erro, texto] of [[429, 'muitos', 'Tente mais tarde ou chame a Joana no WhatsApp'], [500, 'servidor', 'A loja não respondeu'], [400, 'telefone', 'Confira o número']]) {
       s.intercepta = async (c, rota) => { if (c !== POST) return false; await rota.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ erro }) }); return true; };
       await enviar(page).click();
       await ve(page, texto);
+      if (erro === 'muitos') { await link(page, 'Falar com a Joana').waitFor(); await s.foto('15b-muitos'); }
     }
     let soltar; const trava = new Promise((r) => { soltar = r; });
     let n = 0;
@@ -541,6 +543,272 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     await semSobra(g.page, '320 inicio'); await alvos(g.page, '320 inicio');
     await g.foto('40-320-inicio');
     await g.ctx.close();
+  });
+
+  const ARQ = { pe: png(300, 500), deitada: png(500, 260), quadrada: png(400, 400) };
+  const h = Object.fromEntries(Object.entries(ARQ).map(([n, b]) => [n, hashDe(b)]));
+  /** Depois de publicar: o servidor so aceita foto que esta na vitrine. */
+  const subir = async (s) => { for (const [n, b] of Object.entries(ARQ)) assert.equal((await s.pedir(`/v1/minha/fotos/${h[n]}`, { metodo: 'PUT', chave: true, corpo: new Uint8Array(b) })).status, 200); };
+  const caixa = (page, q) => page.locator(q).first().evaluate((e) => { const c = e.getBoundingClientRect(); return { x: c.x, y: c.y, w: c.width, h: c.height, fim: c.bottom }; });
+
+  teste('foto grande: inteira, na proporcao, e nada pula nem pisca ao por na sacola', async () => {
+    const s = await cena(), { page } = s;
+    const lista = [P('f1', 'Foto em pé com um nome bem mais comprido', 'Perfumes', 'perfume', 1000, { foto: h.pe }), P('f2', 'Foto deitada', 'Perfumes', 'perfume', 1000, { foto: h.deitada }), P('f3', 'Foto quadrada', 'Perfumes', 'perfume', 1000, { foto: h.quadrada }), PRODUTOS[0], PRODUTOS[3]];
+    await s.publicar({ itens: lista, livre: { ...LIVRE, f1: 9, f2: 9, f3: 9 } }); await subir(s);
+    for (const [id, razao] of [['f1', 0.6], ['f2', 500 / 260], ['f3', 1]]) {
+      await s.abrir('item/p:' + id);
+      await page.locator('.des.com-foto').waitFor();
+      await page.waitForFunction((r) => { const c = document.querySelector('.des').getBoundingClientRect(); return Math.abs(c.width / c.height - r) < 0.02; }, razao);
+      const des = await caixa(page, '.des'), img = await caixa(page, '.des > img'), preco = await caixa(page, '.precao'), pe = await caixa(page, '#pe');
+      assert.deepEqual(img, des, id);
+      assert.ok(des.w >= 357 || des.h >= 389, `${id} nao aproveita o espaco: ${des.w}x${des.h}`);
+      assert.ok(preco.fim <= pe.y, `${id}: preco escondido (${preco.fim} > ${pe.y})`);
+      await semSobra(page, id); await alvos(page, id);
+      await s.foto('50-foto-' + id);
+      const medir = async () => JSON.stringify([await caixa(page, '.des'), await caixa(page, '#tela h1'), await caixa(page, '.precao'), await caixa(page, '#pe'), await caixa(page, '.bt.txt')]);
+      const antes = await medir();
+      // na mesma volta do toque a foto ja esta pronta, e e o mesmo elemento
+      const r = await page.evaluate(() => { const i = document.querySelector('.des > img'); document.querySelector('[data-a=por]').click(); const n = document.querySelector('.des > img'); return [n === i, n.complete && n.naturalWidth > 0, n.parentElement.classList.contains('com-foto')]; });
+      assert.deepEqual(r, [true, true, true]);
+      assert.equal(await medir(), antes, id + ' pulou');
+      await bt(page, /Pôr mais um/).click();
+      assert.equal(await medir(), antes, id + ' pulou no segundo toque');
+    }
+    // vindo da lista, a proporcao ja e conhecida na primeira pintura
+    await s.abrir(); await page.locator('a[href="#item/p:f1"] .com-foto').waitFor();
+    assert.ok(Math.abs(await page.evaluate(async () => { document.querySelector('a[href="#item/p:f1"]').click(); await new Promise((r) => addEventListener('hashchange', r, { once: true })); return parseFloat(document.querySelector('.des').style.getPropertyValue('--p')); }) - 0.6) < 0.01);
+    // sem foto, e com foto que falha, o desenho de sempre
+    for (const id of ['p1', 'p4']) {
+      await s.abrir('item/p:' + id);
+      await page.waitForFunction(() => !document.querySelector('.des img') && document.querySelector('.des').className === 'des');
+      const d = await caixa(page, '.des'); assert.deepEqual([d.w, d.h], [232, 232]);
+      assert.ok(await page.locator('.des > svg').isVisible());
+    }
+    await s.ctx.close();
+  });
+
+  teste('volta para o mesmo ponto da lista', async () => {
+    const s = await cena({ altura: 620 }), { page } = s;
+    const itens = Array.from({ length: 24 }, (_, i) => P('n' + i, 'Creme ' + i, i < 18 ? 'Cremes' : ['Perfumes', 'Maquiagem', 'Semijoias', 'Joias', 'Casa', 'Infantil'][i - 18], 'creme', 1000));
+    await s.publicar({ itens, livre: Object.fromEntries(itens.map((i) => [i.id, 9])) });
+    await s.abrir();
+    await page.locator('.tipos').evaluate((e) => { e.scrollLeft = 90; });
+    await bt(page, 'Cremes').evaluate((b) => b.click());
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = 900; });
+    const onde = () => page.evaluate(() => [document.querySelector('#tela').scrollTop, document.querySelector('.tipos')?.scrollLeft]);
+    const antes = await onde();
+    assert.deepEqual(antes, [900, 90]);
+    await page.locator('a[href="#item/p:n8"]').evaluate((a) => a.click());
+    await bt(page, 'Pôr na sacola').click();
+    assert.equal((await onde())[0], 0);
+    await link(page, 'Ver sacola').click(); await ve(page, 'Sua sacola');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = 40; });
+    await link(page, 'Escolher mais').click(); await page.locator('.grade').waitFor();
+    assert.deepEqual(await onde(), antes);
+    assert.equal(await bt(page, 'Cremes').getAttribute('aria-pressed'), 'true');
+    await page.locator('a[href="#item/p:n8"]').evaluate((a) => a.click()); await ve(page, 'Ver sacola');
+    await page.goBack(); await page.locator('.grade').waitFor();
+    assert.deepEqual(await onde(), antes);
+    await s.ctx.close();
+  });
+
+  teste('perguntar, detalhes e peca que saiu da loja', async () => {
+    const s = await cena(), { page } = s;
+    const itens = VITRINE.itens.map((i) => (i.id === 'p2' ? { ...i, detalhes: 'Banhado a ouro.\n45 cm <b>com</b> extensor.' } : i));
+    await s.publicar({ itens });
+    const zap = async (l) => { const u = new URL(await l.getAttribute('href')); assert.equal(u.origin + u.pathname, 'https://wa.me/5511900001234'); return u.searchParams.get('text'); };
+    await s.abrir('item/p:p2');
+    assert.equal(await page.locator('.detalhes').innerText(), 'Banhado a ouro.\n45 cm <b>com</b> extensor.');
+    assert.equal(await zap(link(page, 'Perguntar sobre esta')), 'Oi, Joana! Quero saber mais sobre: Colar coração.');
+    await semSobra(page, 'detalhes'); await alvos(page, 'detalhes');
+    await s.foto('51-detalhes');
+    await s.abrir('item/k:k1'); await link(page, 'Perguntar sobre este kit').waitFor();
+    await s.abrir('item/p:p1'); assert.equal(await page.locator('.detalhes').count(), 0);
+    await s.abrir();
+    await bt(page, 'Pôr na sacola: Colar coração').click();
+    await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click(); await bt(page, /Pôr mais um: Kaiak/).click();
+    await s.publicar({ itens, livre: { ...LIVRE, p2: 0, p5: 1 } });
+    await s.abrir('sacola'); await ve(page, 'Acabou');
+    // so na peca que nao da mais para pedir nenhuma
+    assert.equal(await page.getByRole('link', { name: /Perguntar à Joana/ }).count(), 1);
+    assert.equal(await zap(link(page, /Perguntar à Joana no WhatsApp: Colar/)), 'Oi, Joana! Vi que Colar coração saiu da loja. Você ainda tem ou vai ter?');
+    await bt(page, 'Tirar o que acabou').waitFor();
+    await semSobra(page, 'saiu'); await alvos(page, 'saiu');
+    await s.foto('52-saiu-da-loja');
+    // sem WhatsApp, nada disso aparece
+    await s.publicar({ whatsapp: '', livre: { ...LIVRE, p2: 0 } });
+    await s.abrir('sacola'); await ve(page, 'Acabou');
+    assert.equal(await page.getByRole('link', { name: /Perguntar/ }).count(), 0);
+    await s.abrir('item/p:p1'); await ve(page, 'Última peça');
+    assert.equal(await page.getByRole('link', { name: /Perguntar/ }).count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('desistencia, retirada, entrega e o que o pagamento cobre', async () => {
+    const s = await cena(), { page } = s, SO = 'O pagamento pela internet é só das peças.', DESISTIR = 'Você pode desistir em até 7 dias depois de receber';
+    const texto = () => page.locator('#tela').innerText();
+    await s.abrir(); await bt(page, 'Pôr na sacola: Colar coração').click();
+    await s.abrir('dados');
+    await ve(page, 'O lugar e a hora a Joana combina com você'); await ve(page, 'O endereço vocês combinam pelo WhatsApp');
+    await s.publicar({ sobreRetirada: 'Centro, de tarde', sobreEntrega: 'Entrego no bairro por <b>R$ 5</b>' });
+    await s.abrir('dados');
+    await ve(page, 'Centro, de tarde'); await ve(page, 'Entrego no bairro por <b>R$ 5</b>');
+    await ve(page, DESISTIR); await ve(page, 'falar com a Joana pelo WhatsApp. Em caso de defeito');
+    await preencher(page);
+    assert.ok(!(await texto()).includes(SO));
+    await page.getByRole('radio', { name: /Quero receber/ }).check();
+    await ve(page, SO);
+    await semSobra(page, 'dados com entrega'); await alvos(page, 'dados com entrega');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await s.foto('53-dados-fim');
+    await enviar(page).click(); await ve(page, 'Pedido enviado');
+    const p = (await s.pedidos()).at(-1), vezes = async () => (await texto()).split(SO).length - 1;
+    await s.abrir('pedido/' + p.id); await ve(page, 'Esperando a Joana');
+    await ve(page, 'Entrego no bairro por <b>R$ 5</b>'); await ve(page, DESISTIR); assert.equal(await vezes(), 1);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id); await bt(page, 'Pagar com Pix').waitFor(); assert.equal(await vezes(), 1);
+    await semSobra(page, 'pedido com entrega'); await alvos(page, 'pedido com entrega'); await s.foto('54-pedido-entrega');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await s.foto('55-pedido-fim');
+    await s.pagar(p.id, 'pix'); await s.abrir('pedido/' + p.id); await page.locator('.pagamento.pago').waitFor(); assert.equal(await vezes(), 1);
+    await s.decidir(p.id, 'entregue', [1]);
+    await s.abrir('pedido/' + p.id); await ve(page, 'Tudo certo'); await ve(page, DESISTIR); assert.ok(!(await texto()).includes('Entrego no bairro'));
+    const q = await pedir(s);
+    await s.abrir('pedido/' + q.id); await ve(page, 'Centro, de tarde'); assert.equal(await vezes(), 0);
+    for (const e of ['recusado', 'cancelado']) {
+      const r = e === 'recusado' ? q : await pedir(s);
+      await s.decidir(r.id, e, [0]); await s.abrir('pedido/' + r.id); await ve(page, 'Ver outras peças'); assert.ok(!(await texto()).includes('desistir'), e);
+    }
+    // sem pagamento pela internet, nada sobre ele
+    await s.publicar({ pagarOnline: false }); await s.abrir(); await bt(page, 'Pôr na sacola: Creme para mãos').click();
+    await s.abrir('dados'); await page.getByRole('radio', { name: /Quero receber/ }).check(); assert.ok(!(await texto()).includes(SO));
+    await s.ctx.close();
+  });
+
+  const M = { id: 'm1', nome: 'Colar gota' };
+  const OP = (id, opcao, preco, extra = {}) => P(id, `${M.nome} - ${opcao}`, 'Semijoias', 'colar', preco, { modelo: M, opcao, ...extra });
+
+  teste('busca acha em outros tipos', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir(); await bt(page, 'Cremes').click();
+    await page.getByLabel('Buscar peça').fill('colar');
+    await ve(page, 'Achamos em outros tipos');
+    assert.deepEqual(await page.locator('.grade .nome').allInnerTexts(), ['Colar coração']);
+    assert.equal(await page.locator('#res a[href*="wa.me"]').count(), 0);
+    await s.foto('56-outros-tipos');
+    await page.getByLabel('Buscar peça').fill('creme');
+    assert.equal(await page.getByText('Achamos em outros tipos').count(), 0);
+    await page.getByLabel('Buscar peça').fill('xyz'); await ve(page, 'Nada por aqui');
+    await s.ctx.close();
+  });
+
+  teste('cores e tamanhos num cartao so', async () => {
+    const s = await cena(), { page } = s;
+    const itens = [PRODUTOS[0], OP('o1', 'Dourado', 5000, { foto: h.pe, detalhes: 'Banho de ouro' }), PRODUTOS[2], OP('o2', 'Prata', 6000, { foto: h.deitada }), OP('o3', 'Rosé com um nome bem comprido 45', 5000), ...PRODUTOS.slice(3)];
+    const livre = { ...LIVRE, o1: 9, o2: 1, o3: 5 };
+    await s.publicar({ itens, livre }); await subir(s);
+    await s.abrir();
+    const nomes = () => page.locator('.grade .nome').allInnerTexts();
+    assert.deepEqual((await nomes()).slice(0, 3), ['Brinco argola pequena', 'Colar gota', 'Creme para mãos']);
+    const cartao = page.locator('.item.modelo');
+    assert.equal(await cartao.count(), 1);
+    assert.match(await cartao.innerText(), /a partir de\s*R\$\s50,00\s*3 opções/);
+    await semSobra(page, 'lista com modelo'); await alvos(page, 'lista com modelo');
+    await cartao.scrollIntoViewIfNeeded(); await s.foto('57-modelo-lista');
+    // o botao rapido leva a escolher, sem por nada na sacola
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = 150; });
+    await link(page, 'Escolher a opção: Colar gota').click();
+    await ve(page, 'Escolha a opção');
+    assert.equal(await page.evaluate((k) => (JSON.parse(localStorage.getItem(k)) || { sacola: [] }).sacola.length, `loja:${SLUG}`), 0);
+    assert.equal(await page.locator('#tela h1').innerText(), 'Colar gota - Dourado');
+    await ve(page, 'Banho de ouro');
+    await page.locator('.des.com-foto').waitFor();
+    const historico = await page.evaluate(() => history.length), y = async () => (await caixa(page, '.ops')).y, antes = await y();
+    await s.foto('58-modelo-item');
+    const prata = bt(page, 'Prata');
+    await prata.focus(); await prata.press('Enter');
+    await ve(page, 'Colar gota - Prata'); await ve(page, 'R$ 60,00'); await ve(page, 'Última peça');
+    assert.equal(await page.getByText('Banho de ouro').count(), 0);
+    assert.equal(await prata.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.ops [aria-pressed=true]').count(), 1);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'p:o2');
+    assert.ok(page.url().endsWith('#item/p:o2'));
+    await page.waitForFunction((hash) => document.querySelector('.des.com-foto > img')?.dataset.foto === hash && document.querySelector('.des').style.getPropertyValue('--p') > 1.5, h.deitada);
+    assert.equal(await y(), antes, 'os botoes de opcao andaram');
+    const im = await caixa(page, '.des > img'); assert.ok(Math.abs(im.w / im.h - 500 / 260) < 0.02, `${im.w}x${im.h}`);
+    await s.foto('59-modelo-prata');
+    await bt(page, 'Pôr na sacola').click();
+    assert.equal(await y(), antes);
+    await bt(page, /^Rosé/).click(); await ve(page, 'Colar gota - Rosé');
+    assert.equal(await page.locator('.des > svg').isVisible(), true);
+    await semSobra(page, 'opcoes'); await alvos(page, 'opcoes'); await s.foto('60-modelo-sem-foto');
+    await bt(page, 'Dourado').click(); await bt(page, 'Pôr na sacola').click();
+    assert.equal(await page.evaluate(() => history.length), historico);
+    await page.goBack(); await page.locator('.grade').waitFor();
+    assert.equal(await page.locator('#tela').evaluate((e) => e.scrollTop), 150);
+    assert.match(await cartao.innerText(), /3 opções · 2 na sacola/);
+    await s.foto('61-modelo-na-sacola');
+    await s.abrir('sacola'); await ve(page, 'Colar gota - Prata'); await ve(page, 'Colar gota - Dourado');
+    // a busca abre na opcao que casou; pelo nome do modelo, na primeira
+    await s.abrir();
+    await page.getByLabel('Buscar peça').fill('prata');
+    assert.deepEqual(await nomes(), ['Colar gota']);
+    await cartao.locator('a').first().click(); await ve(page, 'Colar gota - Prata');
+    await s.abrir('item/p:o3'); await ve(page, 'Colar gota - Rosé');
+    // uma opcao so a venda: cartao comum, com o nome completo
+    await s.publicar({ itens, livre: { ...livre, o1: 0, o3: 0 } });
+    await s.abrir(); assert.ok((await nomes()).includes('Colar gota - Prata')); assert.equal(await cartao.count(), 0);
+    await s.abrir('item/p:o2'); await ve(page, 'Colar gota - Prata'); assert.equal(await page.locator('.ops').count(), 0);
+    // acabou com a pagina aberta: oferece as que restam
+    await s.publicar({ itens, livre }); await s.abrir('item/p:o1'); await ve(page, 'Colar gota - Dourado');
+    await s.publicar({ itens, livre: { ...livre, o1: 0 } }); await page.evaluate(() => { dispatchEvent(new Event('online')); });
+    await ve(page, 'Esta peça não está mais disponível'); await ve(page, 'De Colar gota, ainda tem:'); await semSobra(page, 'restam'); await s.foto('62-modelo-restam');
+    await bt(page, 'Prata').click(); await ve(page, 'Colar gota - Prata'); assert.ok(page.url().endsWith('#item/p:o2'));
+    // o pedido leva cada opcao pelo id dela
+    await s.publicar({ itens, livre }); await s.abrir('dados'); await preencher(page); await enviar(page).click(); await ve(page, 'Pedido enviado');
+    assert.deepEqual((await s.pedidos())[0].itens.map((i) => [i.id, i.nome]), [['o2', 'Colar gota - Prata'], ['o1', 'Colar gota - Dourado']]);
+    // tipos errados vindos do servidor nao quebram nem viram HTML
+    s.intercepta = async (c, rota, passar) => {
+      if (c !== `GET /v1/lojas/${SLUG}`) return false;
+      const r = await passar(), v = JSON.parse(r.body);
+      const mau = [{ modelo: 5, opcao: 'x' }, { modelo: { id: {}, nome: 'x' }, opcao: 'x' }, { modelo: M, opcao: 7 }, { modelo: null, detalhes: { a: 1 } }, { modelo: { id: 'z', nome: NOME_MAU }, opcao: NOME_MAU }, { modelo: { id: 'z', nome: NOME_MAU }, opcao: 'b' }];
+      Object.assign(v, { sobreRetirada: 3, sobreEntrega: {}, itens: v.itens.map((i, n) => ({ ...i, ...mau[n % mau.length] })) });
+      await rota.fulfill({ ...r, body: JSON.stringify(v) }); return true;
+    };
+    await s.abrir(); await page.locator('.item.modelo a').first().click(); await page.locator('.ops').waitFor();
+    assert.equal(await page.evaluate(() => window.pwned), undefined); assert.equal(await page.locator('#app img[src="x"]').count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('novidades em 320 px, com letra normal e grande', async () => {
+    for (const letra of [0, 30]) {
+      const s = await cena({ largura: 320, altura: letra ? 700 : 640, letra }), { page } = s, n = letra ? 'grande' : '320';
+      const itens = [OP('o1', 'Dourado', 123450, { foto: h.pe, detalhes: 'Banho de ouro, com fecho antialergico.' }), OP('o2', 'Prata envelhecida com pedra verde', 6000, { foto: h.quadrada }), P('f2', 'Foto deitada', 'Perfumes', 'perfume', 1000, { foto: h.deitada }), PRODUTOS[1]];
+      const livre = { o1: 9, o2: 1, f2: 9, p2: 3 }, textos = { sobreRetirada: 'Rua das Flores, perto da praça, de segunda a sexta', sobreEntrega: 'https://exemplo.com/' + 'x'.repeat(60) };
+      await s.publicar({ itens, livre, ...textos }); await subir(s);
+      const ver = async (onde, nome) => { await semSobra(page, `${n} ${onde}`); await alvos(page, `${n} ${onde}`); await s.foto(`7${letra ? 1 : 0}-${n}-${nome}`); };
+      await s.abrir(); await page.locator('.item.modelo').scrollIntoViewIfNeeded(); await ver('lista', 'lista');
+      for (const id of ['o1', 'f2']) { await s.abrir('item/p:' + id); await page.locator('.des.com-foto').waitFor(); await ver(id, id); }
+      await s.abrir('item/p:o1'); await bt(page, /^Prata/).click(); await ve(page, 'Última peça'); await page.locator('.ops').scrollIntoViewIfNeeded(); await ver('opcoes', 'opcoes');
+      await bt(page, 'Pôr na sacola').click(); await ver('opcao na sacola', 'opcao-na-sacola');
+      await s.publicar({ itens, livre: { ...livre, o2: 0 }, ...textos }); await s.abrir('sacola'); await ve(page, 'Acabou'); await page.locator('.fica').scrollIntoViewIfNeeded(); await ver('saiu', 'saiu');
+      await s.publicar({ itens, livre, ...textos }); await s.abrir('dados'); await preencher(page); await page.getByRole('radio', { name: /Quero receber/ }).check(); await ver('dados', 'dados');
+      await enviar(page).click(); await ve(page, 'Falta a Joana confirmar');
+      const [p] = await s.pedidos(); await s.decidir(p.id, 'aprovado', [1]); await s.abrir('pedido/' + p.id); await bt(page, 'Pagar com Pix').waitFor(); await ver('pedido', 'pedido');
+      await s.ctx.close();
+    }
+  });
+
+  teste('imagem e icone do link', async () => {
+    const s = await cena(), html = await (await s.pedir('/' + SLUG)).text();
+    const meta = (p) => new RegExp(`<meta (?:property|name)="${p}" content="([^"]*)"`).exec(html)?.[1];
+    assert.equal(meta('og:image'), 'https://loja.teste/a/link.png');
+    assert.deepEqual([meta('og:type'), meta('twitter:card'), meta('og:image:width'), meta('og:image:height')], ['website', 'summary_large_image', '1200', '630']);
+    assert.ok(meta('og:image:alt') && !html.includes('{{'));
+    const r = await s.pedir('/a/link.png'), b = Buffer.from(await r.arrayBuffer());
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [1200, 630]); assert.ok(b.length < 600e3);
+    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/a\/icone\.svg">/);
+    assert.equal((await s.pedir('/a/icone.svg')).headers.get('content-type'), 'image/svg+xml');
+    await s.ctx.close();
   });
 
   const so = process.argv[2];
