@@ -234,7 +234,7 @@ export function diasAteVencer(validade, hoje = new Date()) {
 }
 export function avisos(produtos, hoje = new Date(), dias = 60) {
   return {
-    baixos: produtos.filter((p) => p.minimo > 0 && estoque(p) <= p.minimo),
+    baixos: produtos.filter((p) => !p.semRepor && p.minimo > 0 && estoque(p) <= p.minimo),
     vencendo: produtos.flatMap((p) => (p.lotes || []).filter((l) => l.validade && l.qtd > 0)
       .map((l) => ({ produto: p, ...l, dias: diasAteVencer(l.validade, hoje) })))
       .filter((v) => v.dias <= dias).sort((a, b) => a.dias - b.dias),

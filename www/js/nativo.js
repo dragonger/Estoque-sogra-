@@ -59,3 +59,16 @@ export async function guardarArquivo(nome, texto) {
   }
   await a.compartilhar({ nome });
 }
+
+// Foto pronta para a cliente: no Android abre o "compartilhar"; no navegador baixa o arquivo.
+export async function compartilharImagem(nome, dataUrl) {
+  const a = P().Arquivo;
+  if (!a) {
+    const l = document.createElement('a');
+    l.href = dataUrl;
+    l.download = nome;
+    l.click();
+    return;
+  }
+  await a.compartilharImagem({ nome, base64: dataUrl.slice(dataUrl.indexOf(',') + 1) });
+}

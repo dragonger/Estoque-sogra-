@@ -10,6 +10,7 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Clientes e o que cada um comprou.
 - Novo na 1.4: visual Vitrine e **Pedidos**. A peça fica guardada para a pessoa (7 dias, só avisa) e só vira venda na entrega. O app mostra quanto está livre e avisa antes de vender uma peça guardada.
 - Novo na 1.5: **loja online**. As clientes escolhem pelo link, ela aprova tudo, uma parte ou recusa, e só então a cliente pode pagar por Pix ou cartão. Sem a loja ligada, o app não usa a internet.
+- Novo na 1.6: **lista de compras** que calcula quanto comprar pelo ritmo de vendas e vai pronta para o WhatsApp; foto grande sem mostrar custo e imagem com nome e preço para mandar à cliente; "Cadastrar parecido" para outra cor ou tamanho; escanear a caixa inteira e cadastrar as novidades depois; tipos e marcas sem repetição ("creme" vira "Cremes"); "Tirar sem vender" pede o motivo; "Não vou repor" deixa peça única fora da lista; botão de WhatsApp na ficha da cliente.
 - Tela **Resultado**: quanto vendeu e o lucro por mês, ano ou desde o começo, gráfico mês a mês, produtos mais vendidos (por quantidade ou por lucro), quem mais comprou e produtos parados há mais de 2 meses.
 - Validade por lote (sai primeiro o que vence antes), aviso de estoque baixo e de vencimento.
 - Histórico com desfazer, fotos e backup em arquivo.
@@ -23,10 +24,16 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 
 O mesmo código pode estar em mais de um produto (etiqueta de joia): nesse caso o app pergunta qual é.
 
+## Como a lista de compras calcula
+- Olha as vendas dos últimos 90 dias e divide pelos dias em que havia estoque (no mínimo 30), para um período sem o produto não parecer falta de procura.
+- Multiplica pelo tempo que ela quer que dure (15 dias, 1 ou 2 meses), soma uma folga e desconta o que já tem livre. Peças de pedidos entram na conta; peças vencidas não.
+- Com menos de 2 vendas ou 3 unidades não há estatística: sugere só passar do aviso de estoque baixo, e a tela diz isso.
+
 ## Como está organizado
 - `www/js/nucleo.js`: regras do estoque. `www/js/ditado.js`: entende as frases, sem IA externa.
 - `www/js/pedidos.js`: regras dos pedidos. A reserva é sempre a soma dos pedidos aprovados, nunca gravada no produto. `www/js/telas-pedidos.js`: as telas.
 - `www/js/loja.js`: regras da loja online. `www/js/sincronia.js`: conversa com o servidor. `www/js/telas-loja.js`: tela Minha loja e avisos de pagamento.
+- `www/js/reposicao.js`: conta da lista de compras. `www/js/telas-compras.js`: a tela. `www/js/telas-foto.js`: foto grande e imagem para a cliente. `www/js/tipos.js`: tipos e marcas equivalentes.
 - `servidor/`: a loja (Cloudflare Worker e D1) e a página da cliente. Como pôr no ar: [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 - `www/js/banco.js`: dados no celular (IndexedDB). `www/js/app.js`: telas. `www/js/nativo.js`: ponte com o Android.
 - `android/app/src/main/java/`: leitor (CameraX + ML Kit), voz (`SpeechRecognizer`) e envio do backup.
@@ -54,7 +61,7 @@ O arquivo sai em `android/app/build/outputs/apk/release/`. A cada versão nova, 
 - Voz com e sem internet. Sem internet, o português precisa estar baixado no Android; no Android 12 ou mais novo o app tenta primeiro a voz do próprio aparelho.
 - Enviar o backup ao Google Drive ou WhatsApp e recuperar.
 - Foto pela câmera e campo de validade.
-- Botão de WhatsApp nos pedidos.
+- Botão de WhatsApp nos pedidos, "Mandar para cliente" e lista de compras no WhatsApp.
 - Loja online: ligar com o código, mandar o link, receber pedido. Pagamento com o Mercado Pago de verdade.
 
 ## Fonte

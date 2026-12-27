@@ -3,6 +3,7 @@ package br.com.meuestoque.app;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -53,6 +54,38 @@ public class ArquivoPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("compartilhar");
+        }
+    }
+
+    /** Foto pronta para a cliente. Pasta propria, para nao mexer no backup. */
+    @PluginMethod
+    public void compartilharImagem(PluginCall call) {
+        try {
+            String nome = call.getString("nome", "produto.jpg").replaceAll("[^A-Za-z0-9._-]", "_");
+            byte[] bytes = Base64.decode(call.getString("base64", ""), Base64.DEFAULT);
+            if (bytes.length == 0) {
+                call.reject("imagem");
+                return;
+            }
+            File pasta = new File(getContext().getCacheDir(), "imagens");
+            pasta.mkdirs();
+            // so as antigas: o WhatsApp pode ainda estar lendo a anterior
+            long limite = System.currentTimeMillis() - 60 * 60 * 1000L;
+            File[] velhas = pasta.listFiles();
+            if (velhas != null) for (File v : velhas) if (v.lastModified() < limite) v.delete();
+            File f = new File(pasta, nome);
+            try (OutputStream o = new FileOutputStream(f)) {
+                o.write(bytes);
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent i = new Intent(Intent.ACTION_SEND).setType("image/jpeg")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri("", uri));
+            getActivity().startActivity(Intent.createChooser(i, "Mandar para cliente"));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("imagem");
         }
     }
 }
