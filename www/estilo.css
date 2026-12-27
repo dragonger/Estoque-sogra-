@@ -218,6 +218,10 @@ label.bt:focus-within{outline:3px solid var(--tinta);outline-offset:2px}
 .sobre .passo b{min-width:0}
 
 #barra{position:sticky;bottom:0;z-index:5;background:#fff}
+/* teclado aberto: as abas dao lugar ao campo; em tela muito baixa, a barra inteira sai da frente */
+html{scroll-padding-bottom:calc(var(--barra,0px) + 12px)}
+.teclado #abas{display:none}
+@media (max-height:420px){html.teclado{scroll-padding-bottom:12px}.teclado #barra{position:static}}
 #base:not(:empty){padding:10px 12px;border-top:1px solid var(--linha)}
 #base .total{margin-bottom:8px}
 #base .bts{gap:8px}
@@ -434,3 +438,8 @@ h1+p{margin-top:6px}
 .info small.abriu{color:var(--tinta);font-weight:700}
 
 .linhas{white-space:pre-line}
+
+/* tipos de produto */
+.erro-tipo{color:var(--cereja);font-weight:700}
+.erro-tipo:not(:empty){margin-top:8px}
+#folha .campo-f .caixa{margin-top:8px}

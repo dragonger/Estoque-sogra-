@@ -11,6 +11,8 @@ import { ligarCompras } from './telas-compras.js';
 import { ligarClientes } from './telas-clientes.js';
 import { haMaisTempo, linkZap, textoOi } from './clientes.js';
 import { ligarFoto } from './telas-foto.js';
+import { ligarTeclado } from './teclado.js';
+import { ligarTipos } from './telas-tipos.js';
 import { ritmoDe } from './reposicao.js';
 import * as Tp from './tipos.js';
 import * as Md from './modelos.js';
@@ -617,7 +619,7 @@ T.produtos = () => {
   ${semDono().length ? h`<button class="aviso" data-a="novaEntrada">${I.scan}<span>${plural(semDono().length, 'produto escaneado', 'produtos escaneados')} para cadastrar</span><b>Ver</b></button>` : ''}
   ${rep.length ? h`<button class="aviso" data-a="juntarTipos">${I.sino}<span>${listaE(rep[0].nomes)} são o mesmo tipo?</span><b>Ver</b></button>` : ''}
   ${tipos(filtroP, 'tipoP')}
-  <div class="bts"><button class="bt" data-ir="compras">${I.lista}Lista de compras</button><button class="bt" data-a="tirarSemVender">Tirar do estoque sem vender</button></div>
+  <div class="bts"><button class="bt" data-ir="compras">${I.lista}Lista de compras</button><button class="bt" data-ir="tipos">Tipos de produto</button><button class="bt" data-a="tirarSemVender">Tirar do estoque sem vender</button></div>
   <div id="res" style="margin-top:6px">${listaProdutos()}</div></div>`;
 };
 T.produtos.base = () => h`<div class="bts"><button class="bt curto" data-ir="novo">${I.mais}Produto</button><button class="bt curto" data-ir="kitEditar/novo">${I.mais}Kit</button><button class="bt pri" data-a="novaEntrada">Dar entrada</button></div>`;
@@ -748,11 +750,11 @@ function escolhaParecido(p) {
       <p id="comoFica" role="status"></p></div>
     <div id="parOutro" hidden>${campoNome(p.nome)}</div>`;
 }
+const chipsTipo = (certo) => h`${Ti.todos().map((c) => chip(c === certo, `data-tipo="${esc(c)}"`, c, corTipo(c)))}<button type="button" class="tipo" id="criarTipo">${I.mais}Criar tipo</button>`;
 function formProduto(p, codigo, modelo) {
   fotoNova = undefined;
   const novo = !p.id;
   const marcasL = [...new Set(produtos().map((x) => x.marca).filter(Boolean))].sort();
-  const cats = [...new Set([...Tp.TIPOS_PADRAO, ...categorias()])];
   const comQtd = novo && voltaNovo == null && !(voltaItem != null && rasc.tipo === 'entrada');
   const src = fotos.get(p.id);
   return h`<div class="pg">${topo(modelo ? 'Cadastrar parecido' : novo ? 'Novo produto' : 'Editar produto')}
@@ -776,7 +778,7 @@ function formProduto(p, codigo, modelo) {
     ${campoF('Marca', at({ name: 'marca', list: 'marcas', maxlength: 60, value: p.marca || '', placeholder: 'Ex.: Avon' }))}
     <datalist id="marcas">${marcasL.map((m) => h`<option value="${m}">`)}</datalist>
     <div class="campo-f"><label>Tipo <small>(toque ou escreva)</small><input class="caixa" name="categoria" maxlength="60" value="${p.categoria || ''}" placeholder="Ex.: Cremes"></label>
-      <div class="chips">${cats.map((c) => chip(c === p.categoria, `data-tipo="${esc(c)}"`, c, corTipo(c)))}</div></div>
+      <div class="chips" id="tiposF">${chipsTipo(p.categoria)}</div></div>
     <details class="abre campo-f" ${cru(p.detalhes ? 'open' : '')}><summary>Detalhes para a cliente${I.seta}</summary>
       <textarea class="caixa obs" name="detalhes" rows="3" maxlength="${Md.MAX_DETALHES}" placeholder="aro 16, 100 ml" aria-label="Detalhes para a cliente" aria-describedby="dicaDetalhes">${p.detalhes || ''}</textarea>
       <small id="dicaDetalhes">Só o que você tem certeza. A cliente lê na loja.</small></details>
@@ -876,7 +878,19 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     $('#quadro').style.setProperty('--c', corTipo(v));
   };
   f.elements.categoria.oninput = marcarTipo;
-  for (const b of f.querySelectorAll('[data-tipo]')) b.onclick = () => { f.elements.categoria.value = b.dataset.tipo; marcarTipo(); };
+  $('#tiposF').onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.tipo) { f.elements.categoria.value = b.dataset.tipo; return marcarTipo(); }
+    // o que ela ja escreveu no campo vira a sugestao, se ainda nao e um tipo
+    const escrito = f.elements.categoria.value.trim();
+    const t = await Ti.criarTipo(Ti.todos().includes(escrito) ? '' : escrito);
+    if (!t || !f.isConnected) return;
+    f.elements.categoria.value = t;
+    $('#tiposF').innerHTML = chipsTipo(t);
+    marcarTipo();
+    $('#tiposF .on')?.focus();
+  };
   const mostrarFoto = (src) => {
     const i = $('#previa');
     if (src) i.src = src;
@@ -905,7 +919,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     if (modelo && !md && N.semAcento(nome) === N.semAcento(modelo.nome)) return apontar('[name=nome]', 'Mude o nome: já existe um produto com este.');
     // “creme” vira “Cremes”: so no que ela escreveu agora
     const outros = produtos().filter((x) => x.id !== atual?.id);
-    const digitado = (campo, achar) => (atual && v[campo].trim() === (atual[campo] || '') ? v[campo].trim() : achar(v[campo], outros.map((x) => x[campo]).filter(Boolean)));
+    const digitado = (campo, achar) => (atual && v[campo].trim() === (atual[campo] || '') ? v[campo].trim() : achar(v[campo], [...outros.map((x) => x[campo]), ...(campo === 'categoria' ? dados.config.tipos || [] : [])].filter(Boolean)));
     // tipo que ela tocou no botao, ou disse que e diferente, fica como esta
     const tipoCerto = (texto, tipos) => {
       const t = texto.trim();
@@ -935,6 +949,8 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
       g.operacoes = [r.operacao];
     }
     if (md) g.produtos = [...g.produtos, ...md.junto];
+    // tipo escrito direto no campo tambem fica criado
+    if (p.categoria && !Ti.todos().includes(p.categoria)) g.config = { tipos: [...(dados.config.tipos || []), p.categoria] };
     const foiFoto = fotoNova;
     await tentar(async () => {
       await gravar(g);
@@ -1800,6 +1816,7 @@ const Lj = ligarLoja({ T, A, I, h, cru, tela, reais, miniP, miniK, avisar, pergu
 
 const Cp = ligarCompras({ T, A, I, h, cru, esc, tela, reais, plural, produto, kit, produtos, pedidos, operacoes: () => dados.operacoes, miniP, passo, chip, topo, avisar, desenhar, tentar, gravar, vai, N });
 ligarClientes({ T, A, I, h, cliente, clientes, produtos, operacoes: () => dados.operacoes, inicial, diaCurto, topo, tentar, gravar, desenhar, rota });
+const Ti = ligarTipos({ T, A, I, h, $, esc, dados, produtos, linha, miniP, plural, topo, folha, tentar, gravar, desenhar, avisar, verTipo: (c) => { Object.assign(filtroP, { t: '', c, kits: false }); vai('produtos'); } });
 ligarFoto({ T, A, I, h, cru, tela, reais, produto, fotos, corTipo, avisar, tentar, nativo, loja: () => Lj });
 
 // ---------- novidades da loja ----------
@@ -1819,7 +1836,7 @@ function chegou({ chegaram }) {
 
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
-const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', foto: 'produtos', compras: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
+const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
 let telaAtual = null, hashAtual = null, abaAtual = 'inicio', pilha = [], rolagem = {};
 // ir desliza de um lado, voltar do outro, trocar de aba so sobe
 function transitar(r, hash) {
@@ -1868,6 +1885,7 @@ function desenhar(manter) {
 }
 const medirBarra = () => document.documentElement.style.setProperty('--barra', (barra.hidden ? 0 : barra.offsetHeight) + 'px');
 new ResizeObserver(medirBarra).observe(barra);
+ligarTeclado(barra);
 addEventListener('hashchange', () => { fecharFolha?.(null); desenhar(); });
 document.addEventListener('click', (e) => {
   const aba = e.target.closest('#abas a');

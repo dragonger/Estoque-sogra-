@@ -74,6 +74,28 @@ export function tiposRepetidos(produtos, separados = []) {
     .sort((a, b) => b.quantos - a.quantos || alfabetica(a.chave, b.chave));
 }
 
+export const MAX_TIPO = 60;
+
+/** Todos os tipos que ela pode escolher: os do app, os dos produtos e os que ela criou e ainda nao usou. */
+export function todosTipos(produtos, criados = []) {
+  const usados = new Set([...produtos].map((p) => p.categoria).filter((t) => limpar(t)));
+  const chaves = new Set([...TIPOS_PADRAO, ...usados].map(chaveTipo));
+  for (const t of criados) if (limpar(t) && !chaves.has(chaveTipo(t))) { chaves.add(chaveTipo(t)); usados.add(t); }
+  return [...TIPOS_PADRAO, ...[...usados].filter((t) => !TIPOS_PADRAO.includes(t)).sort(alfabetica)];
+}
+
+/** Nome de tipo novo: { erro }, { igual } se ja existe um que e o mesmo, ou { nome } pronto para gravar. */
+export function conferirTipo(texto, existentes) {
+  const t = limpar(texto).slice(0, MAX_TIPO).trim();
+  if (!t) return { erro: 'Escreva o nome do tipo.' };
+  if (chaveTipo(t) === chaveTipo('Kits')) return { erro: 'Kits já têm lugar próprio: em Produtos, toque em “Kit”.' };
+  const lista = [...existentes], chave = chaveTipo(t);
+  const igual = lista.find((x) => x === t) ?? padraoDe(chave) ?? mesmaChave(chave, lista, chaveTipo);
+  return igual ? { igual } : { nome: t.charAt(0).toUpperCase() + t.slice(1) };
+}
+
+export const renomearTipo = (produtos, de, para) => [...produtos].filter((p) => p.categoria === de).map((p) => ({ ...p, categoria: para }));
+
 // so os produtos que mudam, em copias
 export function juntarTipos(produtos, grupo) {
   const nomes = new Set(grupo.nomes);

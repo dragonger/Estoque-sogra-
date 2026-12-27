@@ -114,3 +114,25 @@ test('juntar e desfazer sem mutar a entrada', () => {
   assert.deepEqual(T.desfazerJuncao(antes, atuais), [P('a', 'creme', { preco: 99 })]);
   assert.equal(atuais.get('a').categoria, 'Cremes');
 });
+
+test('todos os tipos: do app, dos produtos e os criados sem produto, sem repetir', () => {
+  assert.deepEqual(T.todosTipos([P('a', 'Velas'), P('b', 'Cremes'), P('c', '')], ['Bolsas', 'vela', 'bolsa', 'creme', ' ']), [...T.TIPOS_PADRAO, 'Bolsas', 'Velas']);
+  assert.deepEqual(T.todosTipos([]), T.TIPOS_PADRAO);
+});
+
+test('conferir tipo novo', () => {
+  const tem = [...T.TIPOS_PADRAO, 'Bolsas'];
+  assert.deepEqual(T.conferirTipo('  velas   finas ', tem), { nome: 'Velas finas' });
+  assert.deepEqual(T.conferirTipo('óleos', tem), { nome: 'Óleos' });
+  assert.deepEqual(T.conferirTipo('bolsa', tem), { igual: 'Bolsas' });
+  assert.deepEqual(T.conferirTipo('CREME', []), { igual: 'Cremes' });
+  assert.match(T.conferirTipo('  ', tem).erro, /Escreva/);
+  assert.match(T.conferirTipo('kit', tem).erro, /Kits/);
+  assert.equal(T.conferirTipo('a'.repeat(90), tem).nome.length, T.MAX_TIPO);
+});
+
+test('renomear muda so os produtos do tipo, em copias', () => {
+  const ps = [P('a', 'Bolsas', { preco: 5 }), P('b', 'Cremes')];
+  assert.deepEqual(T.renomearTipo(ps, 'Bolsas', 'Bolsas de festa'), [P('a', 'Bolsas de festa', { preco: 5 })]);
+  assert.equal(ps[0].categoria, 'Bolsas');
+});

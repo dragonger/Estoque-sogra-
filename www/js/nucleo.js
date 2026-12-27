@@ -427,6 +427,8 @@ export function validarBackup(b) {
   const kitRuim = (k) => !k || typeof k.id !== 'string' || typeof k.nome !== 'string' || !Array.isArray(k.itens)
     || k.itens.some((i) => !i || typeof i.produtoId !== 'string' || !Number.isInteger(i.qtd) || i.qtd <= 0);
   if (b.kits != null && (!Array.isArray(b.kits) || b.kits.some(kitRuim))) throw new Error('O arquivo de backup está danificado.');
+  // nem os tipos que ela criou
+  if (b.tipos != null && (!Array.isArray(b.tipos) || b.tipos.some((t) => typeof t !== 'string'))) throw new Error('O arquivo de backup está danificado.');
   if (b.operacoes.some((o) => !Array.isArray(o.itens) || !MOTIVOS[o.motivo])) throw new Error('O arquivo de backup está danificado.');
   return b;
 }

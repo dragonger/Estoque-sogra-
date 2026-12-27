@@ -465,6 +465,78 @@ const PARTES = {
     await ir('loja'); await btn('Desligar a loja deste celular').click(); await naFolha('Desligar').click(); await naFolha('Desligar assim mesmo').click(); await ve('Loja desligada.'); await ve('Loja online: ligar');
     const m = chamadas.length; await p.waitForTimeout(2500); await sinc(); assert.equal(chamadas.length, m); assert.equal((await loja('config')).find((v) => v.k === 'loja').v, null); assert.equal((await peds()).length, 5);
   },
+
+  // o teclado encolhe a tela: o campo escolhido fica inteiro entre o topo e a barra de baixo
+  async teclado(novo) {
+    const { p, ir, foto } = await novo(true), CAMPOS = 'input:not([type=file],[type=checkbox],[type=radio]),textarea', ruins = [];
+    const tamanho = async (w, h) => { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(220); };
+    const abre = () => p.evaluate(() => document.querySelectorAll('#tela details').forEach((d) => { d.open = true; }));
+    const vistos = new Set(), escolhe = async (c) => { await c.focus(); assert(await c.evaluate((e) => e === document.activeElement), 'o campo não recebeu o foco'); };
+    const confere = async (onde) => {
+      const r = await p.evaluate(() => { const e = document.activeElement, q = e.getBoundingClientRect(), b = document.querySelector('#barra').getBoundingClientRect(), f = e.closest('#folha');
+        return { campo: e.name || e.id || e.dataset.k || e.tagName, cima: Math.round(q.top), baixo: Math.round(q.bottom), limite: Math.round(f || !b.height ? innerHeight : Math.min(b.top, innerHeight)), abas: document.querySelector('#abas').offsetHeight }; });
+      vistos.add(r.campo); if (r.cima < 0 || r.baixo > r.limite || r.abas) ruins.push(onde + ' ' + JSON.stringify(r));
+    };
+    for (const [w, h, com] of [[390, 844, 500], [320, 640, 330]]) for (const r of ['novo', 'editar/c', 'ditar', 'inicio', 'produtos', 'loja']) {
+      await tamanho(w, h); await ir(r); await abre(); const n = await p.locator('#tela').locator(CAMPOS).count();
+      for (let i = 0; i < n; i++) {
+        const c = p.locator('#tela').locator(CAMPOS).nth(i); if (!await c.isVisible()) continue;
+        await tamanho(w, h); await p.evaluate(() => document.activeElement.blur()); await c.scrollIntoViewIfNeeded(); await escolhe(c); await tamanho(w, com); await confere(`${r} ${w} abrindo`);
+      }
+      // teclado ja aberto: passa de um campo ao outro
+      for (let i = 0; i < n; i++) { const c = p.locator('#tela').locator(CAMPOS).nth(i); if (!await c.isVisible()) continue; await c.evaluate((e) => e.focus({ preventScroll: true })); await p.waitForTimeout(60); await confere(`${r} ${w} trocando`); }
+    }
+    await tamanho(390, 844); await ir('novo'); await abre(); await escolhe(p.locator('[name=detalhes]')); await tamanho(390, 500); await confere('detalhes'); await foto('1-campo');
+    // campo dentro da folha que sobe
+    await tamanho(390, 844); await ir('produto/c'); await p.locator('[data-a=acertar]').first().click(); await p.locator('#folha input').first().focus(); await tamanho(390, 420); await confere('folha'); await foto('2-folha');
+    await tamanho(390, 844); await p.keyboard.press('Escape'); await ir('novo'); await abre(); await escolhe(p.locator('[name=detalhes]')); await tamanho(390, 500); await confere('detalhes');
+    // com o campo a vista, ela rola a tela e nada puxa de volta
+    await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); assert.equal(await p.evaluate(() => scrollY), 0);
+    // fechou o teclado: as abas voltam, mesmo com o campo ainda escolhido
+    await tamanho(390, 844); assert(await p.locator('#abas').isVisible());
+    // tela dividida, sem campo escolhido: as abas ficam
+    await p.evaluate(() => document.activeElement.blur()); await tamanho(390, 420); assert(await p.locator('#abas').isVisible()); await tamanho(390, 844);
+    for (const c of ['codigos', 'nome', 'preco', 'validade', 'detalhes', 'apelidos', 'frase', 'busca', 'q']) assert(vistos.has(c), 'não conferi o campo ' + c);
+    assert(!ruins.length, 'campo tampado:\n' + ruins.join('\n'));
+  },
+
+  // ela cria, muda e apaga tipos de produto
+  async tipos(novo) {
+    const x = await novo(true), { p, ir, btn, naFolha, folha, ve, h1, loja, foto, linha, apertado } = x;
+    const cfg = async () => (await loja('config')).find((v) => v.k === 'tipos')?.v, prod = async (nome) => (await loja('produtos')).find((v) => v.nome === nome);
+    const nomear = async (nome, botao) => { await folha.locator('[name=tipo]').fill(nome); await naFolha(botao).click(); };
+    // no meio do cadastro, sem perder o que ja escreveu
+    await ir('novo'); await p.fill('[name=nome]', 'Bolsa de festa'); await p.fill('[name=preco]', '80'); await btn('Criar tipo').click(); await foto('1-criar');
+    await nomear('  ', 'Criar tipo'); await folha.getByText('Escreva o nome do tipo.').waitFor(); await nomear('kits', 'Criar tipo'); await folha.getByText('Kits já têm lugar').waitFor(); await foto('2-erro');
+    await nomear('bolsas', 'Criar tipo'); await ve('Tipo Bolsas criado.'); assert.deepEqual([await p.inputValue('[name=categoria]'), await p.inputValue('[name=nome]'), await p.inputValue('[name=preco]')], ['Bolsas', 'Bolsa de festa', '80']);
+    assert.equal(await p.locator('#tiposF .on').innerText(), 'Bolsas'); assert.deepEqual(await cfg(), ['Bolsas']); await foto('3-cadastro');
+    // desistir nao muda nada; o que esta no campo vira sugestao; repetido usa o que existe
+    await btn('Criar tipo').click(); await naFolha('Cancelar').click(); assert.equal(await p.inputValue('[name=categoria]'), 'Bolsas');
+    await p.fill('[name=categoria]', 'bolsa'); await btn('Criar tipo').click(); assert.equal(await folha.locator('[name=tipo]').inputValue(), 'bolsa'); await naFolha('Criar tipo').click(); await ve('Você já tem o tipo Bolsas.'); assert.equal(await p.inputValue('[name=categoria]'), 'Bolsas');
+    await btn('Salvar produto').click(); await h1('Bolsa de festa'); assert.equal((await prod('Bolsa de festa')).categoria, 'Bolsas');
+    // escrito direto no campo tambem fica criado
+    await ir('novo'); await p.fill('[name=nome]', 'Vela'); await p.fill('[name=categoria]', 'Velas'); await btn('Salvar produto').click(); await h1('Vela'); assert.deepEqual(await cfg(), ['Bolsas', 'Velas']);
+    // tela dos tipos
+    await ir('produtos'); await btn('Tipos de produto').click(); await h1('Tipos de produto'); await btn('Criar tipo').click(); await nomear('Relógios', 'Criar tipo'); await linha('Relógios').waitFor(); await foto('4-tipos');
+    assert.equal(await p.locator('#tela button.rg', { hasText: 'Cremes' }).count(), 0);
+    await linha('Bolsas').click(); await ve('Para apagar este tipo'); assert.equal(await naFolha('Apagar tipo').count(), 0); await foto('5-mudar');
+    await nomear('creme', 'Salvar nome'); await folha.getByText('Você já tem o tipo Cremes.').waitFor(); await nomear('Bolsas e carteiras', 'Salvar nome'); await ve('Agora é Bolsas e carteiras, em 1 produto.');
+    assert.equal((await prod('Bolsa de festa')).categoria, 'Bolsas e carteiras'); assert.equal((await prod('Bolsa de festa')).preco, 8000); assert.deepEqual((await cfg()).sort(), ['Bolsas e carteiras', 'Relógios', 'Velas']);
+    await linha('Bolsas e carteiras').click(); await naFolha('Ver o produto').click(); await h1('Produtos'); assert.deepEqual(await p.locator('#res b.t').allTextContents(), ['Bolsa de festa']);
+    // apagar sem produto, com volta
+    await ir('tipos'); await linha('Relógios').click(); await naFolha('Apagar tipo').click(); await ve('Tipo Relógios apagado.'); assert(!(await cfg()).includes('Relógios')); await p.locator('#aviso button').click(); await linha('Relógios').waitFor();
+    // vai no backup; backup antigo, sem tipos, nao apaga os dela
+    await ir('mais'); const [d] = await Promise.all([p.waitForEvent('download'), btn('Fazer backup agora').click()]); const arq = x.foto.pasta + 'b.json'; await d.saveAs(arq);
+    const b = JSON.parse(fs.readFileSync(arq, 'utf8')); assert(b.tipos.includes('Relógios')); const { tipos, ...velho } = b; fs.writeFileSync(arq + '2.json', JSON.stringify(velho));
+    await ir('tipos'); await linha('Relógios').click(); await naFolha('Apagar tipo').click(); await ve('Tipo Relógios apagado.');
+    await ir('mais'); await p.setInputFiles('#arqB', arq); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert((await cfg()).includes('Relógios'));
+    await ir('mais'); await p.setInputFiles('#arqB', arq + '2.json'); await naFolha('Recuperar').click(); await p.waitForTimeout(300); assert((await cfg()).includes('Relógios'));
+    await ir('editar/' + (await prod('Vela')).id); assert(await p.locator('#tiposF', { hasText: 'Relógios' }).count());
+    await apertado(['tipos', 'produtos', 'novo']);
+    // o campo da folha fica acima do teclado
+    await ir('tipos'); await linha('Bolsas').click(); await p.setViewportSize({ width: 390, height: 430 }); await p.waitForTimeout(250);
+    const r = await folha.locator('[name=tipo]').evaluate((e) => { const q = e.getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight; }); assert(r, 'campo do tipo tampado'); await foto('6-teclado');
+  },
 };
 
 (async () => {

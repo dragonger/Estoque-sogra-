@@ -12,6 +12,7 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Novo na 1.5: **loja online**. As clientes escolhem pelo link, ela aprova tudo, uma parte ou recusa, e só então a cliente pode pagar por Pix ou cartão. Sem a loja ligada, o app não usa a internet.
 - Novo na 1.6: **lista de compras** que calcula quanto comprar pelo ritmo de vendas e vai pronta para o WhatsApp; foto grande sem mostrar custo e imagem com nome e preço para mandar à cliente; "Cadastrar parecido" para outra cor ou tamanho; escanear a caixa inteira e cadastrar as novidades depois; tipos e marcas sem repetição ("creme" vira "Cremes"); "Tirar sem vender" pede o motivo; "Não vou repor" deixa peça única fora da lista; botão de WhatsApp na ficha da cliente.
 - Novo na 1.7: **cores e tamanhos** do mesmo modelo, cada um com o seu estoque, num cartão só na loja; resposta completa do pedido pronta para o WhatsApp; dia combinado da entrega e aviso de reserva fora do prazo; "Pediram e não tinha" na lista de compras; "Quem chamar para repor" creme e perfume; clientes por tempo sem comprar; detalhes da peça e textos de retirada e entrega na loja; a foto para a cliente leva o link da peça.
+- Novo na 1.8: **tipos de produto** criados por ela, no meio do cadastro ou em Produtos › Tipos de produto, onde também muda o nome e apaga; vão no backup. O teclado não cobre mais o campo.
 - Tela **Resultado**: quanto vendeu e o lucro por mês, ano ou desde o começo, gráfico mês a mês, produtos mais vendidos (por quantidade ou por lucro), quem mais comprou e produtos parados há mais de 2 meses.
 - Validade por lote (sai primeiro o que vence antes), aviso de estoque baixo e de vencimento.
 - Histórico com desfazer, fotos e backup em arquivo.
@@ -37,7 +38,7 @@ O mesmo código pode estar em mais de um produto (etiqueta de joia): nesse caso 
 - `www/js/reposicao.js`: conta da lista de compras. `www/js/telas-compras.js`: a tela. `www/js/telas-foto.js`: foto grande e imagem para a cliente. `www/js/tipos.js`: tipos e marcas equivalentes. `www/js/modelos.js`: cores e tamanhos.
 - `www/js/mensagens.js`: textos do WhatsApp nos pedidos. `www/js/clientes.js` e `www/js/telas-clientes.js`: quem chamar para repor.
 - `servidor/`: a loja (Cloudflare Worker e D1) e a página da cliente. Como pôr no ar: [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
-- `www/js/banco.js`: dados no celular (IndexedDB). `www/js/app.js`: telas. `www/js/nativo.js`: ponte com o Android.
+- `www/js/banco.js`: dados no celular (IndexedDB). `www/js/app.js`: telas. `www/js/nativo.js`: ponte com o Android. `www/js/telas-tipos.js`: tipos de produto. `www/js/teclado.js`: mantém o campo à vista com o teclado aberto.
 - `android/app/src/main/java/`: leitor (CameraX + ML Kit), voz (`SpeechRecognizer`) e envio do backup.
 
 ## Testar
@@ -59,6 +60,7 @@ O arquivo sai em `android/app/build/outputs/apk/release/`. A cada versão nova, 
 **Chave de assinatura:** fica em `assinatura/` (`meu-estoque.keystore` e `senha.txt`), fora do Git. Guarde uma cópia segura. Sem ela não dá para atualizar o app por cima, e desinstalar apaga os dados.
 
 ## Falta testar em um celular de verdade
+
 - Leitura das etiquetas reais, principalmente as pequenas de joia.
 - Voz com e sem internet. Sem internet, o português precisa estar baixado no Android; no Android 12 ou mais novo o app tenta primeiro a voz do próprio aparelho.
 - Enviar o backup ao Google Drive ou WhatsApp e recuperar.
