@@ -29,9 +29,12 @@ async function faltam(bd, copia) {
 }
 
 async function situacao(bd, c) {
-  // um ponto por dia (de Brasilia): o ultimo envio completo daquele dia
-  const { results } = await bd.prepare("SELECT MAX(seq) AS seq, MAX(quando) AS quando FROM envios WHERE copia = ? AND completo = 1 GROUP BY date(quando, '-3 hours') ORDER BY seq DESC").bind(c.id).all();
-  return json({ nome: c.nome, aparelho: c.aparelho, aparelhoNome: c.aparelho_nome, numero: c.numero, seq: c.seq, pontos: results, faltam: await faltam(bd, c.id) });
+  // um ponto por dia (de Brasilia): o ultimo envio completo daquele dia. E o que valia antes de cada troca grande
+  const { results } = await bd.prepare(`SELECT seq, quando FROM envios WHERE copia = ?1 AND completo = 1
+    AND (guardar = 1 OR seq IN (SELECT MAX(seq) FROM envios WHERE copia = ?1 AND completo = 1 GROUP BY date(quando, '-3 hours'))) ORDER BY seq DESC`).bind(c.id).all();
+  // o primeiro envio parou no meio: melhor do que nada, se aquele celular quebrou
+  const parcial = results.length ? null : await bd.prepare('SELECT seq, quando FROM envios WHERE copia = ? ORDER BY seq DESC LIMIT 1').bind(c.id).first();
+  return json({ nome: c.nome, aparelho: c.aparelho, aparelhoNome: c.aparelho_nome, numero: c.numero, resumo: c.resumo, seq: c.seq, pontos: results, parcial, faltam: await faltam(bd, c.id) });
 }
 
 async function trocarAparelho(bd, req, c) {
@@ -70,7 +73,7 @@ async function conferirMudanca(m, vistos) {
 
 async function receber(bd, req, c, agora) {
   const bytes = await corpo(req, MAX_CORPO), v = ler(bytes);
-  exigir(typeof v.aparelho === 'string' && APARELHO.test(v.aparelho) && Number.isSafeInteger(v.numero) && v.numero > 0 && typeof v.completo === 'boolean', 400, 'dados');
+  exigir(typeof v.aparelho === 'string' && APARELHO.test(v.aparelho) && Number.isSafeInteger(v.numero) && v.numero > 0 && typeof v.completo === 'boolean' && [undefined, true, false].includes(v.guardar), 400, 'dados');
   exigir(Array.isArray(v.mudancas) && v.mudancas.length <= MAX_MUDANCAS, 400, 'dados');
   exigir(bytes.length <= MAX_ENVIO || v.mudancas.length === 1, 413, 'grande');
   const vistos = new Set(), linhas = [];
@@ -81,6 +84,7 @@ async function receber(bd, req, c, agora) {
   const NOVAS = "SELECT c.id AS copia, c.seq AS seq, json_extract(j.value, '$[0]') AS tipo, json_extract(j.value, '$[1]') AS id, json_extract(j.value, '$[2]') AS dados, json_extract(j.value, '$[3]') AS hash FROM copias c CROSS JOIN json_each(?1) j WHERE c.id = ?2 AND c.envio = ?3";
   await bd.batch([
     bd.prepare('UPDATE copias SET seq = seq + 1, numero = ?1, resumo = ?2, envio = ?3 WHERE id = ?4 AND aparelho = ?5 AND numero < ?1').bind(v.numero, resumo, envio, c.id, v.aparelho),
+    bd.prepare('UPDATE envios SET guardar = 1 WHERE ?1 = 1 AND copia = ?2 AND seq = (SELECT MAX(seq) FROM envios WHERE copia = ?2 AND completo = 1) AND EXISTS (SELECT 1 FROM copias WHERE id = ?2 AND envio = ?3)').bind(v.guardar ? 1 : 0, c.id, envio),
     bd.prepare('INSERT INTO envios (copia, seq, quando, completo) SELECT id, seq, ?1, ?2 FROM copias WHERE id = ?3 AND envio = ?4').bind(agora.toISOString(), v.completo ? 1 : 0, c.id, envio),
     bd.prepare(`INSERT INTO anteriores (copia, tipo, id, dados, seq, ate) SELECT r.copia, r.tipo, r.id, r.dados, r.seq, n.seq FROM (${NOVAS}) n
       CROSS JOIN registros r ON r.copia = n.copia AND r.tipo = n.tipo AND r.id = n.id WHERE r.hash <> n.hash`).bind(lista, c.id, envio),
@@ -107,7 +111,7 @@ function lerCursor(t) { const i = t.indexOf('/'); exigir(t === '' || i > 0, 400,
 async function baixar(bd, c, pedido, depois) {
   exigir(/^\d{1,15}$/.test(pedido), 400, 'dados');
   const seq = Number(pedido), [tipo, id] = lerCursor(depois);
-  exigir(await bd.prepare('SELECT 1 AS tem FROM envios WHERE copia = ? AND seq = ? AND completo = 1').bind(c.id, seq).first(), 404, 'ponto');
+  exigir(await bd.prepare('SELECT 1 AS tem FROM envios WHERE copia = ?1 AND seq = ?2 AND (completo = 1 OR NOT EXISTS (SELECT 1 FROM envios WHERE copia = ?1 AND completo = 1))').bind(c.id, seq).first(), 404, 'ponto');
   const { results } = await bd.prepare(`SELECT tipo, id, dados FROM (
       SELECT tipo, id, dados FROM registros WHERE copia = ?1 AND seq <= ?2
       UNION ALL SELECT tipo, id, dados FROM anteriores WHERE copia = ?1 AND seq <= ?2 AND ate > ?2)

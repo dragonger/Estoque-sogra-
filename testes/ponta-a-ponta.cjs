@@ -133,6 +133,10 @@ const passeioEm = (onde, w, a, letra, tirar) => async (novo) => {
     await p.route('https://loja.exemplo/**', (q) => q.abort()); await ir('loja'); await p.reload(); await h1('Minha loja'); assert.equal(await p.locator('.ajuda').count(), 0);
     await por('config', [{ k: 'loja', v: { url: 'https://loja.exemplo', slug: 'rosa', chave: 'x', aberta: true, nome: 'Loja', vendedora: 'Rosa', whatsapp: '11988887777', ocultos: [], podePagar: true, pagarOnline: true } }]);
     for (const r of ['loja', 'pedidos']) await passo(r);
+    // backup online ligado e em dia, tambem fingido
+    await p.route('https://backup.exemplo/**', (q) => q.abort());
+    await por('config', [{ k: 'backup', v: { url: 'https://backup.exemplo', slug: 'joana', chave: 'x', nome: 'Joana', aparelho: 'a', numero: 1, desde: new Date().toISOString(), quando: new Date().toISOString(), parado: null } }]);
+    for (const r of ['copia', 'mais']) await passo(r);
     assert(!ruins.length, 'baloes:\n' + ruins.join('\n'));
     const faltam = await p.evaluate(async (v) => { const { ROTEIRO } = await import('/js/roteiro.js'); return Object.entries(ROTEIRO).flatMap(([t, l]) => l.map((x) => t + '.' + x[0])).filter((i) => !v.includes(i) && i !== 'inicio.primeiro'); }, [...vistos]);
     assert(!faltam.length, 'passos que nunca apareceram: ' + faltam.join(', '));
@@ -875,6 +879,173 @@ const PARTES = {
     // trocar de tela com o balao aberto fecha o balao
     await p.locator('.ajuda').click(); await ir('vendas'); await h1('Resultado'); assert(!(await tut.isVisible())); assert.equal(await p.evaluate(() => document.querySelector('#tela').inert), false);
     await apertado(['inicio', 'mais', 'produto/b', 'foto/b', 'pedidos']);
+  },
+  // backup online: envia o que mudou, aguenta internet ruim e volta tudo num celular novo
+  async copia(novo) {
+    const { ligarBackup } = await import('./servidor-local.mjs'), s = ligarBackup();
+    // rede: 'ok', 'cair' (nao chega) ou 'perder' (chega, mas a resposta se perde)
+    const rede = { como: 'ok', antes: null, envios: [] };
+    const ligarRede = (p) => p.route('https://backup.teste/**', async (rota) => {
+      const q = rota.request();
+      try {
+        const como = typeof rede.como === 'function' ? rede.como(q) : rede.como;
+        if (como === 'cair') return await rota.abort('internetdisconnected');
+        await rede.antes?.(q);
+        const r = await s.fetch(new Request(q.url(), { method: q.method(), headers: await q.allHeaders(), body: q.postDataBuffer() ?? undefined }));
+        if (q.url().endsWith('/envio')) rede.envios.push([r.status, q.postDataJSON()]);
+        if (como === 'perder') return await rota.abort('connectionreset');
+        await rota.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+      } catch (e) { if (!/closed|handled|disposed/.test(e.message)) throw e; } // o app desistiu deste pedido
+    });
+    const x = await novo(true);
+    const { p, ir, btn, naFolha, ve, h1, loja, por, foto, apertado } = x;
+    await ligarRede(p);
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGO8I6T2n4GBgYGJAQrgDAAjtQGbOZ7E7QAAAABJRU5ErkJggg==';
+    await por('produtos', [{ ...(await loja('produtos')).find((v) => v.id === 'c'), temFoto: true }]); await por('fotos', [{ k: 'c', v: png }]);
+    await por('clientes', [{ id: 'r', nome: 'Rosa', telefone: '11988887777', obs: '' }]); await por('config', [{ k: 'tipos', v: ['Bolsas'] }]);
+    await por('operacoes', Array.from({ length: 230 }, (_, i) => ({ id: 'o' + i, tipo: 'saida', motivo: 'venda', data: new Date(Date.now() - 864e5 - i * 6e4).toISOString(), clienteId: 'r', clienteNome: 'Rosa', itens: [{ produtoId: 'c', nome: 'Creme para mãos', qtd: 1, valor: 2590, custo: 1300 }] })));
+    await p.reload(); await p.waitForSelector('.grade');
+
+    const LISTAS = ['produtos', 'clientes', 'operacoes', 'kits', 'pedidos'];
+    const daqui = async (y = x) => {
+      const t = {};
+      for (const l of LISTAS) for (const v of await y.loja(l)) t[`${l}/${v.id}`] = JSON.stringify(v);
+      for (const v of await y.loja('config')) if (['tipos', 'marcas', 'tiposSeparados'].includes(v.k)) t['config/' + v.k] = JSON.stringify(v.v);
+      for (const v of await y.loja('fotos')) t['fotos/' + v.k] = require('crypto').createHash('sha256').update(Buffer.from(v.v.split(',')[1], 'base64')).digest('hex');
+      return t;
+    };
+    const dela = () => Object.fromEntries(s.sql.prepare('SELECT tipo, id, dados FROM registros WHERE dados IS NOT NULL').all().map((r) => [`${r.tipo}/${r.id}`, r.tipo === 'fotos' ? JSON.parse(r.dados).hash : r.dados]));
+    const igual = async (y) => assert.deepEqual(dela(), await daqui(y));
+    const cfg = async (y = x) => (await y.loja('config')).find((v) => v.k === 'backup')?.v;
+    const enviar = (y = x) => y.p.evaluate(() => import('./js/copia.js').then(async (m) => { await m.enviarAgora(); return m.situacao.como; }));
+    const gravar = (g, y = x) => y.p.evaluate((g) => import('./js/banco.js').then((m) => m.gravar(g)), g);
+    const pontos = () => s.sql.prepare('SELECT COUNT(*) AS n FROM envios WHERE completo = 1').get().n;
+
+    // desligado: nada na rede e nada na fila
+    await gravar({ clientes: [{ id: 'z', nome: 'Zilda', telefone: '', obs: '' }] }); assert.deepEqual(await loja('pendentes'), []);
+    await ir('mais'); await foto('01-desligado'); await btn('Ligar o backup online').click(); await h1('Backup online'); await foto('02-ligar');
+    await btn('Ligar').click(); await ve('Cole o código do backup.');
+    await p.fill('[name=codigo]', 'https://backup.teste/#joana'); await btn('Ligar').click(); await ve('Esse código não está certo');
+    await p.fill('[name=codigo]', s.codigo.replace(/cd/g, 'ab')); await btn('Ligar').click(); await ve('O backup não aceitou esse código');
+    rede.como = 'cair'; await p.fill('[name=codigo]', s.codigo); await btn('Ligar').click(); await ve('Veja se a internet está ligada'); assert.equal(await cfg(), undefined);
+
+    // a primeira vez manda tudo, em partes, e so a ultima vira ponto
+    rede.como = 'ok'; await btn('Ligar').click(); await ve('Tudo guardado.'); await enviar(); await igual(); await foto('03-ligado');
+    assert.equal(pontos(), 1); assert(rede.envios.length >= 4); assert(rede.envios.every(([st, c]) => st === 200 && c.mudancas.length <= 100 && JSON.stringify(c).length <= 150000));
+    assert(!JSON.stringify(rede.envios).includes('cdcd')); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM imagens').get().n, 1);
+
+    // so o que mudou, e uma venda de verdade: a baixa no estoque e a venda no mesmo envio
+    rede.envios.length = 0; await ir('inicio'); await x.tile('Batom vermelho').click(); await p.locator('.sacola-bar').click(); await x.concluir(); await enviar(); await igual();
+    assert.equal(rede.envios.length, 1); assert.deepEqual(rede.envios[0][1].mudancas.map((m) => m.tipo).sort(), ['operacoes', 'produtos']); assert.equal(rede.envios[0][1].completo, true);
+
+    // sem internet o app segue; fechar e abrir nao perde a fila
+    rede.como = 'cair'; await gravar({ clientes: [{ id: 'l', nome: 'Lia', telefone: '', obs: '' }], apagarProdutos: ['c'] }); assert.equal(await enviar(), 'semRede');
+    await ir('copia'); await ve('Sem internet.'); await foto('04-sem-internet'); await p.reload(); await h1('Backup online'); assert.equal((await loja('pendentes')).length, 3);
+    rede.como = 'ok'; await btn('Enviar agora').click(); await ve('Tudo guardado.'); await enviar(); await igual(); assert.equal(dela()['fotos/c'], undefined);
+
+    // mudou enquanto enviava: a mudanca nova continua na fila
+    rede.antes = async (q) => { if (q.url().endsWith('/envio')) { rede.antes = null; await gravar({ clientes: [{ id: 'l', nome: 'Lia Maria', telefone: '', obs: '' }] }); } };
+    await gravar({ clientes: [{ id: 'l', nome: 'Lia M', telefone: '', obs: '' }] }); await enviar(); await enviar(); assert(dela()['clientes/l'].includes('Lia Maria')); await igual(); assert.deepEqual(await loja('pendentes'), []);
+
+    // um registro que o servidor recusa nao segura os outros, e o dia nao vira ponto
+    const antesPontos = pontos(); await gravar({ clientes: [{ id: 'ruim', nome: 'x'.repeat(400001), telefone: '', obs: '' }, { id: 'a\nb', nome: 'Id ruim', telefone: '', obs: '' }, { id: 'bom', nome: 'Bia', telefone: '', obs: '' }] });
+    await enviar(); assert(dela()['clientes/bom'] && !dela()['clientes/ruim']); assert.equal(pontos(), antesPontos); await ve('2 registros não couberam'); await foto('05-ruim'); rede.envios.length = 0; await enviar(); assert.equal(rede.envios.length, 0);
+    await gravar({ apagarClientes: ['ruim', 'a\nb'] }); await enviar();
+    await igual(); assert.deepEqual(await loja('pendentes'), []); await ve('Tudo guardado.'); assert.equal(pontos(), antesPontos + 1);
+
+    // 200 passos com internet ruim: termina igual, e sem numero repetido
+    let semente = 11; const sorte = (n) => { semente = (semente * 48271) % 2147483647; return semente % n; };
+    rede.como = () => ['ok', 'ok', 'cair', 'perder'][sorte(4)];
+    for (let k = 0; k < 200; k++) {
+      const id = 'v' + sorte(12), c = { id, nome: 'N' + k, telefone: '', obs: '' };
+      await gravar(sorte(4) ? { clientes: [c], ...(sorte(3) ? {} : { fotos: { b: sorte(2) ? png : null } }) } : { apagarClientes: [id] });
+      if (!sorte(3)) await enviar();
+    }
+    rede.como = 'ok'; await enviar(); await enviar(); await igual(); assert.deepEqual(await loja('pendentes'), []); assert.equal((await cfg()).parado, null);
+
+    // backup em arquivo recuperado por cima: apagar muita coisa espera ela confirmar
+    const cheio = await p.evaluate(() => import('./js/banco.js').then((m) => m.exportar()));
+    await p.evaluate((b) => import('./js/banco.js').then((m) => m.restaurar({ ...b, operacoes: b.operacoes.slice(0, 5) })), cheio); await enviar();
+    await ir('copia'); await ve('O backup espera a sua resposta.'); assert(Object.keys(dela()).length > 200); await foto('06-apagar');
+    await btn('Enviar como está neste celular').click(); await foto('07-confirma'); await naFolha('Enviar').click(); await ve('Tudo guardado.'); await enviar(); await igual();
+
+    // celular novo e vazio: acha o backup, nao envia nada sozinho, e traz tudo
+    const c2 = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, locale: 'pt-BR', userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-A146M Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36' }), q = await c2.newPage();
+    q.setDefaultTimeout(6000); q.on('pageerror', (e) => x.erros.push('novo: ' + e.message)); await q.addInitScript(() => { try { localStorage.tutorial = '{"auto":false}'; } catch { /* about:blank */ } }); await ligarRede(q);
+    const y = { p: q, loja: (n) => q.evaluate((n) => import('./js/banco.js').then((m) => m.lerTudo(n)), n) }, qb = (n) => q.locator('#tela,#base,#folha').getByRole('button', { name: n, exact: true }).first(), qv = (t) => q.getByText(t).first().waitFor();
+    const guardado = dela(), ligarNovo = async () => { await q.goto(x.U + '#/copia'); await q.fill('[name=codigo]', s.codigo); await qb('Ligar').click(); };
+    await ligarNovo(); await qv('Achei um backup'); await q.waitForTimeout(300); assert.deepEqual(dela(), guardado); await q.screenshot({ path: x.foto.pasta + '08-achei.png' });
+    // desistir no meio: nada muda aqui nem la
+    let soltar; const preso = new Promise((ok) => { soltar = ok; }); rede.antes = (r) => (r.url().includes('/pontos/') ? preso : null);
+    await qb('Trazer o backup para este celular').click(); await qv('Baixando os dados'); await q.screenshot({ path: x.foto.pasta + '09-baixando.png' }); await q.getByRole('button', { name: 'Desistir' }).click(); await qv('Achei um backup'); soltar(); rede.antes = null;
+    assert.deepEqual([await y.loja('produtos'), await cfg(y)], [[], undefined]); assert.equal((await enviar()), 'ok');
+    // o celular antigo vende enquanto o novo baixa: a venda vem junto
+    let uma = true; rede.antes = async (r) => { if (uma && r.url().includes('/pontos/')) { uma = false; await gravar({ clientes: [{ id: 'tarde', nome: 'Chegou tarde', telefone: '', obs: '' }] }); await enviar(); } };
+    await qb('Trazer o backup para este celular').click(); await qv('Backup recuperado.'); rede.antes = null; await enviar(y); assert((await y.loja('clientes')).some((v) => v.id === 'tarde')); await igual(y); assert.equal((await y.loja('produtos')).length, 3);
+    await q.goto(x.U + '#/produtos'); await qv('Batom vermelho');
+
+    // o antigo para de enviar e avisa
+    await gravar({ clientes: [{ id: 'velho', nome: 'Velho', telefone: '', obs: '' }] }); await enviar(); assert.equal(dela()['clientes/velho'], undefined); assert.equal((await cfg()).parado, 'aparelho');
+    await ir('copia'); await ve('Outro celular (SM-A146M) está enviando agora'); await foto('10-outro'); await ir('mais'); await ve('O backup parou neste celular.'); await foto('11-mais');
+    await ir('copia'); await btn('Escolher o que vale').click(); await ve('Achei um backup'); await foto('12-escolher'); await btn('Ficar com o que está neste celular').click(); await naFolha('Ficar com este').click(); await ve('Tudo guardado.'); await enviar(); await igual(); assert(dela()['clientes/velho']);
+
+    // voltar a um dia: vale o de la, e o backup passa a ser igual
+    s.sql.exec("UPDATE envios SET guardar = 0, quando = '2026-01-10T15:00:00.000Z' WHERE seq < (SELECT MAX(seq) FROM envios WHERE completo = 1)");
+    await gravar({ apagarClientes: ['velho'] }); await enviar(); assert.equal(dela()['clientes/velho'], undefined);
+    await btn('Ver os dias guardados').click(); await h1('Backup online'); await ve('Voltar a qual dia?'); await foto('13-dias'); assert.equal(await p.locator('[data-a=recuperarDia]').count(), 2); await btn('Fechar a lista').click(); await ve('Voltar a outro dia');
+
+    // copia velha do proprio celular (o Android restaura o app num aparelho novo): nao passa por cima do que e mais novo
+    const velha = await loja('config'); await gravar({ clientes: [{ id: 'n1', nome: 'Nova 1', telefone: '', obs: '' }] }); await enviar(); await gravar({ clientes: [{ id: 'n1', nome: 'Nova 2', telefone: '', obs: '' }] }); await enviar();
+    await por('config', velha); await p.reload(); await h1('Backup online'); await gravar({ apagarClientes: ['n1'] }); await enviar(); assert.equal((await cfg()).parado, 'antigo'); assert(dela()['clientes/n1'].includes('Nova 2')); await ir('copia'); await ve('O que está no backup é mais novo'); await foto('14-antigo');
+    await btn('Escolher o que vale').click(); await btn('Trazer o backup para este celular').click(); await naFolha('Trazer o backup').click(); await ve('Backup recuperado.'); await enviar(); await igual(); assert((await loja('clientes')).some((v) => v.nome === 'Nova 2'));
+    await ir('mais'); await btn('Desfazer a última recuperação').click(); await naFolha('Voltar ao que era').click(); await ve('voltou ao que era antes'); await enviar(); await igual();
+
+    // codigo trocado: avisa, aceita o novo e continua de onde parou
+    const { chave_hash } = s.sql.prepare('SELECT chave_hash FROM copias').get(); s.sql.exec("UPDATE copias SET chave_hash = 'x'"); await gravar({ clientes: [{ id: 'n2', nome: 'N2', telefone: '', obs: '' }] }); await enviar(); await ir('copia'); await ve('não vale mais'); await foto('15-chave'); await ir('inicio'); await ve('O backup online parou');
+    s.sql.prepare('UPDATE copias SET chave_hash = ?').run(chave_hash); await ir('copia'); await btn('Colar o código novo').click(); await p.fill('[name=codigo]', s.codigo); await btn('Ligar').click(); await ve('Tudo guardado.'); await enviar(); await igual();
+    // desligar e ligar de novo no mesmo celular: nao pergunta nada
+    await btn('Desligar o backup deste celular').click(); await naFolha('Desligar').click(); await ve('Backup online desligado.'); await gravar({ clientes: [{ id: 'n3', nome: 'N3', telefone: '', obs: '' }] }); assert.deepEqual(await loja('pendentes'), []);
+    await p.fill('[name=codigo]', s.codigo); await btn('Ligar').click(); await ve('Tudo guardado.'); await enviar(); await igual(); assert(dela()['clientes/n3']);
+
+    // ---- o que a revisao achou ----
+    const cartao = () => p.locator('#situacaoCopia').innerText(), por1 = (id, nome = id) => gravar({ clientes: [{ id, nome, telefone: '', obs: '' }] });
+    // a rede cai e volta sem nada para enviar: o aviso sai sozinho
+    await ir('copia'); await p.context().setOffline(true); await ve('Sem internet.'); await p.context().setOffline(false); await ve('Tudo guardado.');
+    // enquanto ha algo por enviar ou comparar, nunca diz que esta tudo guardado
+    rede.como = 'cair'; await por1('w1'); await p.waitForTimeout(60); assert(!/Tudo guardado/.test(await cartao())); await enviar(); assert(!/Tudo guardado/.test(await cartao())); rede.como = 'ok'; await enviar(); await ve('Tudo guardado.');
+    let solta; const presa = new Promise((ok) => { solta = ok; }); rede.antes = (r) => (r.url().includes('/resumos') ? presa : null);
+    const tudoB = await p.evaluate(() => import('./js/banco.js').then((m) => m.exportar())); await p.evaluate((b) => import('./js/banco.js').then((m) => m.restaurar(b)), tudoB); await p.waitForTimeout(150); assert(!/Tudo guardado/.test(await cartao())); solta(); rede.antes = null; await ve('Tudo guardado.');
+    // uma semana sem mudar nada nao e backup parado
+    await gravar({ config: { backup: { ...await cfg(), quando: new Date(Date.now() - 9 * 864e5).toISOString() } } }); await ir('inicio'); assert.equal(await p.getByText('sem enviar há').count(), 0);
+    // copia velha que tentou varias vezes sem rede: o numero subiu, mas os dados continuam velhos
+    const velha2 = await loja('config'); await por1('n4', 'Ana v1'); await enviar(); await por1('n4', 'Ana v2'); await enviar();
+    await por('config', velha2); await por('clientes', [{ id: 'n4', nome: 'Ana velha', telefone: '', obs: '' }]); await p.reload(); await p.waitForSelector('.grade'); await enviar(); assert.equal((await cfg()).parado, 'antigo'); // ja ao abrir, sem mudar nada
+    await por('config', velha2); await p.reload(); rede.como = 'cair'; await p.waitForSelector('.grade'); await por1('n4', 'Ana mexida'); for (let k = 0; k < 6; k++) await enviar(); rede.como = 'ok'; await enviar(); assert.equal((await cfg()).parado, 'antigo'); assert(dela()['clientes/n4'].includes('Ana v2'));
+    await ir('copia'); await btn('Escolher o que vale').click(); await ve('Achei um backup'); assert(dela()['clientes/n4'].includes('Ana v2'));
+    // voltar do Android enquanto baixa: desiste e nada muda
+    rede.antes = (r) => (r.url().includes('/pontos/') ? new Promise((ok) => setTimeout(ok, 700)) : null); await btn('Trazer o backup para este celular').click(); await naFolha('Trazer o backup').click(); await ve('Baixando os dados'); await ir('clientes'); await p.locator('#espera').waitFor({ state: 'detached' }); rede.antes = null; assert((await loja('clientes')).some((v) => v.nome === 'Ana mexida')); await p.waitForTimeout(800);
+    // a resposta da troca se perde: nao culpa um "outro celular"
+    await ir('copia'); await btn('Escolher o que vale').click(); rede.como = (r) => (r.url().endsWith('/aparelho') ? 'perder' : 'ok'); await btn('Trazer o backup para este celular').click(); await naFolha('Trazer o backup').click(); await ve('Veja se a internet está ligada'); rede.como = 'ok'; assert.equal(await p.getByText('O outro celular ainda funciona?').count(), 0);
+    await btn('Trazer o backup para este celular').click(); await naFolha('Trazer o backup').click(); await ve('Backup recuperado.'); await enviar(); await igual(); assert((await loja('clientes')).some((v) => v.nome === 'Ana v2'));
+    // recuperou o arquivo errado e desfez: o backup volta a andar sozinho
+    const bom = await p.evaluate(() => import('./js/banco.js').then((m) => m.exportar())), muitos = { clientes: Array.from({ length: 30 }, (_, i) => ({ id: 'm' + i, nome: 'M' + i, telefone: '', obs: '' })) }; await gravar(muitos); await enviar();
+    await p.evaluate((b) => import('./js/banco.js').then(async (m) => m.restaurar(b, { antes: await m.exportar() })), bom); await enviar(); assert.equal((await cfg()).parado, 'apagar'); await ir('mais'); await btn('Desfazer a última recuperação').click(); await naFolha('Voltar ao que era').click(); await ve('voltou ao que era antes'); await enviar(); assert.equal((await cfg()).parado, null); await igual();
+    // o outro celular envia enquanto ela escolhe: mostra de novo e a segunda vez funciona. O que ele tinha hoje continua na lista de dias
+    await q.goto(x.U + '#/copia'); await q.reload(); await qv('O backup parou neste celular.'); await qb('Escolher o que vale').click(); await qv('Achei um backup'); await por1('hoje', 'Venda de hoje'); await enviar(); assert(dela()['clientes/hoje']);
+    await qb('Ficar com o que está neste celular').click(); await por1('hoje2'); await enviar(); await qb('Ficar com este').click(); await qv('acabou de enviar algo'); await qb('Ficar com o que está neste celular').click(); await qb('Ficar com este').click(); await qv('Tudo guardado.'); await enviar(y); await igual(y); assert.equal(dela()['clientes/hoje'], undefined);
+    await qb('Ver os dias guardados').click(); await qv('Voltar a qual dia?'); await q.locator('[data-a=recuperarDia]').nth(1).click(); await qb('Trazer o backup').click(); await qv('Backup recuperado.'); assert((await y.loja('clientes')).some((v) => v.nome === 'Venda de hoje')); await enviar(y); await igual(y);
+    // devolve o envio a este celular
+    await ir('copia'); await p.reload(); await btn('Escolher o que vale').click(); await btn('Trazer o backup para este celular').click(); await naFolha('Trazer o backup').click(); await ve('Backup recuperado.'); await enviar(); await igual();
+    // primeiro envio pela metade e o outro celular quebrou: da para trazer o que chegou
+    s.sql.exec('UPDATE envios SET completo = 0'); const c3 = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, locale: 'pt-BR' }), w = await c3.newPage(); w.setDefaultTimeout(6000); await w.addInitScript(() => { try { localStorage.tutorial = '{"auto":false}'; } catch { /* about:blank */ } }); await ligarRede(w);
+    await w.goto(x.U + '#/copia'); await w.fill('[name=codigo]', s.codigo); await w.getByRole('button', { name: 'Ligar', exact: true }).click(); await w.getByText('O backup ainda não está completo.').waitFor(); await w.screenshot({ path: x.foto.pasta + '16-metade.png' });
+    await w.getByRole('button', { name: 'O outro celular não funciona mais' }).click(); await w.getByRole('button', { name: 'Trazer o que chegou' }).click(); await w.getByText('Backup recuperado.').waitFor(); assert((await w.evaluate(() => import('./js/banco.js').then((m) => m.lerTudo('clientes')))).length > 30); await c3.close();
+    // o arquivo de backup nunca leva o codigo
+    assert(!JSON.stringify(await p.evaluate(() => import('./js/banco.js').then((m) => m.exportar()))).includes('cdcd'));
+    await apertado(['copia', 'mais', 'inicio']); await p.evaluate(() => import('./js/banco.js').then((m) => m.gravar({ config: { backup: { ...m.dados.config.backup, parado: 'aparelho', outro: 'SM-A146M' } } }))); await apertado(['copia', 'mais']);
+    await c2.close();
+    // as recusas do servidor de mentira sao parte do teste
+    x.erros.splice(0, Infinity, ...x.erros.filter((e) => !/status of 4(00|09) /.test(e)));
   },
   // cada balao aponta para o botao certo, sem cobrir e sem sair da tela
   tutorial390: passeioEm('390', 390, 844, '', true),

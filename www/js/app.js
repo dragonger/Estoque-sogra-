@@ -21,6 +21,8 @@ import { ritmoDe } from './reposicao.js';
 import * as Tp from './tipos.js';
 import * as Md from './modelos.js';
 import { ligarSincronia, conferirLoja } from './sincronia.js';
+import { ligarCopia } from './copia.js';
+import { ligarTelaCopia } from './telas-copia.js';
 import { ligarTutorial } from './tutorial.js';
 
 // ---------- apoio de tela ----------
@@ -487,7 +489,7 @@ const sacolaBar = () => h`<button type="button" class="sacola-bar" data-ir="movi
 const avisoPrazo = (n) => (n ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>${plural(n, 'reserva passou', 'reservas passaram')} do prazo</span><b>Ver</b></button>` : '');
 T.inicio = () => {
   const a = N.avisos(produtos()), atencao = new Set([...a.baixos.map((p) => p.id), ...a.vencendo.map((v) => v.produto.id)]).size;
-  const ult = dados.config.ultimoBackup, dias = ult ? Math.floor((Date.now() - new Date(ult)) / 864e5) : null;
+  const lembrar = Cq.lembrete();
   const pendente = rasc.itens.length && !vendaEmAndamento();
   const recado = (ir, t, acao) => h`<button class="aviso" data-ir="${ir}">${I.sino}<span>${t}</span><b>${acao}</b></button>`;
   return h`<div class="pg">
@@ -497,7 +499,7 @@ T.inicio = () => {
     ${Pd.comProblema() ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>` : avisoPrazo(Pd.vencidas?.())}
     ${Ct.faixaVender()}
     ${atencao ? recado('avisos', atencao === 1 ? '1 produto pede atenção' : `${atencao} produtos pedem atenção`, 'Ver')
-    : dados.produtos.size && (dias == null || dias >= 7) ? recado('mais', dias == null ? 'Faça o primeiro backup' : `Faça backup: já são ${dias} dias`, 'Abrir') : ''}
+    : lembrar ? recado(lembrar.ir, lembrar.texto, 'Abrir') : ''}
     ${tipos(filtroV, 'tipoV')}
     <div id="res">${grade()}</div></div>`;
 };
@@ -1367,7 +1369,7 @@ T.clienteEditar.depois = (id) => {
 };
 T.avisos = () => {
   const a = N.avisos(produtos());
-  const ult = dados.config.ultimoBackup, dias = ult ? Math.floor((Date.now() - new Date(ult)) / 864e5) : null;
+  const lembrar = Cq.lembrete();
   const item = (p, sub, botao) => h`<div class="it" style="align-items:center"><button type="button" class="rg" style="flex:1 1 11rem;width:auto;border:0;padding:0;min-height:64px" data-ir="produto/${p.id}">${miniP(p)}<span class="info"><b class="t">${p.nome}</b><small>${sub}</small></span></button>${botao}</div>`;
   return h`<div class="pg">${topo('Avisos')}
   ${a.baixos.length ? h`<h2>Acabando</h2>${a.baixos.map((p) => item(p, N.estoque(p) ? `Só tem ${N.estoque(p)}` : 'Acabou', h`<button class="bt" data-a="entrarCom" data-id="${p.id}">Dar entrada</button>`))}` : ''}
@@ -1375,12 +1377,13 @@ T.avisos = () => {
   ${a.vencendo.length ? h`<h2>Validade</h2>${a.vencendo.map((v) => item(v.produto, `${v.dias < 0 ? 'Venceu em' : 'Vence em'} ${validadeNome(v.validade)}, ${pecas(v.qtd)}`, h`<button class="bt" data-a="venderProduto" data-id="${v.produto.id}">Vender</button>`))}` : ''}
   ${!a.vencendo.length && !a.baixos.length && !Ct.temParaCobrar() ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
   ${Cp.quantos() ? h`<button class="bt cheio" style="margin-top:18px" data-ir="compras">${I.lista}Abrir a lista de compras</button>` : ''}
-  ${dados.produtos.size && (dias == null || dias >= 7) ? h`<button class="aviso" data-ir="mais">${I.sino}<span>${dias == null ? 'Faça o primeiro backup' : `Faça backup: já são ${dias} dias`}</span><b>Abrir</b></button>` : ''}</div>`;
+  ${lembrar ? h`<button class="aviso" data-ir="${lembrar.ir}">${I.sino}<span>${lembrar.texto}</span><b>Abrir</b></button>` : ''}</div>`;
 };
 T.mais = () => h`<div class="pg">${topo('Backup e ajuda')}
-  <h2>Backup</h2>
-  <p>Seus dados ficam só neste celular. Guarde uma cópia no Google Drive ou mande para alguém da família pelo WhatsApp.</p>
-  <p><b>${dados.config.ultimoBackup ? 'Último backup: ' + dataHora(dados.config.ultimoBackup) : 'Nenhum backup feito ainda.'}</b></p>
+  ${Cq.faixa()}
+  <h2>Backup em arquivo</h2>
+  <p>${Cq.ligado() ? 'O backup online já guarda tudo. O arquivo é uma cópia a mais, se você quiser.' : 'Seus dados ficam só neste celular. Guarde uma cópia no Google Drive ou mande para alguém da família pelo WhatsApp.'}</p>
+  <p><b>${dados.config.ultimoBackup ? 'Último backup: ' + dataHora(dados.config.ultimoBackup) : Cq.ligado() ? 'Nenhum arquivo feito ainda.' : 'Nenhum backup feito ainda.'}</b></p>
   <div class="pilha"><button class="bt pri" data-a="backup">Fazer backup agora</button>
   <label class="bt">Recuperar de um backup<input type="file" id="arqB" class="oculto"></label>
   ${dados.config.antes ? h`<button class="bt txt" data-a="desfazerRestauro">Desfazer a última recuperação</button>` : ''}</div>
@@ -1399,16 +1402,16 @@ T.mais.depois = () => {
     try { b = N.validarBackup(JSON.parse(await a.text())); } catch (x) { return avisar(x instanceof SyntaxError ? 'Este arquivo não é um backup do Meu Estoque.' : x.message); }
     if (!(await perguntar('Recuperar este backup?', `Ele é de ${dataHora(b.data)} e tem ${b.produtos.length} ${b.produtos.length === 1 ? 'produto' : 'produtos'} e ${b.clientes.length} ${b.clientes.length === 1 ? 'cliente' : 'clientes'}. O que está no aplicativo agora será trocado por ele.`, 'Recuperar'))) return;
     tentar(async () => {
-      const antes = await exportar();
-      await gravar({ config: { antes } });
-      await restaurar(b);
-      await carregarFotos();
-      rasc = VAZIO(); guardarRasc();
+      await restaurar(b, { antes: await exportar() });
+      await trocouTudo();
       avisar('Backup recuperado.');
       desenhar();
     });
   };
 };
+
+// outros dados no lugar dos de antes: fotos e venda pela metade eram dos antigos
+async function trocouTudo() { await carregarFotos(); rasc = VAZIO(); guardarRasc(); }
 
 // ---------- acoes ----------
 let ocupado = false;
@@ -1850,7 +1853,7 @@ const A = {
   }),
   async desfazerRestauro() {
     if (!(await perguntar('Voltar ao que era antes?', 'Os dados de antes da recuperação voltam, e os de agora serão trocados.', 'Voltar ao que era'))) return;
-    tentar(async () => { await restaurar(dados.config.antes); await gravar({ config: { antes: null } }); await carregarFotos(); rasc = VAZIO(); guardarRasc(); avisar('Pronto, voltou ao que era antes.'); desenhar(); });
+    tentar(async () => { await restaurar(dados.config.antes); await gravar({ config: { antes: null } }); await trocouTudo(); avisar('Pronto, voltou ao que era antes.'); desenhar(); });
   },
 };
 function desfazerOp(id, depois) {
@@ -1877,6 +1880,8 @@ const Cp = ligarCompras({ T, A, I, h, cru, esc, tela, reais, plural, produto, ki
 ligarClientes({ T, A, I, h, cliente, clientes, produtos, operacoes: () => dados.operacoes, inicial, diaCurto, topo, tentar, gravar, desenhar, rota });
 const Ti = ligarTipos({ T, A, I, h, $, esc, dados, produtos, linha, miniP, plural, topo, folha, tentar, gravar, desenhar, avisar, verTipo: (c) => { Object.assign(filtroP, { t: '', c, kits: false, m: '' }); vai('produtos'); } });
 ligarFoto({ T, A, I, h, cru, tela, reais, produto, fotos, corTipo, avisar, tentar, nativo, loja: () => Lj });
+
+const Cq = ligarTelaCopia({ T, A, I, h, cru, $, tela, dados, topo, avisar, perguntar, tentar, desenhar, vai, rota, apontar, plural, diaNome, hora, trocouTudo, atualizar: (r) => atualizarTela(r) });
 
 // ---------- novidades da loja ----------
 // Nunca redesenha enquanto ela digita ou com uma folha aberta; so as telas de pedidos e a da loja mudam sozinhas.
@@ -1911,7 +1916,7 @@ const Tu = ligarTutorial({ $, tela, barra, avisoEl, h, folha, avisar, temFolha: 
 
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
-const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', marcas: 'produtos', marca: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', receber: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas' };
+const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', marcas: 'produtos', marca: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', receber: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas', copia: 'vendas' };
 let telaAtual = null, hashAtual = null, abaAtual = 'inicio', pilha = [], rolagem = {};
 // ir desliza de um lado, voltar do outro, trocar de aba so sobe
 function transitar(r, hash) {
@@ -1989,6 +1994,7 @@ abrir().then(carregarFotos).then(() => {
   desenhar();
   Ct.iniciar();
   ligarSincronia({ aoMudar: chegou, aoEstado: () => Lj.atualizarSituacao() });
+  ligarCopia(() => Cq.mudou());
   conferirLoja().then((mudou) => mudou && atualizarTela());
 }).catch((e) => {
   console.error(e);

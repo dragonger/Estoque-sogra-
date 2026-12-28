@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS envios (
   seq INTEGER NOT NULL,
   quando TEXT NOT NULL,
   completo INTEGER NOT NULL,
+  guardar INTEGER NOT NULL DEFAULT 0,  -- 1: como estava antes de uma troca grande; aparece mesmo nao sendo o ultimo do dia
   PRIMARY KEY (copia, seq)
 ) WITHOUT ROWID;
 -- Como esta agora. dados: o registro do app em JSON, ou null se foi apagado la.

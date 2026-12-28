@@ -379,7 +379,7 @@ h2.topo{margin:22px 0 6px;align-items:baseline}
 .lojinha svg{width:24px;height:24px}
 .lojinha .seta{width:15px;height:15px}
 .bt.liga{justify-content:flex-start;padding-left:0}
-button.bilhete{width:100%;align-items:center;text-align:left}
+button.bilhete{width:100%;min-height:52px;align-items:center;text-align:left}
 button.bilhete span{flex:1;min-width:0}
 button.bilhete .seta{width:15px;height:15px}
 .bilhete.destaque{border:2px solid var(--cereja)}
@@ -500,3 +500,12 @@ h1+p{margin-top:6px}
 .fica:empty{margin:0}
 #folha .erro-tipo:not(:empty){margin-top:8px}
 .feito .forte{margin-top:8px}
+
+/* Backup online: cobre a tela enquanto os dados sao trocados */
+#espera{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:24px;background:#fff;outline:0;overflow:auto}
+#espera>div{display:flex;flex-direction:column;align-items:center;gap:20px;width:100%;max-width:300px;text-align:center;font-size:1.1875rem;font-weight:700}
+#espera p{font-variant-numeric:tabular-nums;max-width:100%}
+#espera .bt{width:100%}
+.gira{width:44px;height:44px;border-radius:50%;border:5px solid var(--cinza);border-top-color:var(--cereja);animation:gira .9s linear infinite}
+@keyframes gira{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.gira{animation:none}}

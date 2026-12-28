@@ -6,6 +6,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import servidor from '../servidor/src/index.js';
+import servidorBackup from '../servidor-backup/src/index.js';
 
 const raiz = fileURLToPath(new URL('../servidor/', import.meta.url));
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -141,4 +142,13 @@ export function ligarServidor({ pagamento = false } = {}) {
     return r;
   };
   return s;
+}
+
+/** O servidor do backup online, com uma copia vazia. codigo: o que ela cola no app. */
+export function ligarBackup() {
+  const sql = new DatabaseSync(':memory:'), chave = 'cd'.repeat(32);
+  sql.exec(readFileSync(new URL('../servidor-backup/esquema.sql', import.meta.url), 'utf8'));
+  sql.prepare('INSERT INTO copias (id, chave_hash, nome) VALUES (?, ?, ?)').run('joana-1', createHash('sha256').update(chave).digest('hex'), 'Joana');
+  const env = { BD: bancoLocal(sql) };
+  return { sql, env, codigo: `https://backup.teste/#joana-1.${chave}`, fetch: (r) => servidorBackup.fetch(r, env) };
 }

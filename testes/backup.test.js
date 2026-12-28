@@ -104,8 +104,8 @@ test('primeiro envio em partes: so da para recuperar quando chega a ultima', asy
   const s = ligar(); await s.assumir(A);
   await s.enviar(1, Array.from({ length: 100 }, (_, i) => muda('produtos', 'p' + i)), { completo: false });
   assert.deepEqual((await s.pedir('')).pontos, []);
-  assert.equal((await s.pedir('/pontos/1')).status, 404);
   await s.enviar(2, [muda('clientes', 'r')]);
+  assert.equal((await s.pedir('/pontos/1')).status, 404);
   assert.equal(Object.keys(await s.baixar(await s.ultimo())).length, 101);
 });
 
@@ -190,4 +190,32 @@ test('dias de uso com internet ruim: o servidor termina igual ao celular, em tod
   }
   assert.ok(fotografias.size > 80);
   for (const [seq, tudo] of fotografias) assert.deepEqual(await s.baixar(seq), Object.fromEntries(Object.entries(tudo).sort(([a], [b]) => (a < b ? -1 : 1))));
+});
+
+test('antes de uma troca grande, o que valia continua na lista, mesmo no mesmo dia', async () => {
+  const s = ligar(); await s.assumir(A);
+  await s.enviar(1, [muda('clientes', 'r')]); await s.enviar(2, [muda('operacoes', 'hoje')]);
+  await s.assumir(B, A);
+  await s.enviar(3, [], { aparelho: B, completo: false, guardar: true });
+  await s.enviar(4, [{ tipo: 'operacoes', id: 'hoje', dados: null }], { aparelho: B });
+  assert.deepEqual((await s.pedir('')).pontos.map((p) => p.seq), [4, 2]);
+  assert.ok((await s.baixar(2))['operacoes/hoje']);
+  // recusado nao marca nada
+  await s.enviar(5, [], { completo: false, guardar: true });
+  assert.deepEqual((await s.pedir('')).pontos.map((p) => p.seq), [4, 2]);
+  assert.equal((await s.enviar(5, [], { aparelho: B, guardar: 1 })).status, 400);
+});
+
+test('primeiro envio pela metade: da para trazer o que chegou, so enquanto nao ha um completo', async () => {
+  const s = ligar(); assert.equal((await s.pedir('')).parcial, null); await s.assumir(A);
+  await s.enviar(1, [muda('clientes', 'r')], { completo: false });
+  const { pontos, parcial } = await s.pedir(''); assert.deepEqual([pontos, parcial.seq], [[], 1]);
+  assert.deepEqual(await s.baixar(1), { 'clientes/r': { id: 'r' } });
+  await s.enviar(2, []); assert.equal((await s.pedir('')).parcial, null); assert.equal((await s.pedir('/pontos/1')).status, 404);
+});
+
+test('o resumo do ultimo envio deixa o celular reconhecer o que saiu dele', async () => {
+  const s = ligar(); await s.assumir(A); assert.equal((await s.pedir('')).resumo, null);
+  await s.enviar(1, []); assert.equal((await s.pedir('')).resumo, sha(JSON.stringify({ aparelho: A, numero: 1, completo: true, mudancas: [] })));
+  await s.assumir(B, A); assert.equal((await s.pedir('')).resumo, null);
 });

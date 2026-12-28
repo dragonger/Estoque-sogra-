@@ -203,8 +203,13 @@ export const ROTEIRO = {
     ['vender', '[data-a=venderProduto]', 'Perto de vencer', 'Venda antes da validade. O botão já põe a peça na sacola.'],
     ['compras', '#tela [data-ir=compras]', 'Lista de compras', 'Junta tudo o que falta e calcula quanto comprar.'],
   ],
+  copia: [
+    ['situacao', '#situacaoCopia', 'Backup online', 'Mostra se está tudo guardado. O app envia sozinho quando está aberto e tem internet.'],
+    ['dias', '[data-a=verDias]', 'Voltar a outro dia', 'Traz tudo como estava em um dos últimos 30 dias. Serve também para passar os dados a um celular novo.'],
+  ],
   mais: [
-    ['backup', '[data-a=backup]', 'Fazer backup', 'Seus dados ficam só neste celular. O backup é uma cópia para guardar fora dele, no Google Drive ou no WhatsApp. Faça toda semana.'],
+    ['online', '[data-ir=copia]', 'Backup online', 'Guarda tudo sozinho pela internet, sem precisar lembrar. Toque para ligar ou ver como está.'],
+    ['backup', '[data-a=backup]', 'Fazer backup', 'Guarda uma cópia em arquivo, para pôr no Google Drive ou mandar pelo WhatsApp. Sem o backup online, faça toda semana.'],
     ['recuperar', 'label.bt', 'Recuperar', 'Trocou de celular? Escolha aqui o arquivo do último backup e tudo volta.'],
     ['tutorial', '#tutorialAjuda', 'Ver o tutorial de novo', 'Quando quiser, as explicações começam outra vez. E o botão ? explica só a tela em que você está.'],
   ],

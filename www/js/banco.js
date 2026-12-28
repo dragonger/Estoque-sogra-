@@ -6,9 +6,17 @@ let bd;
 export const dados = { produtos: new Map(), clientes: new Map(), kits: new Map(), pedidos: new Map(), operacoes: [], config: {} };
 
 const pedir = (r) => new Promise((ok, erro) => { r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
-const LOJAS = ['produtos', 'clientes', 'operacoes', 'fotos', 'config', 'kits', 'pedidos'];
+const LOJAS = ['produtos', 'clientes', 'operacoes', 'fotos', 'config', 'kits', 'pedidos', 'pendentes'];
+const COM_K = ['fotos', 'config', 'pendentes'];
+// O que o backup online guarda (copia.js). Nunca as chaves da loja e do proprio backup.
+export const NA_COPIA = ['produtos', 'clientes', 'operacoes', 'kits', 'pedidos', 'fotos'], CONFIGS_NA_COPIA = ['tipos', 'marcas', 'tiposSeparados'];
 
-function transacao(fazer) {
+// Cada mudanca ganha uma marca nova: quem enviou a anterior nao tira esta da fila.
+let vez = 0;
+const pendente = (tipo, id) => ({ k: `${tipo}/${id}`, tipo, id, marca: `${Date.now()}-${++vez}-${Math.random()}` });
+
+/** fazer(loja) nao pode esperar nada de fora: a transacao fecharia. */
+export function transacao(fazer) {
   return new Promise((ok, erro) => {
     const t = bd.transaction(LOJAS, 'readwrite', { durability: 'strict' });
     t.oncomplete = () => ok();
@@ -18,11 +26,11 @@ function transacao(fazer) {
 }
 
 export async function abrir() {
-  const r = indexedDB.open('meu-estoque', 3);
+  const r = indexedDB.open('meu-estoque', 4);
   // cria so o que falta: quem ja usa o app nao perde nada
   r.onupgradeneeded = () => {
     for (const l of LOJAS)
-      if (!r.result.objectStoreNames.contains(l)) r.result.createObjectStore(l, { keyPath: l === 'fotos' || l === 'config' ? 'k' : 'id' });
+      if (!r.result.objectStoreNames.contains(l)) r.result.createObjectStore(l, { keyPath: COM_K.includes(l) ? 'k' : 'id' });
   };
   bd = await pedir(r);
   navigator.storage?.persist?.().catch(() => {});
@@ -42,6 +50,7 @@ async function carregar() {
 
 // epoca muda a cada recuperacao de backup: quem estava no meio de um envio desiste
 export let epoca = 0;
+export let restaurando = false;
 const ouvintes = [];
 /** Avisa depois de gravado. */
 export const aoGravar = (f) => ouvintes.push(f);
@@ -50,6 +59,14 @@ export const aoGravar = (f) => ouvintes.push(f);
 export async function gravar(g) {
   const { produtos = [], clientes = [], operacoes = [], fotos = {}, config = {}, apagarProdutos = [], apagarClientes = [], kits = [], apagarKits = [], pedidos = [] } = g;
   await transacao((loja) => {
+    // junto com a mudanca, ou nenhuma das duas: se o app fechar agora, o backup online ainda sabe o que falta
+    if (dados.config.backup) {
+      const falta = (tipo, ids) => ids.forEach((id) => loja('pendentes').put(pendente(tipo, id)));
+      for (const [tipo, l] of Object.entries({ produtos, clientes, operacoes, kits, pedidos })) falta(tipo, l.map((x) => x.id));
+      falta('produtos', apagarProdutos); falta('clientes', apagarClientes); falta('kits', apagarKits);
+      falta('fotos', [...Object.keys(fotos), ...apagarProdutos]);
+      falta('config', Object.keys(config).filter((k) => CONFIGS_NA_COPIA.includes(k)));
+    }
     produtos.forEach((x) => loja('produtos').put(x));
     clientes.forEach((x) => loja('clientes').put(x));
     operacoes.forEach((x) => loja('operacoes').put(x));
@@ -79,33 +96,70 @@ export async function gravar(g) {
 
 export const foto = async (id) => (await pedir(bd.transaction('fotos').objectStore('fotos').get(id)))?.v || null;
 
+// ---------- para o backup online ----------
+/** O que falta enviar. */
+export const pendentes = () => pedir(bd.transaction('pendentes').objectStore('pendentes').getAll());
+/** Escolhe entre os pendentes e le o valor de cada um, tudo no mesmo instante. valor undefined = nao existe mais aqui. */
+export async function lerPendentes(escolher) {
+  const t = bd.transaction(LOJAS);
+  const todos = await pedir(t.objectStore('pendentes').getAll()), quais = escolher(todos);
+  const valores = await Promise.all(quais.map((x) => pedir(t.objectStore(x.tipo).get(x.id))));
+  return quais.map((x, i) => ({ ...x, valor: COM_K.includes(x.tipo) ? valores[i]?.v : valores[i] }));
+}
+export const lerTudo = (l) => pedir(bd.transaction(l).objectStore(l).getAll());
+export const chavesDe = (l) => pedir(bd.transaction(l).objectStore(l).getAllKeys());
+/** Tira da fila o que foi enviado, menos o que mudou enquanto enviava. */
+export const tirarPendentes = (enviados) => transacao((loja) => {
+  for (const x of enviados) { const r = loja('pendentes').get(x.k); r.onsuccess = () => { if (r.result?.marca === x.marca) loja('pendentes').delete(x.k); }; }
+});
+/** Poe na fila e, junto, grava como ficou o backup. */
+export async function porPendentes(lista, backup) {
+  await transacao((loja) => { lista.forEach(([tipo, id]) => loja('pendentes').put(pendente(tipo, id))); loja('config').put({ k: 'backup', v: backup }); });
+  dados.config.backup = backup;
+}
+/** Desliga: para de marcar e esquece a fila. antes: como este celular estava, se ela ligar de novo. */
+export async function semCopia(antes) {
+  await transacao((loja) => { loja('pendentes').clear(); loja('config').put({ k: 'backup', v: null }); loja('config').put({ k: 'backupAntes', v: antes }); });
+  Object.assign(dados.config, { backup: null, backupAntes: antes });
+}
+
 export async function exportar() {
   const fotos = await pedir(bd.transaction('fotos').objectStore('fotos').getAll());
   return {
     formato: 'meu-estoque', versao: 1, data: new Date().toISOString(),
     produtos: [...dados.produtos.values()], clientes: [...dados.clientes.values()], operacoes: dados.operacoes,
-    kits: [...dados.kits.values()], pedidos: [...dados.pedidos.values()], tipos: dados.config.tipos || [], marcas: dados.config.marcas || [],
+    kits: [...dados.kits.values()], pedidos: [...dados.pedidos.values()], tipos: dados.config.tipos || [], marcas: dados.config.marcas || [], tiposSeparados: dados.config.tiposSeparados || [],
     fotos: Object.fromEntries(fotos.map((f) => [f.k, f.v])),
   };
 }
 
-export async function restaurar(b) {
+/** Troca tudo pelo que esta em b. backup: como fica o backup online, quando b veio dele. antes: para poder desfazer. */
+export async function restaurar(b, { backup, antes } = {}) {
   // backup antigo nao tem pedidos
   if (b.pedidos != null && !pedidosValidos(b.pedidos)) throw new Error('O arquivo de backup está danificado.');
   epoca++;
-  const s = dados.config.lojaSync;
-  await transacao((loja) => {
-    // o que ja foi trocado com a loja online recomeca: pedidos que nao estavam no backup voltam do servidor
-    // o que ja foi pago nao se esquece, mesmo com a loja desligada
-    if (s) loja('config').put({ k: 'lojaSync', v: { cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: s.pagos || {}, de: s.de, ocultos: s.ocultos } });
-    for (const l of ['produtos', 'clientes', 'operacoes', 'fotos', 'kits', 'pedidos']) loja(l).clear();
-    for (const l of ['produtos', 'clientes', 'operacoes']) b[l].forEach((x) => loja(l).put(x));
-    (b.kits || []).forEach((x) => loja('kits').put(x));
-    if (b.tipos) loja('config').put({ k: 'tipos', v: b.tipos });
-    if (b.marcas) loja('config').put({ k: 'marcas', v: marcasDoBackup(b.marcas) });
-    (b.pedidos || []).forEach((x) => loja('pedidos').put(x));
-    for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
-  });
-  await carregar();
+  restaurando = true;
+  try {
+    const s = dados.config.lojaSync;
+    await transacao((loja) => {
+      // o que ja foi trocado com a loja online recomeca: pedidos que nao estavam no backup voltam do servidor
+      // o que ja foi pago nao se esquece, mesmo com a loja desligada
+      if (s) loja('config').put({ k: 'lojaSync', v: { cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: s.pagos || {}, de: s.de, ocultos: s.ocultos } });
+      // tudo mudou de uma vez: antes de enviar, o backup online compara com o que esta la.
+      // Le daqui de dentro: o numero pode ter subido agora mesmo
+      if (backup) loja('config').put({ k: 'backup', v: backup });
+      else { const r = loja('config').get('backup'); r.onsuccess = () => { if (r.result?.v) loja('config').put({ k: 'backup', v: { ...r.result.v, comparar: true, podeApagar: false, parado: r.result.v.parado === 'apagar' ? null : r.result.v.parado } }); }; }
+      if (antes) loja('config').put({ k: 'antes', v: antes });
+      for (const l of [...NA_COPIA, 'pendentes']) loja(l).clear();
+      for (const l of ['produtos', 'clientes', 'operacoes']) b[l].forEach((x) => loja(l).put(x));
+      (b.kits || []).forEach((x) => loja('kits').put(x));
+      if (b.tipos) loja('config').put({ k: 'tipos', v: b.tipos });
+      if (b.marcas) loja('config').put({ k: 'marcas', v: marcasDoBackup(b.marcas) });
+      if (Array.isArray(b.tiposSeparados)) loja('config').put({ k: 'tiposSeparados', v: b.tiposSeparados.filter((x) => typeof x === 'string') });
+      (b.pedidos || []).forEach((x) => loja('pedidos').put(x));
+      for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
+    });
+    await carregar();
+  } finally { restaurando = false; }
   ouvintes.forEach((f) => f({}));
 }

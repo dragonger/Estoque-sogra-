@@ -1,7 +1,7 @@
 # Pôr o backup online no ar
 
 Roda na Cloudflare (Worker + banco D1), separado da loja online. A especificação está em [CONTRATO.md](CONTRATO.md).
-Ainda não foi publicado, e o app ainda não envia para cá.
+Ainda não foi publicado. O app já sabe enviar (1.13): falta só colar o código em Resultado › Backup › Backup online.
 
 Rode um comando por vez, dentro da pasta `servidor-backup/`.
 
