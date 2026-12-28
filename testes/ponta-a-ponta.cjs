@@ -663,6 +663,18 @@ const PARTES = {
     async function linha0(t) { await folha.locator('.lista .rg').filter({ has: p.locator('b.t', { hasText: new RegExp('^' + t + '$') }) }).first().click(); }
   },
   // venda para pagar depois: as perguntas, a conta na ficha, "A receber", devolucao, pedido e lembretes
+  async estoque(novo) {
+    const { p, ir, btn, naFolha, folha, ve, h1, linha, por, foto, texto, apertado } = await novo(true);
+    const linhas = async () => (await p.locator('#tela .conta>div').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+    await ir('produtos'); assert.deepEqual(await linhas(), ['Total de custoR$ 270,00', 'Total líquidoR$ 667,90', 'Lucro se vender tudoR$ 338,00']); await foto('1-totais');
+    // a argola nao tem preco de custo: fica fora do lucro ate ela preencher
+    await ve('1 produto sem preço de custo ou de venda não entra no lucro.'); await p.locator('[data-a=faltaValor]').click(); await folha.getByText('Falta preço').waitFor(); assert((await folha.textContent()).includes('Sem preço de custo')); await foto('2-falta');
+    await folha.locator('.rg', { hasText: 'Argola' }).click(); await p.fill('[name=custo]', '20,00'); await btn('Salvar produto').click(); await h1('Produtos');
+    await ir('produtos'); assert.deepEqual(await linhas(), ['Total de custoR$ 290,00', 'Total líquidoR$ 667,90', 'Lucro se vender tudoR$ 377,90']); assert.equal(await p.locator('[data-a=faltaValor]').count(), 0);
+    await ir('vendas'); await ve('No estoque agora'); assert((await linhas()).includes('Lucro se vender tudoR$ 377,90'));
+    await por('produtos', [{ id: 'm', nome: 'Caro', marca: '', categoria: 'Kits', preco: 1234567890, custo: 987654321, minimo: 0, codigos: [], apelidos: [], lotes: [{ validade: null, qtd: 3 }] }]); await p.reload();
+    await apertado(['produtos', 'vendas']);
+  },
   async contas(novo) {
     const x = await novo(true), { p, ir, btn, naFolha, folha, ve, h1, loja, foto, aba, tile, estoque, ultima, texto, por, apertado, linha } = x;
     const dia = (n) => p.evaluate((n) => import('./js/contas.js').then((m) => m.daquiA(n)), n), curta = (d) => d.slice(8) + '/' + d.slice(5, 7);

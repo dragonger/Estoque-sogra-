@@ -270,7 +270,11 @@ export function resumo(produtos, operacoes, hoje = new Date()) {
     const d = new Date(o.data);
     return o.motivo === 'venda' && !o.desfeita && d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear();
   });
+  // o lucro so conta quem tem os dois precos: sem o de custo, a venda inteira pareceria lucro
+  const tem = produtos.filter((p) => estoque(p) > 0), completos = tem.filter((p) => p.custo != null && p.preco != null);
   return {
+    lucro: completos.reduce((s, p) => s + estoque(p) * (p.preco - p.custo), 0),
+    semCusto: tem.filter((p) => p.custo == null), semPreco: tem.filter((p) => p.preco == null),
     pecas: produtos.reduce((s, p) => s + estoque(p), 0),
     custo: produtos.reduce((s, p) => s + estoque(p) * (p.custo || 0), 0),
     venda: produtos.reduce((s, p) => s + estoque(p) * (p.preco || 0), 0),

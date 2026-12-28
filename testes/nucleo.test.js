@@ -64,6 +64,12 @@ test('resumo ignora venda desfeita', () => {
   const v = (d) => ({ motivo: 'venda', data: '2026-12-10T12:00:00Z', desfeita: d, itens: [{ qtd: 2, valor: 1000 }] });
   assert.equal(N.resumo([], [v(null), v('x')], new Date(2026, 11, 22)).vendidoMes, 2000);
 });
+test('valor do estoque: o lucro so conta quem tem preco de custo e de venda', () => {
+  const p = (id, custo, preco, qtd) => ({ id, custo, preco, lotes: [{ validade: null, qtd }] });
+  const r = N.resumo([p('a', 1000, 2500, 3), p('b', null, 5000, 2), p('c', 700, null, 1), p('d', 900, 100, 1), p('e', null, null, 0)], []);
+  assert.deepEqual([r.pecas, r.custo, r.venda, r.lucro], [7, 4600, 17600, 3700]);
+  assert.deepEqual([r.semCusto.map((x) => x.id), r.semPreco.map((x) => x.id)], [['b'], ['c']]);
+});
 test('backup estranho e recusado', () => {
   const ok = { formato: 'meu-estoque', versao: 1, produtos: [...base().values()], clientes: [], operacoes: [] };
   N.validarBackup(ok);

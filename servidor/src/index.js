@@ -1,7 +1,7 @@
 // Servidor da loja online. Sem bibliotecas: Cloudflare Workers + D1.
 //
 // O app publica a vitrine e busca os pedidos. Pedido novo nao reserva nada: quem decide e a vendedora, no app.
-import { Erro, exigir, json, sha, sorteio, objeto, corpo, corpoJson, SEGURANCA, CORS } from './comum.js';
+import { Erro, exigir, json, sha, sorteio, objeto, corpo, corpoJson, tipoFoto, SEGURANCA, CORS } from './comum.js';
 import { temPagamento, podePagar, totalDe, situacao, cobrar, conferirPedido, acertarCobrancas, receberAviso, buscarPagamentos, vigiar } from './pagamento.js';
 
 const ESTADOS = ['novo', 'aprovado', 'entregue', 'recusado', 'cancelado'];
@@ -154,12 +154,6 @@ async function publicar(bd, req, slug, agora) {
   // loja fechada guarda as fotos, para nao mandar tudo de novo ao abrir
   if (aberta && sobra.length) for (let i = 0; i < sobra.length; i += 50) await bd.batch(sobra.slice(i, i + 50).map((h) => bd.prepare('DELETE FROM fotos WHERE loja = ? AND hash = ?').bind(slug, h)));
   return json({ faltam: [...usadas].filter((h) => !tem.has(h)) });
-}
-function tipoFoto(b) {
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
-  if (String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP') return 'image/webp';
-  return null;
 }
 async function guardarFoto(bd, req, slug, hash) {
   const b = await corpo(req, 900000), tipo = tipoFoto(b);

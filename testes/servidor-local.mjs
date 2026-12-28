@@ -83,10 +83,8 @@ function mercadoPago() {
   return m;
 }
 
-export function ligarServidor({ pagamento = false } = {}) {
-  const sql = new DatabaseSync(':memory:');
-  sql.exec(readFileSync(raiz + 'esquema.sql', 'utf8'));
-  sql.prepare('INSERT INTO lojas (slug, chave_hash, nome, vendedora, pagar_online) VALUES (?, ?, ?, ?, ?)').run(SLUG, createHash('sha256').update(CHAVE).digest('hex'), 'Loja da Joana', 'Joana', pagamento ? 1 : 0);
+/** O D1 de mentira: as mesmas chamadas, sobre o SQLite do Node. */
+export function bancoLocal(sql) {
   const prepare = (q, v = []) => ({
     bind: (...x) => prepare(q, x.map((y) => (y instanceof ArrayBuffer ? new Uint8Array(y) : y))),
     first: async () => sql.prepare(q).get(...v) ?? null,
@@ -95,7 +93,14 @@ export function ligarServidor({ pagamento = false } = {}) {
     agora: () => sql.prepare(q).run(...v),
   });
   // sem await no meio: outro pedido nao pode entrar na transacao, como no D1
-  const BD = { prepare, batch: async (l) => { sql.exec('BEGIN'); try { for (const x of l) x.agora(); sql.exec('COMMIT'); } catch (e) { sql.exec('ROLLBACK'); throw e; } } };
+  return { prepare, batch: async (l) => { sql.exec('BEGIN'); try { for (const x of l) x.agora(); sql.exec('COMMIT'); } catch (e) { sql.exec('ROLLBACK'); throw e; } } };
+}
+
+export function ligarServidor({ pagamento = false } = {}) {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(readFileSync(raiz + 'esquema.sql', 'utf8'));
+  sql.prepare('INSERT INTO lojas (slug, chave_hash, nome, vendedora, pagar_online) VALUES (?, ?, ?, ?, ?)').run(SLUG, createHash('sha256').update(CHAVE).digest('hex'), 'Loja da Joana', 'Joana', pagamento ? 1 : 0);
+  const BD = bancoLocal(sql);
   const ASSETS = { fetch: async (r) => { const f = raiz + 'loja' + new URL(r.url).pathname; return existsSync(f) ? new Response(readFileSync(f), { headers: { 'content-type': TIPOS[extname(f)] || 'text/plain' } }) : new Response('', { status: 404 }); } };
   const env = { BD, ASSETS };
   const pedir = (caminho, { metodo = 'GET', corpo, chave, ip = '1.1.1.1', cabecalhos = {} } = {}) => servidor.fetch(new Request('https://loja.teste' + caminho, {

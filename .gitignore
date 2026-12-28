@@ -8,3 +8,5 @@ android/app/src/modelos/assets/
 .dev.vars
 servidor/criar-loja.sql
 servidor/codigo-de-ligacao.txt
+servidor-backup/criar-backup.sql
+servidor-backup/codigo-do-backup.txt

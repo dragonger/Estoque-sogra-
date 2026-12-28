@@ -1,4 +1,4 @@
-// Pecas usadas por todo o servidor: erros, respostas e leitura do que chega.
+// Pecas usadas pelo servidor da loja e pelo do backup: erros, respostas e leitura do que chega.
 export class Erro extends Error { constructor(status, codigo, extra = {}) { super(codigo); Object.assign(this, { status, codigo, extra }); } }
 export const exigir = (ok, status, codigo, extra) => { if (!ok) throw new Erro(status, codigo, extra); };
 
@@ -28,4 +28,11 @@ export async function corpoJson(req, max) {
   let v;
   try { v = JSON.parse(new TextDecoder().decode(await corpo(req, max))); } catch (e) { if (e instanceof Erro) throw e; throw new Erro(400, 'dados'); }
   return objeto(v);
+}
+/** Pelos primeiros bytes, nunca pelo nome ou cabecalho. */
+export function tipoFoto(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return null;
 }

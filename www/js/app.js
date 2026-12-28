@@ -599,12 +599,16 @@ function estoqueAgora() {
   const ps = produtos();
   if (!ps.length) return '';
   const r = N.resumo(ps, dados.operacoes);
-  const sem = ps.filter((p) => N.estoque(p) && p.custo == null).length;
-  return h`<h2 id="agora">No estoque agora</h2><div class="conta">
-    <div><span>Peças</span><b>${r.pecas}</b></div>
-    <div><span>Quanto custaram</span><b>${reais(r.custo)}</b></div>
-    <div><span>Valem para venda</span><b>${reais(r.venda)}</b></div>
-  </div>${sem ? h`<p class="depois"><small>O custo não conta ${plural(sem, 'produto que está', 'produtos que estão')} sem custo.</small></p>` : ''}`;
+  return h`<h2 id="agora">No estoque agora</h2>${valorEstoque(r, h`<div><span>Peças</span><b>${r.pecas}</b></div>`)}`;
+}
+// compra, venda e lucro de tudo que esta no estoque
+function valorEstoque(r, antes = '') {
+  const falta = new Set([...r.semCusto, ...r.semPreco]).size;
+  return h`<div class="conta">${antes}
+    <div><span>Total de custo</span><b>${reais(r.custo)}</b></div>
+    <div><span>Total líquido</span><b>${reais(r.venda)}</b></div>
+    <div class="fim"><span>${r.lucro < 0 ? 'Prejuízo se vender tudo' : 'Lucro se vender tudo'}</span><b>${reais(Math.abs(r.lucro))}</b></div>
+  </div>${falta ? h`<button class="aviso" data-a="faltaValor">${I.sino}<span>${plural(falta, 'produto sem preço de custo ou de venda não entra', 'produtos sem preço de custo ou de venda não entram')} no lucro.</span><b>Ver</b></button>` : ''}`;
 }
 T.vendas = () => {
   const p = painelVisao();
@@ -628,8 +632,9 @@ function listaProdutos() {
 const listaE = (l) => l.map((n) => `“${n}”`).join(', ').replace(/, ([^,]*)$/, ' e $1');
 const repetidos = () => Tp.tiposRepetidos(produtos(), dados.config.tiposSeparados || []);
 T.produtos = () => {
-  const ps = produtos(), rep = repetidos();
-  return h`<div class="pg"><h1>Produtos</h1><p style="margin:2px 0 14px"><small>${plural(ps.length, 'produto', 'produtos')}, ${pecas(ps.reduce((s, p) => s + N.estoque(p), 0))} no estoque</small></p>
+  const ps = produtos(), rep = repetidos(), r = N.resumo(ps, []);
+  return h`<div class="pg"><h1>Produtos</h1><p style="margin:2px 0 0"><small>${plural(ps.length, 'produto', 'produtos')}, ${pecas(r.pecas)} no estoque</small></p>
+  <div style="margin-bottom:14px">${r.pecas ? valorEstoque(r) : ''}</div>
   <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar" aria-label="Buscar produto" value="${filtroP.t}"></label><button class="ferr clara" data-a="buscarCodigo" aria-label="Buscar pelo código de barras">${I.scan}Escanear</button></div>
   ${semDono().length ? h`<button class="aviso" data-a="novaEntrada">${I.scan}<span>${plural(semDono().length, 'produto escaneado', 'produtos escaneados')} para cadastrar</span><b>Ver</b></button>` : ''}
   ${rep.length ? h`<button class="aviso" data-a="juntarTipos">${I.sino}<span>${listaE(rep[0].nomes)} são o mesmo tipo?</span><b>Ver</b></button>` : ''}
@@ -1557,6 +1562,13 @@ const A = {
   },
   ordem: (d) => { visao.ordem = d.c; desenhar(true); },
   todos: (d) => { visao[d.c] = !visao[d.c]; desenhar(true); },
+  async faltaValor() {
+    const r = N.resumo(produtos(), []), l = [...new Set([...r.semCusto, ...r.semPreco])];
+    const id = await folha(h`<h2>Falta preço</h2><p>Toque no produto e preencha o que falta.</p>
+      ${l.map((p) => linha(`data-v="${esc(p.id)}"`, miniP(p), p.nome, p.custo != null ? 'Sem preço de venda' : p.preco != null ? 'Sem preço de custo' : 'Sem preço de custo e de venda'))}
+      <div class="pilha"><button class="bt" data-v="">Fechar</button></div>`);
+    if (id) vai('editar/' + id);
+  },
   async faltam(d) {
     const custo = d.c === 'semCusto';
     const id = await folha(h`<h2>${custo ? 'Produtos sem custo' : 'Vendidos sem preço'}</h2>
