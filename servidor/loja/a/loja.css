@@ -39,12 +39,12 @@ svg{display:block;flex:none}
 /* fachada */
 .toldo{margin-bottom:-6px}
 .t1{fill:var(--cereja)}.t2{fill:var(--gema)}
-.fachada{padding:12px 16px 28px}
-.fachada h1{font-size:2.75rem;letter-spacing:-.045em;line-height:.98}
+.fachada{padding:12px 16px 28px;container-type:inline-size}
+.fachada h1{font-size:min(2.75rem,14vw);letter-spacing:-.045em;line-height:.98}
 .fachada>p{margin-top:8px}
 .fechada .t1{fill:#5d5358}.fechada .t2{fill:#c9c3c6}
 .meu{display:flex;align-items:center;gap:10px;min-height:56px;margin-top:14px;padding:8px 14px;border-radius:16px;background:var(--aviso);font-weight:600}
-.meu span{flex:1}.meu b{color:var(--cereja)}
+.meu{flex-wrap:wrap}.meu span{flex:1 1 6.5em;min-width:0}.meu b{color:var(--cereja)}
 .meu svg{width:22px;height:22px}
 .rodape{margin-top:22px;padding-top:12px;border-top:1px solid var(--linha);display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:center}
 .rodape a{display:inline-flex;align-items:center;min-height:48px;color:var(--tinta2);font-weight:600;text-decoration:underline;text-underline-offset:3px}
@@ -253,8 +253,61 @@ main{display:block}
 [aria-disabled=true].bt{opacity:.75;cursor:default}
 @media (max-width:360px){
   .sobre{padding:5px}.sobre .passo{padding:3px;gap:0}
-  .fachada h1{font-size:2.375rem}.largo .campo{flex-basis:38%}.largo .preco{font-size:1.375rem}
+  .fachada h1{font-size:min(2.375rem,14vw)}.largo .campo{flex-basis:38%}.largo .preco{font-size:1.375rem}
   .sacola-bar{padding-left:14px}.sacola-bar strong{font-size:1.375rem}.sacola-bar .ver{padding:8px 12px;gap:6px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .vazio .ops{justify-content:center}
+
+/* ---------- conta ---------- */
+.alto{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.alto a{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;min-width:48px;padding:6px 12px;border-radius:24px;background:var(--cinza);font-weight:700;line-height:1.15}
+.alto svg{width:19px;height:19px}
+/* sem conta os atalhos moram sobre o toldo */
+.fachada>.alto{position:relative;margin:-62px 0 14px}
+.fachada>.alto a{background:#fff;box-shadow:0 0 0 2px var(--tinta)}
+@container (max-width:18rem){.alto .fav span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@container (max-width:16rem){.alto .mais-texto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+.com-conta h1{font-size:min(2.125rem,12vw)}
+.ola{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px}
+.ola .alto{margin-left:auto}
+.oi{font-size:min(1.375rem,9vw);font-weight:800;letter-spacing:-.018em;line-height:1.2}
+.andamento{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:8px}
+.andamento>div{flex:1 1 9rem;min-width:0}
+.andamento .meu{margin-top:0;gap:8px;padding:8px 12px}.andamento .meu span{flex-basis:6em}.andamento .meu+.meu{margin-top:8px}
+.todos{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;max-width:4.5em;min-width:48px;min-height:48px;margin-left:auto;text-align:center;line-height:1.15;font-weight:700;color:var(--cereja);text-decoration:underline;text-underline-offset:3px}
+.meu small{display:block;color:var(--tinta2);font-weight:500}
+.cab a,.solto a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:48px;font-weight:700;color:var(--cereja);text-decoration:underline;text-underline-offset:3px}
+.coracao{position:absolute;top:6px;right:6px;z-index:1;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px var(--borda)}
+.coracao svg{width:24px;height:24px}
+.coracao[aria-pressed=true]{color:var(--cereja);box-shadow:0 0 0 2px var(--cereja)}
+.largo .coracao{right:auto;left:8px;top:8px}
+.coracao.escrito{position:static;display:inline-flex;align-items:center;gap:8px;width:auto;min-height:48px;padding:6px 16px;border-radius:24px;font-weight:700;box-shadow:none}
+.coracao.escrito[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--cereja)}
+.prateleira .cab{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:18px 0 6px}
+.prateleira h2{margin:0}
+/* a peca cortada na beirada mostra que a fileira continua */
+.trilho{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;margin:0 -16px;padding:4px 16px 10px;scroll-padding:0 16px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--borda) transparent}
+.trilho>.item{flex:0 0 min(max(42%,8.5rem),68%);scroll-snap-align:start}
+.trilho .passo{gap:0}
+@media (max-width:360px){.trilho>.item{flex-basis:min(max(56%,8.5rem),68%)}}
+.todas{margin-top:18px}
+.ler summary{display:flex;align-items:center;min-height:48px;margin-top:6px;font-weight:700;color:var(--cereja);text-decoration:underline;cursor:pointer}
+.convite{margin-top:22px;padding:16px;border:2px solid var(--tinta);border-radius:24px}
+.convite h2{margin:0 0 6px}
+.convite .bt{margin-top:12px}
+.convite .bt+.bt{margin-top:4px}
+.forte{background:var(--tinta);color:#fff;min-height:60px;font-size:1.1875rem;font-weight:800}
+.solto{margin-top:12px}
+.pg>h1+.numero{margin-top:8px}
+.junto{margin-top:8px}
+.ped{margin-top:10px}
+.ped .cart{margin:0}
+.ped>.bt{margin-top:8px}
+.ops .tipo svg{width:18px;height:18px}
+.outro{margin-top:22px;padding:14px;border-radius:20px;background:var(--aviso)}
+.outro .bt{margin-top:10px;background:#fff}
+.fim{margin-top:26px;padding-top:16px;border-top:1px solid var(--linha)}
+.pergunta{padding:16px;border:2px solid var(--cereja);border-radius:24px}
+.pergunta h2{margin:0 0 8px}
+.perigo{background:var(--cerejaClaro);color:var(--cereja)}

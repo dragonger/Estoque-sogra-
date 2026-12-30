@@ -4,6 +4,8 @@ import { dados, gravar, foto, epoca, aoGravar } from './banco.js';
 import * as L from './loja.js';
 import { vigiarLoja } from './nativo.js';
 import { pixDaVitrine, pixDoServidor } from './pix.js';
+import { primeiroNome } from './clientes.js';
+import { telefoneInteiro } from './pedidos.js';
 
 const ESPERA = 20000, ESPERA_FOTO = 45000, FOTO_MAX = 900000;
 const VAZIO = () => ({ cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: {} });
@@ -206,6 +208,27 @@ export function linkDaPeca(id) {
 export function linkDoPedido(p) {
   const loja = dados.config.loja, s = estadoSync();
   return loja && p?.loja && s.enviados[p.id] >= p.rev && !s.apagados?.[p.id] && !L.pedidoJaApagado(p) ? `${L.linkDaLoja(loja)}#pedido/${p.loja.id}` : '';
+}
+
+// ---------- conta da cliente ----------
+const RECUSADA = 'A loja não aceitou o código deste celular. Abra “Minha loja” e ligue de novo.';
+/** Link de uso unico para a cliente entrar na conta. Nada dele fica guardado aqui. Erro: frase para ela. */
+// so o primeiro nome: a ficha pode ter anotacao dela ("Rosa Salao, deve 50") e a cliente le
+export async function pedirAcesso(telefone, nome) {
+  const loja = dados.config.loja;
+  if (!loja) throw new Error('A loja online não está ligada neste celular.');
+  if (estadoSync().recusada) throw new Error(RECUSADA);
+  const semRede = 'Não consegui falar com a loja. Veja se a internet está ligada.', ruim = 'A loja não respondeu direito. Tente mais tarde.';
+  if (navigator.onLine === false) throw new Error(semRede);
+  let r;
+  try { r = await chamar(loja, '/v1/minha/acessos', { metodo: 'POST', corpo: JSON.stringify({ telefone: telefoneInteiro(telefone), nome: primeiroNome(nome).slice(0, 60) || 'Cliente' }) }); }
+  catch (e) {
+    if (e.status === 401) { sincronizar(); throw new Error(RECUSADA); } // o ciclo marca a chave como recusada
+    throw new Error(e.status === 0 ? semRede : e.status === 429 ? 'Foram muitos links seguidos. Espere um pouco e tente de novo.' : ruim);
+  }
+  // so vai para a cliente um link desta loja
+  if (!String(r?.url).startsWith(L.linkDaLoja(loja) + '#entrar/')) throw new Error(ruim);
+  return r.url;
 }
 
 // ---------- quando rodar ----------

@@ -1,7 +1,8 @@
 // A loja que a cliente abre pelo link: vitrine, sacola, dados e envio.
 import { I, cenaPresente } from './icones.js';
-import { S, G, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, temZap, temFoto, proporcao, fotoCarregou, desistir, SO_PECAS, fone, pintar, trocar, trocarRota, sujar, montar, rota, ir, dizer } from './base.js';
+import { S, G, NOVO, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, temZap, temFoto, proporcao, fotoCarregou, desistir, SO_PECAS, fone, pintar, trocar, trocarRota, sujar, montar, rota, ir, dizer } from './base.js';
 import { telaPedido, telaMeus, seguir, voltouAVer, buscar, buscarMeus, situacao, ativo, acoesPagamento, digitouEmail, soltarCartao } from './pedido.js';
+import * as C from './conta.js';
 
 const filtro = { q: '', tipo: 'Tudo' };
 let erros = {}, enviando = false, falha = null, mudouPreco = false;
@@ -43,14 +44,14 @@ const conteudo = (k) => k.itens.map((i) => (i.qtd > 1 ? i.qtd + ' ' : '') + i.no
 const opcoesDe = (x) => (x.modelo ? S.loja.itens.filter((i) => i.modelo?.id === x.modelo.id) : []);
 function tileModelo(x, ops) {
   const menor = Math.min(...ops.map((o) => o.preco)), varia = ops.some((o) => o.preco !== menor), n = ops.reduce((s, o) => s + (linha(refDe(o))?.qtd || 0), 0), nome = esc(x.modelo.nome);
-  return `<li class="item modelo${n ? ' tem-na-sacola' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${nome}</span><span class="preco">${varia ? '<small>a partir de </small>' : ''}${R(menor)}</span><span class="tem">${ops.length} opções${n ? ` · ${n} na sacola` : ''}</span></a><div class="sobre"><a class="por" href="${linkItem(x)}" aria-label="Escolher a opção: ${nome}">${I.volta}</a></div></li>`;
+  return `<li class="item modelo${n ? ' tem-na-sacola' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${nome}</span><span class="preco">${varia ? '<small>a partir de </small>' : ''}${R(menor)}</span><span class="tem">${ops.length} opções${n ? ` · ${n} na sacola` : ''}</span></a><div class="sobre"><a class="por" href="${linkItem(x)}" aria-label="Escolher a opção: ${nome}">${I.volta}</a></div>${C.coracao(x)}</li>`;
 }
-function tile(x) {
+function tile(x, curto = false) {
   const ops = opcoesDe(x);
   if (ops.length > 1) return tileModelo(x, ops);
   const ref = refDe(x), l = linha(ref), pouco = poucas(x);
-  if (x.t === 'k') return `<li class="item largo${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo">${figura(x)}</span><span class="txtk"><span class="nome">${esc(x.nome)}</span><span class="contem">${esc(conteudo(x))}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem">${pouco}</span>` : ''}</span></a><div class="pk">${l ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.sacola}Pôr na sacola</button>`}</div></li>`;
-  return `<li class="item${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${esc(x.nome)}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem pouco">${pouco}</span>` : ''}</a><div class="sobre">${l ? passo(ref, x.nome) : `<button type="button" class="por" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.mais}</button>`}</div></li>`;
+  if (x.t === 'k' && !curto) return `<li class="item largo${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo">${figura(x)}</span><span class="txtk"><span class="nome">${esc(x.nome)}</span><span class="contem">${esc(conteudo(x))}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem">${pouco}</span>` : ''}</span></a><div class="pk">${l ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.sacola}Pôr na sacola</button>`}</div>${C.coracao(x)}</li>`;
+  return `<li class="item${l ? ' dentro' : ''}"><a href="${linkItem(x)}"><span class="campo" style="--c:${corDe(x)}">${figura(x)}</span><span class="nome">${esc(x.nome)}</span><span class="preco">${R(x.preco)}</span>${pouco ? `<span class="tem pouco">${pouco}</span>` : ''}</a><div class="sobre">${l ? passo(ref, x.nome) : `<button type="button" class="por" data-a="por" data-ref="${esc(ref)}" aria-label="Pôr na sacola: ${esc(x.nome)}">${I.mais}</button>`}</div>${C.coracao(x)}</li>`;
 }
 const tipoDe = (x) => (x.t === 'k' ? 'Kits' : x.tipo);
 function resultado() {
@@ -61,11 +62,13 @@ function resultado() {
   const vistos = new Set();
   const r = (outros ? achados : doTipo).filter((x) => !x.modelo || !vistos.has(x.modelo.id) && vistos.add(x.modelo.id))
     .sort((a, b) => (b.t === 'k') - (a.t === 'k'));
-  return r.length ? `${outros ? '<p class="outros" role="status"><b>Achamos em outros tipos</b></p>' : ''}<p class="vh" role="status">${r.length} ${r.length === 1 ? 'peça' : 'peças'}</p><ul class="grade">${r.map(tile).join('')}</ul>` : `<div class="vazio" role="status"><h2>Nada por aqui</h2><p>Tente outra palavra ou veja tudo.</p><button type="button" class="bt" data-a="limpar">Ver todas as peças</button></div>`;
+  // as prateleiras da conta so no comeco: buscando ou num tipo, so o que ela pediu
+  const prat = !q.length && filtro.tipo === 'Tudo' ? C.prateleiras(tile) : '';
+  return r.length ? `${outros ? '<p class="outros" role="status"><b>Achamos em outros tipos</b></p>' : ''}${prat}<p class="vh" role="status">${r.length} ${r.length === 1 ? 'peça' : 'peças'}</p><ul class="grade">${r.map((x) => tile(x)).join('')}</ul>` : `<div class="vazio" role="status"><h2>Nada por aqui</h2><p>Tente outra palavra ou veja tudo.</p><button type="button" class="bt" data-a="limpar">Ver todas as peças</button></div>`;
 }
 
 /* ---------- telas ---------- */
-const fechada = () => ({ titulo: nomeLoja() + ' · fechada', h: `<div class="fechada">${toldo()}<div class="fachada"><h1>${esc(nomeLoja())}</h1><div class="situ" style="--c:var(--cinza)"><h2>Fechada no momento</h2><p>A ${esc(V())} não está recebendo pedidos agora. Volte a abrir este link mais tarde.</p>${G.sacola.length ? '<p>Sua sacola continua guardada neste celular.</p>' : ''}${G.meus.length ? '<p><b>Pedidos que você já fez continuam valendo.</b></p>' : ''}</div><div class="pilha acoes">${G.meus.length ? `<a class="bt cheio" href="#pedidos">${I.recibo}Ver meus pedidos</a>` : ''}${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Quando a loja abre?`, `Falar com a ${V()}`)}</div></div></div>` });
+const fechada = () => ({ titulo: nomeLoja() + ' · fechada', h: `<div class="fechada">${toldo()}<div class="fachada"><h1>${esc(nomeLoja())}</h1><div class="situ" style="--c:var(--cinza)">${C.temConta() ? C.oi() : ''}<h2>Fechada no momento</h2><p>A ${esc(V())} não está recebendo pedidos agora. Volte a abrir este link mais tarde.</p>${G.sacola.length ? '<p>Sua sacola continua guardada neste celular.</p>' : ''}${C.temPedidos() ? '<p><b>Pedidos que você já fez continuam valendo.</b></p>' : ''}</div><div class="pilha acoes">${C.temConta() || G.meus.length ? `<a class="bt cheio" href="#pedidos">${I.recibo}${C.temConta() ? 'Meus pedidos' : 'Ver meus pedidos'}</a>` : ''}${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Quando a loja abre?`, `Falar com a ${V()}`)}<a class="bt txt cheio" href="${C.temConta() ? '#conta' : '#entrar'}">${I.pessoa}${C.temConta() ? 'Minha conta' : 'Entrar ou criar conta'}</a></div></div></div>` });
 
 function semLoja() {
   const e = S.erroLoja;
@@ -79,14 +82,14 @@ const naoAchou = () => ({ titulo: 'Não encontrado · ' + nomeLoja(), h: `<div c
 const inicio = precisaDaLoja(() => {
   const tipos = ['Tudo', ...new Set(S.loja.itens.map(tipoDe).filter(Boolean))];
   if (!tipos.includes(filtro.tipo)) filtro.tipo = 'Tudo';
-  const d = ativo(), tem = S.loja.itens.length;
-  return { titulo: nomeLoja(), pe: barra(), h: `${toldo()}<div class="fachada"><h1>${esc(nomeLoja())}</h1><p>Escolha aqui. A ${esc(V())} confirma e combina com você.</p>
+  const com = C.temConta(), d = !com && ativo(), tem = S.loja.itens.length;
+  return { titulo: nomeLoja(), pe: barra(), h: `${toldo()}<div class="fachada${com ? ' com-conta' : ''}">${com ? '' : C.alto()}<h1>${esc(nomeLoja())}</h1>${com ? C.saudacao() : `<p>Escolha aqui. A ${esc(V())} confirma e combina com você.</p>`}
     ${d ? `<a class="meu" href="#pedido/${esc(d.id)}">${I.relogio}<span>${esc(situacao(d)[0])}</span><b>Ver</b></a>` : ''}
     ${tem ? `<div class="busca">${I.lupa}<input id="q" type="search" value="${esc(filtro.q)}" placeholder="Buscar" aria-label="Buscar peça" autocomplete="off" enterkeyhint="search"></div>
     <div class="tipos" role="group" aria-label="Tipo de produto">${tipos.map((t) => `<button type="button" class="tipo${t === filtro.tipo ? ' on' : ''}" aria-pressed="${t === filtro.tipo}" data-a="tipo" data-ref="${esc(t)}" style="--c:${t === 'Tudo' ? 'transparent' : corDe({ t: t === 'Kits' ? 'k' : 'p', tipo: t })}">${t === 'Tudo' ? '' : '<i></i>'}${esc(t)}</button>`).join('')}</div>
     <div id="res">${resultado()}</div>` : bilhete('<b>Hoje não tem peça pronta.</b> Volte a olhar outro dia.')}
     ${bilhete(`<b>Você só paga depois que a ${esc(V())} confirmar.</b> ${S.loja.pagamento ? 'Por Pix, cartão ou direto com ela, na entrega.' : S.loja.pixDireto ? 'Por Pix ou direto com ela, na entrega.' : 'O pagamento é direto com ela, na entrega.'}`)}
-    ${G.meus.length ? '<div class="rodape"><a href="#pedidos">Meus pedidos</a></div>' : ''}</div>` };
+    ${C.temPedidos() ? '<div class="rodape"><a href="#pedidos">Meus pedidos</a></div>' : ''}</div>` };
 });
 
 const modeloDe = new Map(); // peca ja vista -> modelo: se ela acabar com a pagina aberta, ainda da para oferecer as outras cores
@@ -100,7 +103,7 @@ const item = precisaDaLoja((ref) => {
   // com opcoes o quadro da foto nao muda de tamanho, para os botoes ficarem parados ao trocar
   const des = ops.some(temFoto) ? ' foto fixa' : temFoto(x) ? ' foto' : '';
   return { titulo: `${x.nome} · ${nomeLoja()}`, pe: `<div class="linhape">${l ? passo(ref, x.nome) + '<a class="bt pri" href="#sacola">Ver sacola</a>' : `<button type="button" class="bt pri" data-a="por" data-ref="${esc(ref)}">${I.sacola}Pôr na sacola</button>`}</div>`,
-    h: `<div class="pg"><div class="ficha" style="--c:${corDe(x)}">${volta('inicio', 'Peças')}<div class="des${des}"${des ? ` style="--p:${proporcao(x)}"` : ''}>${figura(x, false)}</div></div><h1>${esc(x.nome)}</h1>${k || !(x.marca || x.tipo) ? '' : `<p><small>${esc([x.marca, x.tipo].filter(Boolean).join(' · '))}</small></p>`}
+    h: `<div class="pg"><div class="ficha" style="--c:${corDe(x)}"><div class="topo"><a class="volta" href="#inicio">${I.volta}Peças</a>${C.coracao(x, true)}</div><div class="des${des}"${des ? ` style="--p:${proporcao(x)}"` : ''}>${figura(x, false)}</div></div><h1>${esc(x.nome)}</h1>${k || !(x.marca || x.tipo) ? '' : `<p><small>${esc([x.marca, x.tipo].filter(Boolean).join(' · '))}</small></p>`}
     <p class="precao">${R(x.preco)}</p>
     ${ops.length ? botoesOpcao(ops, x, 'Escolha a opção') : ''}
     ${pouco ? `<p><b class="pouco">${pouco}</b></p>` : ''}${x.detalhes ? `<p class="detalhes">${esc(x.detalhes)}</p>` : ''}
@@ -117,6 +120,7 @@ const sacola = precisaDaLoja(() => {
       : '<a class="bt pri cheio" href="#dados">Continuar</a>';
   return { titulo: 'Sacola · ' + nomeLoja(), pe: `<div class="total"><span>Total</span><strong>${R(total())}</strong></div>${botao}`,
     h: `<div class="pg">${volta('inicio', 'Escolher mais')}<h1>Sua sacola</h1>
+    ${C.avisoDaSacola()}
     ${falta ? bilhete(`<b>Acabou enquanto você escolhia.</b> Veja abaixo quanto ainda dá para pedir.`, 'ruim', I.alerta, ' role="alert"') : ''}
     ${preco || mudouPreco ? bilhete(preco ? '<b>O preço mudou.</b> Confira os valores antes de continuar.' : '<b>O preço mudou.</b> Confira o total e continue.', 'amarelo', I.alerta, ' role="alert"') : ''}
     <ul>${ls.map((l) => { const x = l.x || l, ref = refDe(l); return `<li class="it">${mini(x)}<div class="info"><b class="t">${esc(x.nome)}</b>${l.x && l.t === 'k' ? `<small>${esc(conteudo(l.x))}</small>` : ''}${l.da < l.qtd ? `<span class="fica">${l.da ? `Agora só dá para pedir ${l.da}` : 'Acabou'}</span>` : ''}${l.x && l.x.preco !== l.preco ? `<span class="fica">Era ${R(l.preco)}, agora é ${R(l.x.preco)} cada</span>` : ''}<div class="linha2${l.da ? '' : ' saiu'}">${l.da ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="tirar" data-ref="${esc(ref)}" aria-label="Tirar ${esc(x.nome)}">Tirar</button>${temZap() ? `<a class="bt txt" target="_blank" rel="noopener" href="${esc(zapLink(S.loja.whatsapp, `Oi, ${V()}! Vi que ${x.nome} saiu da loja. Você ainda tem ou vai ter?`))}" aria-label="Perguntar à ${esc(V())} no WhatsApp: ${esc(x.nome)}">${I.zap}Perguntar</a>` : ''}`}${l.da ? `<span class="preco">${R(l.x.preco * l.da)}</span>` : ''}</div></div></li>`; }).join('')}</ul></div>` };
@@ -144,7 +148,7 @@ const dados = precisaDaLoja(() => {
     <div class="cp"><label for="zap">Seu WhatsApp, com DDD</label><input class="cx" id="zap" data-d="zap" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 90000-0000" value="${esc(fone(d.zap))}"${inv('zap')}>${e('zap')}</div>
     <fieldset class="cp"${inv('entrega')}><legend>Como você quer receber?</legend><div class="opcoes"><label class="op"><input type="radio" name="ent" value="retirar"${d.entrega === 'retirar' ? ' checked' : ''}><span>Vou retirar<small>${esc(S.loja.sobreRetirada) || `O lugar e a hora a ${v} combina com você`}</small></span></label><label class="op"><input type="radio" name="ent" value="entregar"${d.entrega === 'entregar' ? ' checked' : ''}><span>Quero receber<small>${esc(S.loja.sobreEntrega) || 'O endereço vocês combinam pelo WhatsApp'}</small></span></label></div>${S.loja.pagamento || S.loja.pixDireto ? `<p class="dica" id="so-pecas"${d.entrega === 'entregar' ? '' : ' hidden'}>${SO_PECAS}</p>` : ''}${e('entrega')}</fieldset>
     <div class="cp"><label for="obs">Quer dizer alguma coisa? (se quiser)</label><textarea class="cx" id="obs" data-d="obs" maxlength="300" placeholder="Ex.: é para presente">${esc(d.obs)}</textarea></div>
-    <p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido. Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado.</p></form>
+    ${C.temConta() ? C.privacidade() : `<p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido. Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado. Se este número tiver conta na loja, o pedido fica até 1 ano. Com pagamento em aberto, pode ficar mais.</p>`}</form>
     ${bilhete(`<b>Você não paga nada agora.</b> Só depois que a ${v} confirmar o pedido.`)}${desistir()}</div>` };
 });
 
@@ -154,7 +158,7 @@ function enviado() {
   const v = esc(V()), zap = /^[1-9]\d{9,10}$/.test(S.loja?.whatsapp || '') ? S.loja.whatsapp : '';
   const msg = `Oi, ${V()}! Fiz o pedido ${u.numero} na sua loja. Para acompanhar: ${location.origin}/${slug}#pedido/${u.id}`;
   return { titulo: 'Pedido enviado · ' + nomeLoja(), h: `<div class="feito"><div class="cena">${cenaPresente()}</div><div class="papel"><h1>Pedido enviado</h1><p class="numero">Pedido ${u.numero}</p><p><b>Falta a ${v} confirmar.</b> As peças ainda não estão reservadas.</p><p><b>Nada foi pago.</b></p>
-    <div class="pilha acoes">${zap ? `<a class="bt pri cheio" target="_blank" rel="noopener" href="${esc(zapLink(zap, msg))}">${I.zap}Avisar a ${v} no WhatsApp</a>` : ''}<a class="bt cheio${zap ? '' : ' pri'}" href="#pedido/${u.id}">Acompanhar pedido</a><a class="bt cheio" href="#inicio">Voltar para a loja</a></div></div></div>` };
+    <div class="pilha acoes">${zap ? `<a class="bt pri cheio" target="_blank" rel="noopener" href="${esc(zapLink(zap, msg))}">${I.zap}Avisar a ${v} no WhatsApp</a>` : ''}<a class="bt cheio${zap ? '' : ' pri'}" href="#pedido/${u.id}">Acompanhar pedido</a><a class="bt cheio" href="#inicio">Voltar para a loja</a></div>${C.convite(u)}</div></div>` };
 }
 
 /* ---------- envio ---------- */
@@ -178,7 +182,7 @@ async function enviar() {
   try {
     const r = await api(`/v1/lojas/${encodeURIComponent(slug)}/pedidos`, { chave: G.chave, ...corpo });
     if (!ID_PEDIDO.test(r.id) || !Number.isInteger(r.numero)) throw { codigo: 'servidor' };
-    G.ultimo = { id: r.id, numero: r.numero, criado: new Date().toISOString() };
+    G.ultimo = { id: r.id, numero: r.numero, criado: new Date().toISOString(), fone: corpo.telefone };
     G.meus = [G.ultimo, ...G.meus.filter((p) => p.id !== r.id)];
     // tira so o que foi enviado: o que entrou na sacola durante o envio fica
     for (const i of itens) { const l = linha(refDe(i)); if (l) l.qtd -= i.qtd; }
@@ -186,6 +190,7 @@ async function enviar() {
     G.dados.obs = ''; G.chave = G.assinatura = ''; mudouPreco = false;
     salvar(); enviando = false; ir('enviado');
     carregarLoja().then(pintar);
+    if (C.temConta()) C.carregarConta();
     return;
   } catch (e) {
     enviando = false;
@@ -224,26 +229,32 @@ const acoes = {
   rever: async (id) => { await buscar(id); pintar(); },
   enviar,
   ...acoesPagamento,
+  ...C.acoesConta({ maximo }),
 };
 
 /* ---------- liga tudo ---------- */
-montar({ inicio, item, sacola, dados, enviado, pedidos: telaMeus, pedido: telaPedido, nada: naoAchou });
+montar({ inicio, item, sacola, dados, enviado, pedido: telaPedido, nada: naoAchou,
+  pedidos: () => (C.temConta() ? C.telaMeusConta() : telaMeus()),
+  conta: C.telaConta, entrar: C.telaEntrar, favoritos: precisaDaLoja(() => C.telaFavoritos(tile)) });
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
   e.preventDefault();
-  if (Object.hasOwn(acoes, b.dataset.a)) acoes[b.dataset.a](b.dataset.ref);
+  if (Object.hasOwn(acoes, b.dataset.a)) acoes[b.dataset.a](b.dataset.ref, b);
 });
 // Enter no teclado do celular vale o mesmo que o botao
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target.dataset;
   if (f.form === 'dados') enviar(); else if (f.form === 'pix') acoes.gerarPix(f.ref);
+  else if (f.form === 'criar') acoes.criarConta(); else if (f.form === 'nome') C.salvarNome();
 });
 document.addEventListener('input', (e) => {
   const x = e.target;
   if (x.id === 'q') { filtro.q = x.value; trocar(document.querySelector('#res'), resultado()); sujar(); }
+  else if (x.id === 'cnome') C.escreveuNome(x.value);
+  else if (x.name === 'crec') C.escolheuEntrega(x.value);
   else if (x.id === 'email') digitouEmail(x.closest('form').dataset.ref, x.value);
   else if (x.dataset.d === 'zap') {
     if (x.selectionStart === x.value.length && !/delete/.test(e.inputType || '')) x.value = fone(x.value);
@@ -266,13 +277,21 @@ document.addEventListener('error', (e) => {
   fotosRuins.add(hash); sujar(); pintar();
 }, true);
 
+let telaAntes = '';
 async function aoMudarDeTela() {
-  const [nome, arg] = rota();
+  let [nome, arg] = rota();
+  if (nome === 'entrar' && arg) { C.abrirLink(arg); arg = ''; }
+  else if (nome !== 'entrar') C.esquecerLink();
+  if (nome !== telaAntes) C.sairDaTela(nome);
+  if (nome !== 'sacola') C.esquecerAviso();
+  telaAntes = nome;
   seguir(nome === 'pedido' ? arg : '');
   if (nome !== 'sacola' && nome !== 'dados') mudouPreco = false;
   if (nome !== 'dados') { falha = null; erros = {}; }
   pintar();
-  if (nome === 'pedidos' || nome === 'inicio') buscarMeus(nome === 'inicio' ? 1 : 10);
+  // sem o aviso neste celular, so pergunta quem abre a tela da conta: o cookie pode ter sobrevivido a uma limpeza
+  if (nome === 'conta' || nome === 'entrar' ? true : C.temConta() && ['inicio', 'pedidos', 'favoritos', 'enviado', 'dados'].includes(nome)) C.carregarConta();
+  if (nome === 'pedidos' || nome === 'inicio' || nome === 'conta') buscarMeus(nome === 'inicio' ? (C.temConta() ? 3 : 1) : 10);
   if (S.loja && Date.now() - S.lidoEm > 30000 && ['inicio', 'item', 'sacola', 'dados'].includes(nome) && !enviando) { await carregarLoja(); pintar(); }
 }
 /** O Mercado Pago devolve a cliente com parametros no endereco. Saem daqui sem serem lidos: quem diz se foi pago e o servidor. */
@@ -280,15 +299,18 @@ function limparEndereco() {
   if (location.search || location.hash.includes('?')) history.replaceState(null, '', location.pathname + location.hash.split('?')[0]);
 }
 addEventListener('hashchange', () => { limparEndereco(); aoMudarDeTela(); });
-addEventListener('storage', (e) => { if (eChaveDaLoja(e.key)) { reler(); pintar(); } });
+addEventListener('storage', (e) => { if (eChaveDaLoja(e.key)) { reler(); C.outraAba(); pintar(); } });
 addEventListener('pageshow', (e) => { if (e.persisted) { soltarCartao(); pintar(); } });
 addEventListener('online', async () => { await carregarLoja(); pintar(); voltouAVer(); });
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') return;
   voltouAVer();
+  if (C.temConta()) C.carregarConta();
   if (Date.now() - S.lidoEm > 30000 && !enviando) { await carregarLoja(); pintar(); }
 });
 
 limparEndereco();
+// aparelho sem nada guardado pergunta uma vez: o cookie pode ter sobrevivido a uma limpeza
+if (NOVO || C.temConta()) C.carregarConta();
 aoMudarDeTela();
 carregarLoja().then(pintar);

@@ -100,7 +100,7 @@ export function ligarPedidos(c) {
     if (!p) return T.sumiu();
     const caixa = (corpo) => h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Voltar</button></div><h1>${p.nome}</h1>
       <p><small>Pedido ${p.loja ? h`${p.loja.numero} pela loja` : p.codigo} · ${quando(p.criado)}</small></p><p>${p.telefone ? h`${p.telefone} · ` : ''}<b>${p.entrega === 'entregar' ? 'Quer receber' : 'Vai retirar'}</b></p>
-      ${p.obs ? h`<div class="bilhete amarelo"><div>“${p.obs}”</div></div>` : ''}${loja().avisoPago(p)}${avisoLoja(p)}${corpo}</div>`;
+      ${p.obs ? h`<div class="bilhete amarelo"><div>“${p.obs}”</div></div>` : ''}${loja().avisoPago(p)}${avisoLoja(p)}${corpo}${p.loja ? loja().botaoAcesso(p.telefone, p.nome) : ''}</div>`;
     if (p.estado === 'novo') {
       const da = P.daParaAtender(p, ctx()), falta = da.some((n, k) => n < p.itens[k].qtd), zero = da.every((n) => !n);
       const est = (i, k) => (da[k] < i.qtd ? h`<span class="zero forte">${da[k] ? `Só dá para guardar ${da[k]}` : 'Não tem livre'}</span>` : h`<small>Tem livre</small>`);

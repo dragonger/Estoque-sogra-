@@ -1,9 +1,12 @@
 // Servidor da loja online. Sem bibliotecas: Cloudflare Workers + D1.
 //
 // O app publica a vitrine e busca os pedidos. Pedido novo nao reserva nada: quem decide e a vendedora, no app.
-import { Erro, exigir, json, sha, sorteio, objeto, corpo, corpoJson, tipoFoto, SEGURANCA, CORS } from './comum.js';
+import { Erro, exigir, json, sha, sorteio, objeto, texto, lista, fone, limitar, corpo, corpoJson, tipoFoto, SEGURANCA, CORS } from './comum.js';
+import { rotearConta, criarAcesso, sessaoDoPedido, limpezaContas, DIAS_PEDIDO_COM_CONTA } from './conta.js';
 import { lerPix } from './pix.js';
 import { temPagamento, podePagar, totalDe, situacao, cobrar, conferirPedido, acertarCobrancas, receberAviso, buscarPagamentos, vigiar } from './pagamento.js';
+
+export { faixaDe } from './comum.js';
 
 const ESTADOS = ['novo', 'aprovado', 'entregue', 'recusado', 'cancelado'];
 const MAX_POR_ITEM = 20, MAX_ITENS = 40;
@@ -14,14 +17,7 @@ const DIAS_FECHADO = 30, DIAS_TUDO = 90, DIAS_COBRANCA = 400;
 
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const texto = (v, max, obrigatorio = true) => {
-  exigir(typeof v === 'string', 400, 'dados');
-  const t = v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
-  exigir(t.length <= max && (t || !obrigatorio), 400, 'dados');
-  return t;
-};
 const inteiro = (n, min, max) => { exigir(Number.isInteger(n) && n >= min && n <= max, 400, 'dados'); return n; };
-const lista = (v, max) => { exigir(Array.isArray(v) && v.length <= max, 400, 'dados'); return v; };
 
 // ---------- vitrine ----------
 function peca(p) {
@@ -68,29 +64,15 @@ function lojaPublica(env, l) {
 }
 
 // ---------- cliente ----------
-/** Em IPv6 cada casa recebe uma faixa inteira de enderecos: conta a faixa (/64), nao o endereco. */
-export function faixaDe(ip) {
-  if (!ip.includes(':')) return ip;
-  const [a, b] = ip.toLowerCase().split('::'), ini = a ? a.split(':') : [], fim = b ? b.split(':') : [];
-  const g = b === undefined ? ini : [...ini, ...Array(Math.max(0, 8 - ini.length - fim.length)).fill('0'), ...fim];
-  return g.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
-}
-async function limitar(bd, req, slug, agora) {
-  const dia = agora.toISOString().slice(0, 10), hora = agora.toISOString().slice(0, 13);
-  // guarda so um resumo do endereco, que muda a cada hora
-  const chave = await sha(`${slug}|${hora}|${faixaDe(req.headers.get('cf-connecting-ip') || '')}`);
-  const r = await bd.prepare('INSERT INTO limites (chave, n, dia) VALUES (?, 1, ?) ON CONFLICT (chave) DO UPDATE SET n = n + 1 RETURNING n').bind(chave, dia).first();
-  exigir(r.n <= POR_HORA, 429, 'muitos');
-}
 async function criarPedido(bd, req, slug, agora) {
+  const sessao = await sessaoDoPedido(req, slug);
   const c = await corpoJson(req, 20000), l = await acharLoja(bd, slug);
   exigir(typeof c.chave === 'string' && /^[0-9a-f]{32}$/.test(c.chave), 400, 'dados');
   const feito = () => bd.prepare('SELECT id, numero FROM pedidos WHERE loja = ? AND chave = ?').bind(slug, c.chave).first();
   const antes = await feito();
   if (antes) return json(antes);
 
-  const nome = texto(c.nome, 60), obs = texto(c.obs ?? '', 300, false), telefone = String(c.telefone ?? '').replace(/\D/g, '');
-  exigir(/^[1-9]\d{9,10}$/.test(telefone), 400, 'telefone');
+  const nome = texto(c.nome, 60), obs = texto(c.obs ?? '', 300, false), telefone = fone(c.telefone);
   exigir(c.entrega === 'retirar' || c.entrega === 'entregar', 400, 'dados');
   exigir(l.aberta, 409, 'fechada');
   const vitrine = new Map(JSON.parse(l.itens).map((i) => [`${i.t}:${i.id}`, i])), vistos = new Set();
@@ -103,7 +85,7 @@ async function criarPedido(bd, req, slug, agora) {
   });
   exigir(linhas.length, 400, 'dados');
   // conta tambem a tentativa que nao da certo: senao daria para descobrir o estoque perguntando sem parar
-  await limitar(bd, req, slug, agora);
+  await limitar(bd, req, slug, POR_HORA, agora);
   const existem = linhas.filter((x) => x.item), n = alocar(existem, JSON.parse(l.livre));
   const da = Object.fromEntries(linhas.map((x) => [x.ref, x.item ? n[existem.indexOf(x)] : 0]));
   exigir(linhas.every((x) => da[x.ref] === x.qtd), 409, 'falta', { da });
@@ -115,9 +97,12 @@ async function criarPedido(bd, req, slug, agora) {
     ...(item.t === 'k' ? { itens: item.itens.map(({ id, nome: nm, tipo, desenho, qtd: q }) => ({ id, nome: nm, tipo, desenho, qtd: q })) } : {}) }));
   const quando = agora.toISOString();
   await bd.batch([
-    bd.prepare(`INSERT OR IGNORE INTO pedidos (id, loja, chave, numero, criado, nome, telefone, entrega, obs, itens, mudou)
-      SELECT ?, slug, ?, proximo, ?, ?, ?, ?, ?, ?, ? FROM lojas WHERE slug = ?`).bind(sorteio(16), c.chave, quando, nome, telefone, c.entrega, obs, JSON.stringify(itens), quando, slug),
+    // com o cookie da conta o pedido ja nasce nela; cookie que nao vale mais fica sem conta
+    bd.prepare(`INSERT OR IGNORE INTO pedidos (id, loja, chave, numero, criado, nome, telefone, entrega, obs, itens, mudou, conta)
+      SELECT ?, slug, ?, proximo, ?, ?, ?, ?, ?, ?, ?, (SELECT c.id FROM sessoes s JOIN contas c ON c.id = s.conta WHERE s.hash = ? AND c.loja = lojas.slug) FROM lojas WHERE slug = ?`)
+      .bind(sorteio(16), c.chave, quando, nome, telefone, c.entrega, obs, JSON.stringify(itens), quando, sessao, slug),
     bd.prepare('UPDATE lojas SET proximo = proximo + 1 WHERE slug = ?').bind(slug),
+    ...(sessao ? [bd.prepare('UPDATE contas SET usada = ? WHERE loja = ? AND id = (SELECT conta FROM sessoes WHERE hash = ?)').bind(quando, slug, sessao)] : []),
   ]);
   return json(await feito(), 201);
 }
@@ -192,8 +177,12 @@ async function mudarPedido(env, req, slug, id, agora) {
 export async function limpar(bd, agora = new Date()) {
   const ha = (d) => new Date(agora - d * 864e5).toISOString();
   await bd.batch([
-    bd.prepare(`DELETE FROM pedidos WHERE ((estado IN ('entregue', 'recusado', 'cancelado') AND mudou < ?) OR mudou < ?)
-      AND NOT EXISTS (SELECT 1 FROM cobrancas c WHERE c.pedido = pedidos.id AND c.estado <> 'encerrada' AND c.expira > ?)`).bind(ha(DIAS_FECHADO), ha(DIAS_TUDO), ha(DIAS_TUDO)),
+    // primeiro as contas: o pedido de conta que saiu agora ja cai na regra de quem nao tem
+    ...limpezaContas(bd, agora),
+    // prazo curto: so o pedido que nenhuma conta mostra (nem a confirmada do mesmo numero)
+    bd.prepare(`DELETE FROM pedidos WHERE ((conta IS NULL AND NOT EXISTS (SELECT 1 FROM contas k WHERE k.loja = pedidos.loja AND k.telefone = pedidos.telefone AND k.confirmada = 1)
+        AND ((estado IN ('entregue', 'recusado', 'cancelado') AND mudou < ?) OR mudou < ?)) OR mudou < ?)
+      AND NOT EXISTS (SELECT 1 FROM cobrancas c WHERE c.pedido = pedidos.id AND c.estado <> 'encerrada' AND c.expira > ?)`).bind(ha(DIAS_FECHADO), ha(DIAS_TUDO), ha(DIAS_PEDIDO_COM_CONTA), ha(DIAS_TUDO)),
     // nao tem dado pessoal, mas e por ela que se reconhece uma contestacao meses depois. Pagamento recebido nunca e apagado.
     bd.prepare('DELETE FROM cobrancas WHERE criada < ?').bind(ha(DIAS_COBRANCA)),
     bd.prepare('DELETE FROM limites WHERE dia < ?').bind(ha(1).slice(0, 10)),
@@ -214,6 +203,10 @@ async function rotear(req, env) {
     const [, a, b, c, d] = partes, n = partes.length;
     if (a === 'lojas' && n === 3 && m === 'GET') return json(lojaPublica(env, await acharLoja(bd, b)));
     if (a === 'lojas' && n === 4 && c === 'pedidos' && m === 'POST') return await criarPedido(bd, req, b, agora);
+    if (a === 'lojas' && (c === 'conta' || c === 'entrar') && n <= 5) {
+      const r = await rotearConta(bd, req, b, n === 5 ? `${c}/${d}` : c, agora);
+      if (r) return r;
+    }
     if (a === 'lojas' && n === 5 && c === 'fotos' && m === 'GET') {
       const f = await bd.prepare('SELECT tipo, dados FROM fotos WHERE loja = ? AND hash = ?').bind(b, d).first();
       exigir(f, 404, 'foto');
@@ -225,6 +218,7 @@ async function rotear(req, env) {
     if (a === 'minha') {
       const l = await entrar(bd, req);
       if (n === 2 && m === 'GET') return json({ slug: l.slug, nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, pagamento: temPagamento(env, l.slug), pix: l.pix ? JSON.parse(l.pix) : null });
+      if (n === 3 && b === 'acessos' && m === 'POST') return await criarAcesso(bd, req, l.slug, agora);
       if (n === 3 && b === 'vitrine' && m === 'PUT') return await publicar(bd, req, l.slug, agora);
       if (n === 4 && b === 'fotos' && m === 'PUT' && /^[0-9a-f]{64}$/.test(c)) return await guardarFoto(bd, req, l.slug, c);
       if (n === 3 && b === 'pedidos' && m === 'GET') return await buscarPedidos(bd, l.slug, searchParams.get('depois') || '0');

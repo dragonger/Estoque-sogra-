@@ -15,6 +15,15 @@ Rode um comando por vez, dentro da pasta `servidor/`.
 
 A loja começa fechada. Ela abre em Pedidos, Minha loja.
 
+### Loja que já estava no ar (antes da conta da cliente)
+O banco precisa de uma coluna nova, **antes** de publicar o código novo. Rode nesta ordem:
+
+1. `npx wrangler d1 execute loja-meu-estoque --remote --command "ALTER TABLE pedidos ADD COLUMN conta TEXT"`
+2. `npx wrangler d1 execute loja-meu-estoque --remote --file esquema.sql`
+3. `npx wrangler deploy`
+
+Se o passo 1 disser `duplicate column name`, ele já foi feito: siga para o 2.
+
 ## 2. Pix direto na chave da vendedora
 Não precisa do Mercado Pago, nem de segredo nenhum. No app, em Minha loja, Pagamento, cadastre a chave em "Pix direto para você". A cliente com pedido aprovado vê o QR e o copia e cola com o valor certo. O dinheiro vai direto para essa chave: a vendedora confere no banco e toca "Recebi o Pix". Print não é prova.
 

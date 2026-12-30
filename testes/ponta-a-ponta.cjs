@@ -9,7 +9,7 @@ const srv = http.createServer((q, r) => { const f = path.join(W, q.url === '/' ?
 const android = () => {
   const L = {}; window.__cod = '7891000000012';
   window.Capacitor = { Plugins: { Leitor: { escanear: async () => { const c = window.__cod; window.__cod = window.__depois || null; window.__depois = null; return { codigo: c }; } },
-    DitadoVoz: { addListener: (e, f) => { L[e] = f; return Promise.resolve({ remove() {} }); }, iniciar: async () => { setTimeout(() => { L.estado({ pronto: true }); L.resultado({ texto: window.__fala }); }, 50); }, parar: async () => {}, encerrar: async () => {} } } };
+    DitadoVoz: { addListener: (e, f) => { L[e] = f; return Promise.resolve({ remove() {} }); }, iniciar: async () => { setTimeout(() => { L.estado({ pronto: true }); L.resultado({ texto: window.__fala }); }, 50); }, parar: async () => { window.__aoParar?.(L); setTimeout(() => L.fim({}), window.__demora || 20); }, encerrar: async () => {} } } };
 };
 const PRODS = [['c', 'Creme para mãos', 'Cremes', 2590, 1300, 10, ['100']], ['b', 'Batom vermelho', 'Maquiagem', 1990, 800, 10, ['200']], ['f', 'Perfume floral', 'Kits', 5000, 2000, 3, []], ['a', 'Argola <b>x</b>', 'Semijoias', 5990, null, 1, ['300']]]
   .map(([id, nome, categoria, preco, custo, q, codigos]) => ({ id, nome, marca: 'Avon', categoria, preco, custo, minimo: 0, codigos, apelidos: [], lotes: [{ validade: null, qtd: q }] }));
@@ -192,7 +192,15 @@ const PARTES = {
     // escanear em seguida
     await cod('200', '200'); await btn('Escanear').click(); await ve('2 itens na sacola'); await p.locator('.sacola-bar').click(); await btn('Descartar').click(); await naFolha('Descartar').click();
     // voz, na duvida pergunta
-    await btn('Falar').click(); await p.evaluate(() => { window.__fala = 'vendi 1 batom e 1 sabonete para a Joana'; }); await p.click('#mic'); await p.waitForFunction(() => document.querySelector('#frase').value.length > 5); await p.click('#mic'); await h1('Está certo?');
+    await btn('Falar').click(); await p.evaluate(() => { window.__fala = 'vendi 1 batom e 1 sabonete para a Joana'; }); await p.click('#mic'); await p.waitForFunction(() => document.querySelector('#frase').value.length > 5); // o celular dela termina mandando texto vazio: antes apagava a frase e nada acontecia
+    await p.evaluate(() => { window.__aoParar = (L) => L.resultado({ texto: '' }); }); await p.click('#mic'); await h1('Está certo?');
+    // o texto so chega um segundo depois de ela terminar; e, sem ouvir nada, avisa em vez de ficar parado
+    await btn('Descartar').click(); await naFolha('Descartar').click();
+    await p.evaluate(() => { window.__fala = ''; window.__demora = 1300; window.__aoParar = (L) => setTimeout(() => L.resultado({ texto: 'vendi 2 batons' }), 1200); });
+    await btn('Falar').click(); await p.click('#mic'); await ve('Pode falar. Toque quando terminar.'); await p.click('#mic'); await h1('Está certo?'); assert.equal(await total(), 'R$ 39,80');
+    await btn('Descartar').click(); await naFolha('Descartar').click(); await p.evaluate(() => { window.__aoParar = null; window.__demora = 20; });
+    await btn('Falar').click(); await p.click('#mic'); await ve('Pode falar. Toque quando terminar.'); await p.click('#mic'); await ve('Não ouvi nada.');
+    await p.fill('#frase', 'vendi 1 batom e 1 sabonete para a Joana'); await btn('Continuar').click(); await h1('Está certo?');
     await btn('Concluir venda').click(); await ve('Falta dizer qual é o produto'); assert(await p.locator('.item-falta.errado').count()); await foto('4-duvida');
     await btn('Cadastrar').click(); assert.equal(await p.inputValue('[name=nome]'), 'sabonete'.replace('s', (await p.inputValue('[name=nome]'))[0])); await p.fill('[name=preco]', '800'); await btn('Salvar produto').click(); await h1('Está certo?'); assert.equal(await total(), 'R$ 27,90'); await concluir();
     // falta de estoque: acerta e continua
@@ -287,7 +295,7 @@ const PARTES = {
     // so anotar, depois recusar; kit reservado; pagina da cliente
     await ir('inicio'); await tile('Batom').click(); await p.locator('.sacola-bar').click(); await btn('Lia').click(); await btn('Guardar para depois').click(); await btn('Só anotar, sem reservar').click(); await h1('Lia'); await btn('Recusar').click(); await folha.getByText('Fica anotado só para você. A cliente não vê.').waitFor(); await naFolha('A peça acabou').click(); await ve('Pedido recusado'); assert.deepEqual([(await peds())[2].estado, (await peds())[2].motivo], ['recusado', 'A peça acabou']); assert(!('faltou' in (await peds())[2])); // tinha peca
     await h1('Lia'); await ve('Você recusou este pedido.'); await foto('12c-recusado'); await btn('Voltar').click(); await p.waitForFunction(() => location.hash === '#/pedidos'); await ve('Nenhum pedido novo.');
-    await seg('Entregues'); await ve('Não deram certo'); await aba('Clientes'); await linha('Lia').click(); await ve('Pedidos em aberto'); await foto('13-cliente');
+    await seg('Entregues'); await ve('Não deram certo'); await aba('Clientes'); await linha('Lia').click(); await ve('Pedidos em aberto'); assert.equal(await btn('Mandar acesso da loja').count(), 0); await foto('13-cliente');
     const ids = (await peds()).map((v) => v.id); await por('pedidos', [{ ...(await peds())[2], id: 'nv', codigo: 9, estado: 'novo', itens: [{ produtoId: 'b', nome: 'Batom vermelho', qtd: 3, qtdAprovada: null, preco: 1990 }] }]); await p.reload(); await ir('inicio'); await tile('Creme').click();
     await apertado(['inicio', 'pedidos', 'pedido/' + ids[0], 'pedido/' + ids[1], 'pedido/nv', 'escolher/nv', 'guardar', 'movimento', 'produto/a', 'pedido/' + ids[2]]);
   },
@@ -397,6 +405,7 @@ const PARTES = {
     const [janela] = await Promise.all([p.context().waitForEvent('page'), p.locator('a[aria-label="Chamar Rosa Dias no WhatsApp"]').click()]); await janela.close();
     await ve('abriu conversa em'); assert.deepEqual(await p.locator('.chamar b').allTextContents(), ['Joana', 'Rosa Dias']); assert((await loja('clientes')).find((c) => c.id === 'r').abriuConversa); await foto('4-abriu');
     await ir('cliente/r'); assert.equal(decodeURIComponent(await p.getAttribute('#tela a[href*="wa.me"]', 'href')), 'https://wa.me/5511988887777?text=Oi, Rosa! Tudo bem?');
+    assert.equal(await btn('Mandar acesso da loja').count(), 0); // sem loja ligada
     // pediram e nao tinha
     await por('pedidos', [{ id: 'p1', estado: 'recusado', nome: 'Rosa', itens: [{ produtoId: 'b', nome: 'Batom vermelho', qtd: 2, preco: 1990 }], criado: ha(3), mudado: ha(2), faltou: [{ produtoId: 'b', qtd: 2 }], faltouEm: ha(2) }]); await p.reload(); await ir('compras'); await ve('Pediram e não tinha.'); await foto('5-pediram');
     await apertado(['clientes', 'repor', 'compras', 'cliente/r']);
@@ -414,6 +423,7 @@ const PARTES = {
       const q = rota.request();
       if (rede.cair) return rota.abort('internetdisconnected');
       if (rede.segurar && q.method() === 'PUT' && q.url().includes('/v1/minha/pedidos/')) await rede.segurar(q);
+      if (rede.atrasarAcesso && q.url().endsWith('/v1/minha/acessos')) await rede.atrasarAcesso;
       const r = await s.fetch(new Request(q.url(), { method: q.method(), headers: await q.allHeaders(), body: q.postDataBuffer() ?? undefined }));
       await rota.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
     });
@@ -533,6 +543,26 @@ const PARTES = {
     await abrirPedido('Lia'); await ve('Pago com cartão');
     const config = await loja('config'); assert(!JSON.stringify(config.find((v) => v.k === 'antes')).includes(CHAVE));
 
+    // acesso da loja: o link so e gerado no toque, a conversa abre no numero dela e nada fica no celular
+    const acessos = () => chamadas.filter((c) => c === 'POST /v1/minha/acessos').length, acesso = () => btn('Mandar acesso da loja'), semFolha = async () => assert.equal(await folha.locator('[role=dialog]').count(), 0);
+    await abrirPedido('Lia'); await acesso().scrollIntoViewIfNeeded(); assert.equal(acessos(), 0); await foto('20-acesso-pedido');
+    rede.cair = true; await acesso().click(); await ve('Não consegui falar com a loja.'); await semFolha(); assert(await acesso().isEnabled()); await foto('21-acesso-sem-internet'); rede.cair = false;
+    let solta; rede.atrasarAcesso = new Promise((ok) => { solta = ok; });
+    await acesso().dblclick(); await btn('Preparando o link...').waitFor(); assert(await btn('Preparando o link...').isDisabled()); await semFolha(); await foto('22-acesso-preparando'); solta(); rede.atrasarAcesso = null;
+    await naFolha('Fechar').waitFor(); assert.equal(acessos(), 2); await p.waitForTimeout(400); await foto('23-acesso-pronto'); // o primeiro caiu sem internet
+    const link = new URL(await folha.locator('a').getAttribute('href')), texto1 = link.searchParams.get('text'), fone = (await peds()).find((v) => v.nome === 'Lia').telefone.replace(/\D/g, '');
+    assert.equal(link.origin + link.pathname, 'https://wa.me/55' + fone); assert.match(texto1, new RegExp(`^Oi, Lia! Este é o seu link para entrar na sua conta da loja: https://loja\\.teste/${SLUG}#entrar/[0-9a-f]{64}\nEle vale por 7 dias e só funciona uma vez\\. Não mande para outra pessoa\\.$`));
+    await p.context().route('https://wa.me/**', (r) => r.fulfill({ body: 'ok', contentType: 'text/plain' }));
+    const [janela] = await Promise.all([p.context().waitForEvent('page'), folha.locator('a').click()]); assert(janela.url().startsWith('https://wa.me/55' + fone)); await janela.close(); await folha.locator('[role=dialog]').waitFor({ state: 'detached' });
+    assert(!JSON.stringify(await loja('config')).includes('#entrar/'));
+    // ficha da cliente: so com DDD
+    await por('clientes', [{ id: 'acR', nome: 'Rosa', telefone: '(11) 98888-7777', obs: '' }, { id: 'acS', nome: 'Lia sem DDD', telefone: '98888-7777', obs: '' }]); await p.reload(); await p.waitForSelector('#abas a');
+    await ir('cliente/acS'); await h1('Lia sem DDD'); assert.equal(await acesso().count(), 0); await foto('24-sem-ddd');
+    await ir('cliente/acR'); await h1('Rosa'); await acesso().click(); await naFolha('Fechar').waitFor(); await p.waitForTimeout(400); await foto('25-acesso-ficha'); await naFolha('Fechar').click(); await semFolha(); await foto('26-ficha');
+    await apertado(['cliente/acR']);
+    await ir('cliente/acR'); await acesso().click(); await naFolha('Fechar').waitFor(); await p.setViewportSize({ width: 320, height: 640 }); await p.waitForTimeout(400); assert.deepEqual(await x.cabe('acesso 320'), []); await foto('27-acesso-320'); await p.setViewportSize({ width: 390, height: 844 }); await naFolha('Fechar').click();
+    await p.evaluate(() => new Promise((o) => { const r = indexedDB.open('meu-estoque'); r.onsuccess = () => { const t = r.result.transaction('clientes', 'readwrite'); ['acR', 'acS'].forEach((k) => t.objectStore('clientes').delete(k)); t.oncomplete = () => { r.result.close(); o(); }; }; })); await p.reload(); await p.waitForSelector('#abas a');
+
     await apertado(['pedidos', 'loja', 'pedido/' + l[1].id, 'pedido/' + l[2].id, 'pedido/' + l[4].id]);
 
     // a loja ja apagou o pedido: sem link e sem prometer que ele vem
@@ -545,6 +575,7 @@ const PARTES = {
     // chave recusada: avisa e para de tentar
     s.sql.exec("UPDATE lojas SET chave_hash = 'outra'"); await ir('loja'); await sinc(); await ve('A loja não aceita mais o código deste celular.'); await foto('18-chave-recusada');
     const n = chamadas.length; await sinc(); await ir('pedidos'); await ve('A loja precisa ser ligada de novo'); await p.waitForTimeout(2500); assert.equal(chamadas.length, n);
+    await abrirPedido('Lia'); await btn('Mandar acesso da loja').click(); await ve('A loja não aceitou o código deste celular.'); assert.equal(chamadas.length, n); assert.equal(await folha.locator('[role=dialog]').count(), 0); await foto('28-acesso-recusada');
 
     // desligar
     await ir('loja'); await btn('Desligar a loja deste celular').click(); await naFolha('Desligar').click(); await naFolha('Desligar assim mesmo').click(); await ve('Loja desligada.'); await ve('Loja online: ligar');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mensagemDoPedido, perguntaSeQuer } from '../www/js/mensagens.js';
+import { mensagemDoPedido, perguntaSeQuer, textoAcesso } from '../www/js/mensagens.js';
 
 const HOJE = new Date(2026, 11, 25, 10), LINK = 'https://loja.teste/joana#pedido/ab';
 const it = (nome, qtd, qtdAprovada, preco = 1000) => ({ produtoId: nome, nome, qtd, qtdAprovada, preco });
@@ -73,4 +73,9 @@ test('com dia marcado nao pergunta quando fica bom, nem conta o dia', () => {
 
 test('nome: "Dona Rosa" nao vira "Oi, Dona!"', () => {
   assert(msg(ped({ nome: 'Dona Rosa Dias' })).startsWith('Oi, Dona Rosa!'));
+});
+
+test('acesso da loja: o link, o prazo e o pedido de nao repassar', () => {
+  assert.equal(textoAcesso('Rosa Dias', 'https://loja.teste/joana#entrar/ab'),
+    'Oi, Rosa! Este é o seu link para entrar na sua conta da loja: https://loja.teste/joana#entrar/ab\nEle vale por 7 dias e só funciona uma vez. Não mande para outra pessoa.');
 });

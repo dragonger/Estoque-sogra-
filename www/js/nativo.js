@@ -25,15 +25,19 @@ export const temVoz = () => !!P().DitadoVoz;
 export async function ouvir({ aoTexto, aoEstado, aoErro }) {
   const v = P().DitadoVoz;
   const erro = (c) => aoErro(ERROS_VOZ[c] || 'Não consegui ouvir. Tente de novo ou escreva a frase.');
+  let acabou;
+  const fim = new Promise((r) => { acabou = r; });
   const ligados = await Promise.all([
-    v.addListener('resultado', (r) => aoTexto(r.texto)),
+    // texto vazio nunca apaga o que ja apareceu
+    v.addListener('resultado', (r) => { if (r.texto) aoTexto(r.texto); }),
+    v.addListener('fim', () => acabou()),
     v.addListener('estado', (r) => aoEstado(r.pronto)),
     v.addListener('erro', (r) => erro(r.codigo)),
   ]);
   const soltar = () => ligados.forEach((l) => l?.remove?.());
   try { await v.iniciar({ idioma: 'pt-BR' }); } catch (e) { soltar(); erro(e.message); return null; }
   return {
-    async parar() { await v.parar().catch(() => {}); await new Promise((r) => setTimeout(r, 700)); await v.encerrar().catch(() => {}); soltar(); },
+    async parar() { await v.parar().catch(() => {}); await Promise.race([fim, new Promise((r) => setTimeout(r, 3000))]); await v.encerrar().catch(() => {}); soltar(); },
     async cancelar() { await v.encerrar().catch(() => {}); soltar(); },
   };
 }

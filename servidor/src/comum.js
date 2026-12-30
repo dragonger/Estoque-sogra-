@@ -14,6 +14,32 @@ export const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padSt
 export const sha = async (v) => hex(await crypto.subtle.digest('SHA-256', typeof v === 'string' ? new TextEncoder().encode(v) : v));
 export const sorteio = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 
+export const texto = (v, max, obrigatorio = true) => {
+  exigir(typeof v === 'string', 400, 'dados');
+  const t = v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+  exigir(t.length <= max && (t || !obrigatorio), 400, 'dados');
+  return t;
+};
+export const lista = (v, max) => { exigir(Array.isArray(v) && v.length <= max, 400, 'dados'); return v; };
+/** WhatsApp com DDD, so os digitos. */
+export const fone = (v) => { const t = String(v ?? '').replace(/\D/g, ''); exigir(/^[1-9]\d{9,10}$/.test(t), 400, 'telefone'); return t; };
+
+/** Em IPv6 cada casa recebe uma faixa inteira de enderecos: conta a faixa (/64), nao o endereco. */
+export function faixaDe(ip) {
+  if (!ip.includes(':')) return ip;
+  const [a, b] = ip.toLowerCase().split('::'), ini = a ? a.split(':') : [], fim = b ? b.split(':') : [];
+  const g = b === undefined ? ini : [...ini, ...Array(Math.max(0, 8 - ini.length - fim.length)).fill('0'), ...fim];
+  return g.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
+}
+/** Conta por endereco de internet e por hora. `oque` separa um limite do outro. */
+export async function limitar(bd, req, oque, max, agora) {
+  const dia = agora.toISOString().slice(0, 10), hora = agora.toISOString().slice(0, 13);
+  // guarda so um resumo do endereco, que muda a cada hora
+  const chave = await sha(`${oque}|${hora}|${faixaDe(req.headers.get('cf-connecting-ip') || '')}`);
+  const r = await bd.prepare('INSERT INTO limites (chave, n, dia) VALUES (?, 1, ?) ON CONFLICT (chave) DO UPDATE SET n = n + 1 RETURNING n').bind(chave, dia).first();
+  exigir(r.n <= max, 429, 'muitos');
+}
+
 export const objeto = (v) => { exigir(v && typeof v === 'object' && !Array.isArray(v), 400, 'dados'); return v; };
 /** Le o corpo sem confiar no content-length. */
 export async function corpo(req, max) {

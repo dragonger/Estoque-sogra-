@@ -22,6 +22,9 @@ function dinheiroDo(p, pagamento) {
   return pagamento.diferenca < 0 ? `Já recebi ${dinheiro(pagamento.valor)}. Falta ${dinheiro(-pagamento.diferenca)}.` : 'Já está pago.';
 }
 
+/** Vai junto com o link de entrada na conta da loja. */
+export const textoAcesso = (nome, url) => `Oi, ${primeiroNome(nome)}! Este é o seu link para entrar na sua conta da loja: ${url}\nEle vale por 7 dias e só funciona uma vez. Não mande para outra pessoa.`;
+
 /**
  * Texto para a cliente, conforme o estado do pedido. '' se nao ha o que mandar (entregue).
  * pagamento: o de pagamentoDo() ou null; link: '' enquanto o servidor nao confirmou; pagarNoLink: a loja aceita Pix e cartao.

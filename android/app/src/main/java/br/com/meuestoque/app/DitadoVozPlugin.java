@@ -34,6 +34,7 @@ import java.util.ArrayList;
  * Eventos para o JS:
  *   "estado"    { pronto: boolean }       false enquanto liga, true quando de fato voltou a ouvir
  *   "resultado" { texto: string }         texto da escuta inteira (frases ja finalizadas + a parcial)
+ *   "fim"       { }                       a escuta parou de vez: nao vem mais texto
  *   "erro"      { codigo: string }        so erros que param a escuta (permissao, rede, microfone)
  */
 @CapacitorPlugin(
@@ -44,12 +45,11 @@ public class DitadoVozPlugin extends Plugin {
 
     private SpeechRecognizer reconhecedor;
     private boolean ativo = false;
-    private boolean segmentada = false;
     private boolean local = false;
     private boolean localFalhou = false;
     private String idioma = "pt-BR";
-    // frases ja finalizadas nesta escuta (sobrevivem aos reinicios do reconhecedor)
-    private final StringBuilder finalizado = new StringBuilder();
+    // o que ja foi dito nesta escuta (sobrevive aos reinicios do reconhecedor)
+    private final DitadoTexto dito = new DitadoTexto();
     private int falhasSeguidas = 0;
 
     @PluginMethod
@@ -90,7 +90,7 @@ public class DitadoVozPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             try {
                 destruir();
-                finalizado.setLength(0);
+                dito.limpar();
                 falhasSeguidas = 0;
                 ativo = true;
                 criar();
@@ -108,7 +108,9 @@ public class DitadoVozPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             ativo = false;
             if (reconhecedor != null) {
-                try { reconhecedor.stopListening(); } catch (Exception e) { /* ja parado */ }
+                try { reconhecedor.stopListening(); } catch (Exception e) { avisarFim(); }
+            } else {
+                avisarFim();
             }
             call.resolve();
         });
@@ -179,9 +181,9 @@ public class DitadoVozPlugin extends Plugin {
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L);
         if (!local && !temInternet()) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         if (Build.VERSION.SDK_INT >= 33) {
-            segmentada = true;
             i.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, true);
         }
+        dito.novaSessao();
         estado(false);
         reconhecedor.startListening(i);
     }
@@ -210,22 +212,23 @@ public class DitadoVozPlugin extends Plugin {
         notifyListeners("estado", r);
     }
 
-    private void emitir(String parcial) {
-        String texto = finalizado.toString();
-        if (parcial != null && !parcial.isEmpty()) {
-            texto = texto.isEmpty() ? parcial : texto + " " + parcial;
-        }
+    // texto vazio nunca vai para a tela: apagaria o que a pessoa ja viu
+    private void emitir() {
+        String texto = dito.texto();
+        if (texto.isEmpty()) return;
         JSObject r = new JSObject();
         r.put("texto", texto);
         notifyListeners("resultado", r);
     }
 
-    private void acrescentar(String frase) {
-        if (frase == null) return;
-        frase = frase.trim();
-        if (frase.isEmpty()) return;
-        if (finalizado.length() > 0) finalizado.append(' ');
-        finalizado.append(frase);
+    private void avisarFim() {
+        notifyListeners("fim", new JSObject());
+    }
+
+    // uma sessao acabou: continua ouvindo ou, se ela ja tocou para terminar, avisa que o texto esta completo
+    private void acabouSessao() {
+        emitir();
+        if (ativo) religar(); else avisarFim();
     }
 
     private static String primeiro(Bundle b, String chave) {
@@ -243,32 +246,39 @@ public class DitadoVozPlugin extends Plugin {
 
         @Override
         public void onPartialResults(Bundle partialResults) {
-            emitir(primeiro(partialResults, SpeechRecognizer.RESULTS_RECOGNITION));
+            dito.parcial(primeiro(partialResults, SpeechRecognizer.RESULTS_RECOGNITION));
+            emitir();
         }
 
         // Android 13+: cada frase finalizada chega aqui e a sessao segue aberta
         @Override
         public void onSegmentResults(Bundle segmentResults) {
-            acrescentar(primeiro(segmentResults, SpeechRecognizer.RESULTS_RECOGNITION));
-            emitir("");
+            dito.segmento(primeiro(segmentResults, SpeechRecognizer.RESULTS_RECOGNITION));
+            emitir();
         }
 
         @Override
         public void onEndOfSegmentedSession() {
-            emitir("");
-            religar();
+            dito.fim();
+            acabouSessao();
         }
 
-        // sem sessao segmentada: o resultado final vem aqui e a escuta acaba, entao religamos
+        // o final vem aqui quando nao ha sessao segmentada. Ha aparelho com Android 13+ que aceita o pedido
+        // de segmentar e mesmo assim responde por aqui.
         @Override
         public void onResults(Bundle results) {
-            if (!segmentada) acrescentar(primeiro(results, SpeechRecognizer.RESULTS_RECOGNITION));
-            emitir("");
-            if (ativo) religar();
+            dito.resultado(primeiro(results, SpeechRecognizer.RESULTS_RECOGNITION));
+            acabouSessao();
         }
 
         @Override
         public void onError(int erro) {
+            dito.fim();
+            // ela ja tocou para terminar: o erro so diz que acabou
+            if (!ativo) {
+                acabouSessao();
+                return;
+            }
             // 12 e 13: idioma nao aceito ou nao baixado
             boolean semIdioma = erro == 12 || erro == 13;
             if (local && (semIdioma || erro == SpeechRecognizer.ERROR_SERVER || erro == 11 || erro == 10)) {
@@ -284,10 +294,10 @@ public class DitadoVozPlugin extends Plugin {
                 case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 case SpeechRecognizer.ERROR_CLIENT:
                     // silencio ou escuta cancelada: normal, so religa
-                    if (ativo) religar();
+                    religar();
                     break;
                 case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
-                    if (ativo && ++falhasSeguidas < 5) religar(); else falhar("ocupado");
+                    if (++falhasSeguidas < 5) religar(); else falhar("ocupado");
                     break;
                 case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
                     falhar("permissao");
@@ -300,7 +310,7 @@ public class DitadoVozPlugin extends Plugin {
                     falhar("microfone");
                     break;
                 default:
-                    if (ativo && ++falhasSeguidas < 5) religar(); else falhar("falha");
+                    if (++falhasSeguidas < 5) religar(); else falhar("falha");
             }
         }
     }

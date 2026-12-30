@@ -14,10 +14,10 @@ const lista = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'obje
 export { texto, inteiro, lista };
 
 /* ---------- servidor ---------- */
-export async function api(caminho, corpo) {
+export async function api(caminho, corpo, metodo, parar) {
   let r, v = null;
   try {
-    r = await fetch(caminho, { method: corpo ? 'POST' : 'GET', headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+    r = await fetch(caminho, { method: metodo || (corpo ? 'POST' : 'GET'), headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store', signal: parar || AbortSignal.timeout(20000) });
   } catch { throw { codigo: 'rede' }; }
   try { v = await r.json(); } catch { /* resposta sem JSON vira erro do servidor */ }
   if (!r.ok || !v || typeof v !== 'object') throw { status: r.status, codigo: texto(v?.erro) || 'servidor', da: v?.da };
@@ -29,7 +29,11 @@ const CHAVE = `loja:${slug}`;
 let memoria = null;
 function limpo(g) {
   const o = g && typeof g === 'object' ? g : {}, d = o.dados && typeof o.dados === 'object' ? o.dados : {};
-  const pedido = (p) => p && ID_PEDIDO.test(p.id) ? { id: p.id, numero: inteiro(p.numero), criado: texto(p.criado) } : null;
+  const zap = (v) => (/^\d{10,11}$/.test(v) ? v : '');
+  // fone: o telefone do pedido. Com conta ligada, so aparecem os do numero dela
+  const pedido = (p) => p && ID_PEDIDO.test(p.id) ? { id: p.id, numero: inteiro(p.numero), criado: texto(p.criado), fone: zap(p.fone) } : null;
+  const ref = (r) => typeof r === 'string' && /^[pk]:.{1,60}$/.test(r);
+  const mapa = (v, serve) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([r, x]) => ref(r) && serve(x)).slice(0, 200));
   return {
     sacola: lista(o.sacola).filter((l) => (l.t === 'p' || l.t === 'k') && typeof l.id === 'string' && l.id && inteiro(l.qtd) > 0).slice(0, 40)
       .map((l) => ({ t: l.t, id: l.id, qtd: Math.min(l.qtd, MAX), preco: inteiro(l.preco), nome: texto(l.nome), tipo: texto(l.tipo), desenho: texto(l.desenho) })),
@@ -38,12 +42,28 @@ function limpo(g) {
     chave: ID_PEDIDO.test(o.chave) ? o.chave : '',
     assinatura: texto(o.assinatura),
     ultimo: pedido(o.ultimo),
+    // conta: so um aviso de que este aparelho tem uma; o que vale e o cookie, que a pagina nao ve
+    conta: o.conta === true,
+    // o numero da ultima conta deste aparelho; sair ou apagar limpa
+    dono: zap(o.dono),
+    favoritos: [...new Set(Array.isArray(o.favoritos) ? o.favoritos.filter(ref) : [])].slice(-100),
+    // de qual conta e cada favorito; sem dono, foi marcado por quem estava sem conta
+    favDe: mapa(o.favDe, (v) => !!zap(v)),
+    // coracao tocado que o servidor ainda nao confirmou: ref -> guardar (true) ou tirar (false)
+    favMuda: mapa(o.favMuda, (v) => typeof v === 'boolean'),
+    semConvite: (Array.isArray(o.semConvite) ? o.semConvite.filter((id) => ID_PEDIDO.test(id)) : []).slice(-30),
   };
 }
 function ler() {
   try { return limpo(JSON.parse(localStorage.getItem(CHAVE))); } catch { return limpo(memoria); }
 }
+/** Aparelho sem nada desta loja: pode ser a primeira vez, ou a memoria foi limpa e o cookie ficou. */
+export const NOVO = (() => { try { return localStorage.getItem(CHAVE) === null; } catch { return false; } })();
 export const G = ler();
+/** O numero da conta como esta guardado agora: outra aba pode ter trocado. */
+export const donoGuardado = () => { try { const v = localStorage.getItem(CHAVE); return v === null ? G.dono : JSON.parse(v).dono || ''; } catch { return G.dono; } };
+/** Os pedidos deste aparelho que podem aparecer: com conta, so os do numero dela. */
+export const meusVisiveis = () => (G.conta ? G.meus.filter((m) => G.dono && m.fone === G.dono) : G.meus);
 export function salvar() {
   memoria = JSON.parse(JSON.stringify(G));
   try { localStorage.setItem(CHAVE, JSON.stringify(G)); } catch { /* segue na memoria */ }
@@ -100,7 +120,7 @@ export function quando(iso) {
 export const fone = (t) => { const n = String(t).replace(/\D/g, '').slice(0, 11); return n.length <= 2 ? n : `(${n.slice(0, 2)}) ` + (n.length <= 6 ? n.slice(2) : n.length <= 10 ? `${n.slice(2, 6)}-${n.slice(6)}` : `${n.slice(2, 7)}-${n.slice(7)}`); };
 
 /* ---------- a loja que veio do servidor ---------- */
-export const S = { loja: null, erroLoja: '', lidoEm: 0, falta: {} };
+export const S = { loja: null, erroLoja: '', lidoEm: 0, falta: {}, idsConta: new Set() };
 export const V = () => S.loja?.vendedora || 'vendedora';
 export const nomeLoja = () => S.loja?.nome || document.querySelector('meta[property="og:title"]')?.content || 'Loja';
 export const refDe = (l) => `${l.t}:${l.id}`;
@@ -120,8 +140,34 @@ export async function carregarLoja() {
 /* ---------- pintura: so troca o que mudou, sem perder foco nem rolagem ---------- */
 const $ = (s) => document.querySelector(s);
 let tela, pe, rotas, ultimaRota = null, ultimoHtml = '', some, dito = 0, doInicio = [0, 0];
-const chaveFoco = (el) => !el || el === document.body ? '' : el.id ? `#${el.id}` : el.dataset?.a ? `a:${el.dataset.a}:${el.dataset.ref || ''}` : el.name ? `n:${el.name}:${el.value}` : el.getAttribute?.('href') ? `h:${el.getAttribute('href')}` : el.tagName === 'H1' ? 'h1' : '';
-const acharFoco = (k) => k && [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app h1[tabindex]')].find((el) => chaveFoco(el) === k);
+const onde = (el) => el.closest?.('[data-onde]')?.dataset.onde || '';
+const chaveFoco = (el) => !el || el === document.body ? '' : (onde(el) ? `${onde(el)}|` : '') + chaveSimples(el);
+const chaveSimples = (el) => el.id ? `#${el.id}` : el.dataset?.a ? `a:${el.dataset.a}:${el.dataset.ref || ''}` : el.name ? `n:${el.name}:${el.value}` : el.getAttribute?.('href') ? `h:${el.getAttribute('href')}` : el.tagName === 'H1' ? 'h1' : '';
+const focaveis = () => [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app h1[tabindex], #app h2[tabindex]')];
+const acharFoco = (k) => k && focaveis().find((el) => chaveFoco(el) === k);
+/** O que a pessoa tocou fica no mesmo lugar, mesmo que algo apareca ou suma acima. */
+export function semPular(el, fn) {
+  const chave = chaveFoco(el), antes = el.getBoundingClientRect().top;
+  fn();
+  const novo = acharFoco(chave);
+  if (!novo) return false;
+  tela.scrollTop += novo.getBoundingClientRect().top - antes;
+  novo.focus({ preventScroll: true });
+  return true;
+}
+/** Algo chegou depois (a conta): se ela ja rolou a tela, o que esta olhando nao sai do lugar. */
+export function manterLugar(fn) {
+  if (!tela || tela.scrollTop < 5) return fn();
+  const q = tela.getBoundingClientRect(), naTela = (l) => l.find((el) => { const c = el.getBoundingClientRect(); return tela.contains(el) && c.top >= q.top && c.top < q.bottom; });
+  const todos = focaveis(), el = naTela(todos.filter((e) => e.closest('.grade') && !e.closest('[data-onde]'))) || naTela(todos);
+  if (!el) return fn();
+  const chave = chaveFoco(el), antes = el.getBoundingClientRect().top;
+  fn();
+  const novo = acharFoco(chave);
+  if (novo) tela.scrollTop += novo.getBoundingClientRect().top - antes;
+}
+const trilhos = () => Object.fromEntries([...tela.querySelectorAll('.trilho')].map((t) => [t.parentElement.dataset.onde, t.scrollLeft]));
+const rolarTrilhos = (v) => { for (const t of tela.querySelectorAll('.trilho')) t.scrollLeft = v[t.parentElement.dataset.onde] || 0; };
 
 export function rota() {
   let h = location.hash.slice(1).split('?')[0];
@@ -147,17 +193,18 @@ export function pintar() {
   document.title = v.titulo;
   if (mesma && html === ultimoHtml) return;
   const f = document.activeElement, foco = mesma ? chaveFoco(f) : '', sel = foco && typeof f.selectionStart === 'number' ? [f.selectionStart, f.selectionEnd] : null;
-  const topo = tela.scrollTop, peTopo = pe.scrollTop, chips = tela.querySelector('.tipos')?.scrollLeft;
+  const topo = tela.scrollTop, peTopo = pe.scrollTop, chips = tela.querySelector('.tipos')?.scrollLeft, lados = trilhos();
   // so ao sair do inicio: a volta cai no mesmo ponto da lista
-  if (!mesma && ultimaRota === 'inicio/') doInicio = [topo, chips || 0];
+  if (!mesma && ultimaRota === 'inicio/') doInicio = [topo, chips || 0, lados];
   trocar(tela, v.h); pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
   const primeira = ultimaRota === null;
   ultimaRota = id; ultimoHtml = html;
   if (mesma) {
     tela.scrollTop = topo; pe.scrollTop = peTopo;
     const t = tela.querySelector('.tipos'); if (t && chips) t.scrollLeft = chips;
+    rolarTrilhos(lados);
     if (foco) {
-      const ref = foco.split(':').slice(2).join(':');
+      const ref = foco.split('|').pop().split(':').slice(2).join(':');
       if (foco === 'h1') { const h = tela.querySelector('h1'); if (h) h.tabIndex = -1; }
       const alvo = acharFoco(foco) || acharFoco(`a:mais:${ref}`) || acharFoco(`a:por:${ref}`) || tela;
       alvo.focus({ preventScroll: true });
@@ -166,6 +213,7 @@ export function pintar() {
   } else {
     if (Date.now() - dito > 300) $('#recado').classList.remove('on');
     tela.scrollTop = nome === 'inicio' ? doInicio[0] : 0; pe.scrollTop = 0;
+    if (nome === 'inicio') rolarTrilhos(doInicio[2] || {});
     const c = tela.querySelector('.tipos'); if (c) c.scrollLeft = doInicio[1];
     const t = tela.querySelector('h1');
     if (t && !primeira && nome !== 'inicio') { t.tabIndex = -1; t.focus({ preventScroll: true }); } else if (!primeira) tela.focus({ preventScroll: true });
@@ -176,12 +224,12 @@ export const sujar = () => { ultimoHtml = ''; };
 export const montar = (r) => { tela = $('#tela'); pe = $('#pe'); rotas = r; };
 /** Outra opcao da mesma peca: nao entra no historico (voltar volta a lista) e o botao tocado fica no lugar. */
 export function trocarRota(r, chave) {
-  const onde = () => acharFoco(chave)?.getBoundingClientRect().top || 0, antes = onde();
+  const alto = () => acharFoco(chave)?.getBoundingClientRect().top || 0, antes = alto();
   history.replaceState(null, '', '#' + r);
   ultimaRota = rota().join('/');
   $('#recado').classList.remove('on');
   pintar();
-  tela.scrollTop += onde() - antes;
+  tela.scrollTop += alto() - antes;
 }
 export const ir = (r) => { if (location.hash === '#' + r) pintar(); else location.hash = r; };
 export function dizer(t) {

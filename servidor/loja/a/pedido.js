@@ -1,6 +1,6 @@
 // Acompanhar o pedido, pagar e "Meus pedidos".
 import { I } from './icones.js';
-import { S, G, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, carregarLoja, quando, nomeLoja, desistir, SO_PECAS, pintar, rota, dizer, slug } from './base.js';
+import { S, G, meusVisiveis, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, carregarLoja, quando, nomeLoja, desistir, SO_PECAS, pintar, rota, dizer, slug } from './base.js';
 import { qrSvg } from './qr.js';
 
 const pedidos = {};   // id -> { d, erro }
@@ -221,11 +221,13 @@ function passos(d) {
   if (!feito) return '';
   return `<h2>Andamento</h2><ol class="passos">${PASSOS().map((n, i) => { const c = i < feito ? 'foi' : i === feito ? 'agora' : ''; return `<li class="${c}"${c === 'agora' ? ' aria-current="step"' : ''}><span class="bola">${c === 'foi' ? I.certo : ''}</span><div><b>${esc(n)}</b>${c === 'foi' ? '<span class="vh">, feito</span>' : ''}${c === 'agora' ? '<small>Esperando</small>' : ''}</div></li>`; }).join('')}</ol>`;
 }
-const comFoto = (i) => ({ ...i, foto: peca(`${i.t}:${i.id}`)?.foto || '' });
+export const comFoto = (i) => ({ ...i, foto: peca(`${i.t}:${i.id}`)?.foto || '' });
 const linhaItem = (i, q, comPreco) => `<li class="it centro">${mini(comFoto(i))}<div class="info"><b class="t">${q > 1 ? q + ' ' : ''}${esc(i.nome)}</b></div>${comPreco ? `<span class="dir">${R(i.preco * q)}</span>` : ''}</li>`;
 
+/** O que ja se sabe de um pedido deste aparelho. */
+export const registro = (id) => pedidos[id];
 export function telaPedido(id) {
-  const meu = G.meus.some((p) => p.id === id), topo = volta(meu ? 'pedidos' : 'inicio', meu ? 'Meus pedidos' : 'Loja');
+  const meu = G.meus.some((p) => p.id === id) || S.idsConta.has(id), topo = volta(meu ? 'pedidos' : 'inicio', meu ? 'Meus pedidos' : 'Loja');
   const reg = ID_PEDIDO.test(id) ? pedidos[id] : { d: null, erro: 'pedido' };
   const titulo = 'Seu pedido · ' + nomeLoja();
   if (!reg?.d) {
@@ -256,7 +258,7 @@ export function telaMeus() {
   return { titulo: 'Meus pedidos · ' + nomeLoja(), h: `<div class="pg">${volta('inicio', 'Loja')}<h1>Meus pedidos</h1>${G.meus.length ? `<ul>${G.meus.map(cartao).join('')}</ul>` : '<p class="nada">Você ainda não fez pedido neste celular.</p>'}</div>` };
 }
 export async function buscarMeus(n = 10) {
-  await Promise.all(G.meus.slice(0, n).map((m) => buscar(m.id)));
-  if (['pedidos', 'inicio'].includes(rota()[0])) pintar();
+  await Promise.all(meusVisiveis().slice(0, n).map((m) => buscar(m.id)));
+  if (['pedidos', 'inicio', 'conta'].includes(rota()[0])) pintar();
 }
 export const ativo = () => { const m = G.meus[0], d = m && pedidos[m.id]?.d; return d && ['novo', 'aprovado'].includes(d.estado) ? d : null; };

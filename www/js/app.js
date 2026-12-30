@@ -1110,7 +1110,7 @@ T.ditar.depois = () => {
   const parado = (t = 'Toque para falar') => { escuta = null; mic.classList.remove('ouvindo'); $('#estado').textContent = t; };
   mic.onclick = async () => {
     if (escuta === 'ligando') return;
-    if (escuta) { const e = escuta; escuta = 'ligando'; $('#estado').textContent = 'Entendendo…'; await e.parar(); parado(); if (cx.value.trim()) A.entender(); return; }
+    if (escuta) { const e = escuta; escuta = 'ligando'; $('#estado').textContent = 'Entendendo…'; await e.parar(); if (!mic.isConnected) return; parado(); if (cx.value.trim()) A.entender(); else avisar('Não ouvi nada. Fale mais perto do celular ou escreva a frase.'); return; }
     escuta = 'ligando';
     const antes = cx.value.trim();
     $('#estado').textContent = 'Ligando o microfone…';
@@ -1340,6 +1340,7 @@ T.cliente = (id) => {
   <div class="numeros">${numero('Já comprou', reais(x?.total || 0))}${numero('Compras', x?.compras || 0)}</div>
   ${Ct.ficha(c)}
   <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt chamarZap" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
+  ${Lj.botaoAcesso(c.telefone, c.nome)}
   ${Pd.doCliente(id)}
   <h2>Compras</h2>${ops.length ? ops.map((o) => linhaOp(o, false, true)) : h`<p class="vazio">Nenhuma compra ainda.</p>`}</div>`;
 };
@@ -1874,7 +1875,7 @@ const Pd = ligarPedidos({
   festejar: (id) => { sacolaAntes = null; festejar = true; troca('feito/' + id); },
 });
 
-const Lj = ligarLoja({ T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, tentar, desenhar, vai, campoF, at, apontar, porNome, diaNome, hora });
+const Lj = ligarLoja({ T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, folha, tentar, desenhar, vai, campoF, at, apontar, porNome, diaNome, hora });
 
 const Cp = ligarCompras({ T, A, I, h, cru, esc, tela, reais, plural, produto, kit, produtos, pedidos, operacoes: () => dados.operacoes, miniP, passo, chip, topo, avisar, desenhar, tentar, gravar, vai, N });
 ligarClientes({ T, A, I, h, cliente, clientes, produtos, operacoes: () => dados.operacoes, inicial, diaCurto, topo, tentar, gravar, desenhar, rota });

@@ -59,8 +59,9 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     const page = await ctx.newPage();
     page.setDefaultTimeout(8000);
     await page.clock.install();
-    s.fora = []; s.chamadas = []; s.intercepta = null; s.respostas = [];
-    page.on('console', (m) => { if (m.type() === 'error') { if (m.text().startsWith('Failed to load resource')) s.respostas.push(m.text()); else problemas.push(m.text()); } });
+    s.fora = []; s.chamadas = []; s.intercepta = null; s.respostas = []; s.sondas = [];
+    page.on('console', (m) => { if (m.type() === 'error') { // aparelho sem nada guardado pergunta pela conta uma vez: esse 401 e esperado e fica contado a parte
+        if (m.text().includes('401') && /\/v1\/lojas\/[^/]+\/conta$/.test(m.location().url)) s.sondas.push(m.text()); else if (m.text().startsWith('Failed to load resource')) s.respostas.push(m.text()); else problemas.push(m.text()); } });
     page.on('pageerror', (e) => problemas.push(String(e)));
     await ctx.route('**/*', async (rota) => {
       const req = rota.request(), url = new URL(req.url());
@@ -68,7 +69,9 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
       const chamada = `${req.method()} ${url.pathname}`;
       s.chamadas.push(chamada);
       const passar = async () => {
-        const r = await s.fetch(new Request(req.url(), { method: req.method(), headers: { ...req.headers(), 'cf-connecting-ip': '1.1.1.1' }, body: req.postDataBuffer() ?? undefined }));
+        // allHeaders traz o cookie da conta; os nomes com ":" sao do proprio navegador
+        const cab = Object.fromEntries(Object.entries(await req.allHeaders()).filter(([k]) => !k.startsWith(':')));
+        const r = await s.fetch(new Request(req.url(), { method: req.method(), headers: { ...cab, 'cf-connecting-ip': '1.1.1.1' }, body: req.postDataBuffer() ?? undefined }));
         return { status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) };
       };
       if (s.intercepta && await s.intercepta(chamada, rota, passar)) return;
@@ -87,7 +90,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     const r = await page.evaluate(() => {
       const larg = innerWidth, fora = [];
       for (const el of document.querySelectorAll('#app *')) {
-        if (el.closest('.tipos, .toldo, .vh, svg, #recado')) continue;
+        if (el.closest('.tipos, .trilho, .toldo, .vh, svg, #recado')) continue;
         const c = el.getBoundingClientRect();
         if (c.width && (c.right > larg + 1 || c.left < -1)) fora.push(`${el.tagName}.${el.className} ${Math.round(c.left)}..${Math.round(c.right)}`);
       }
@@ -230,6 +233,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     await ve(page, '<b>A peça</b> acabou.');
     await s.foto('11-recusado');
     assert.deepEqual(s.respostas.filter((r) => !r.includes('404')), []);
+    assert.equal(s.sondas.length, 1, 'uma pergunta pela conta, so no primeiro abrir');
     await s.ctx.close();
   });
 
@@ -977,6 +981,693 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/a\/icone\.svg">/);
     assert.equal((await s.pedir('/a/icone.svg')).headers.get('content-type'), 'image/svg+xml');
     await s.ctx.close();
+  });
+
+  /* ---------- conta ---------- */
+  const guardado = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)) || {}, `loja:${SLUG}`);
+  const coracao = (page, nome) => page.getByRole('button', { name: `Guardar nos favoritos: ${nome}` }).first();
+  /** A conta como o servidor a ve, lida com o cookie deste navegador. */
+  const conta = async (s) => { const c = (await s.ctx.cookies()).find((x) => x.name === `conta_${SLUG}`); const r = await s.pedir(`/v1/lojas/${SLUG}/conta`, { cabecalhos: c ? { cookie: `${c.name}=${c.value}` } : {} }); return r.status === 200 ? r.json() : r.status; };
+  const ate = async (fn, oque) => { for (let i = 0; i < 80; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('nao aconteceu: ' + oque); };
+  /** Faz um pedido e cria a conta na tela de pedido enviado. */
+  async function comConta(s, produto = 'Colar coração') {
+    const p = await pedir(s, produto);
+    await bt(s.page, 'Criar minha conta').click();
+    await ve(s.page, 'Conta criada. Oi, Sandra!');
+    return p;
+  }
+  const linkDe = async (s, telefone = '11900001111', nome = 'Sandra Alves') => { const r = await s.pedir('/v1/minha/acessos', { metodo: 'POST', chave: true, corpo: { telefone, nome } }); assert.equal(r.status, 201); return new URL((await r.json()).url).hash.slice(1); };
+  const deixarRecadoSair = (page) => page.clock.runFor(5000);
+  const aoTopo = (page) => page.locator('#tela').evaluate((e) => { e.scrollTop = 0; });
+  const rolar = (page, q) => page.locator(q).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+
+  teste('conta: quem entra pelo link nao pede com o nome da outra, nem espera uma leitura pendurada', async () => {
+    const s = await cena(), { page } = s;
+    await pedir(s, 'Colar coração'); // Sandra, sem conta
+    let soltar; const presa = new Promise((r) => { soltar = r; });
+    const link = await linkDe(s, '11955554444', 'Lia');
+    await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('loja:')), g = JSON.parse(localStorage[k]); g.conta = true; localStorage[k] = JSON.stringify(g); });
+    await s.ctx.route((u) => u.pathname.endsWith(`/${SLUG}/conta`), async (r) => { if (r.request().method() === 'GET') { await presa; return r.abort().catch(() => {}); } return r.fallback(); });
+    await s.abrir(link); await page.reload();
+    await s.abrir(link); await bt(page, 'Entrar').click();
+    await ve(page, 'Pronto, Lia.');
+    soltar(); await s.ctx.unroute((u) => u.pathname.endsWith(`/${SLUG}/conta`)).catch(() => {});
+    assert.deepEqual([(await guardado(page)).dados.nome, (await guardado(page)).dados.zap], ['Lia', '11955554444']);
+    assert.equal((await conta(s)).telefone, '11955554444');
+    await s.ctx.close();
+  });
+  teste('conta: apagar tambem tira nome e WhatsApp deste celular', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir('conta'); await bt(page, 'Apagar minha conta').click(); await bt(page, 'Apagar minha conta').last().click();
+    await ve(page, 'Sua conta foi apagada.');
+    assert.deepEqual([(await guardado(page)).dados.nome, (await guardado(page)).dados.zap], ['', '']);
+    await s.ctx.close();
+  });
+  teste('conta: sem conta a loja e a de sempre, e o coracao guarda neste celular', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir();
+    await link(page, 'Entrar ou criar conta').waitFor();
+    assert.equal(await page.locator('.prateleira, .oi').count(), 0);
+    const perguntas = () => s.chamadas.filter((c) => /\/conta(\/|$)/.test(c)).length;
+    await ate(async () => perguntas() === 1, 'aparelho novo pergunta uma vez');
+    await ate(async () => (await guardado(page)).conta === false, 'guardou a resposta');
+    await page.reload(); await link(page, 'Entrar ou criar conta').waitFor();
+    assert.equal(perguntas(), 1, 'depois disso, sem conta nao pergunta mais');
+    const c = coracao(page, 'Colar coração');
+    assert.equal(await c.getAttribute('aria-pressed'), 'false');
+    await c.focus(); await c.press('Enter');
+    assert.equal(await c.getAttribute('aria-pressed'), 'true');
+    assert.ok(await c.evaluate((e) => e === document.activeElement), 'o foco ficou no coracao');
+    await coracao(page, 'Kit Dia das Mães').click();
+    assert.deepEqual((await guardado(page)).favoritos, ['p:p2', 'k:k1']);
+    await deixarRecadoSair(page); await aoTopo(page);
+    await alvos(page, 'inicio sem conta'); await semSobra(page, 'inicio sem conta'); await s.foto('90-sem-conta-inicio');
+    await link(page, 'Favoritos').click();
+    await ve(page, 'Os favoritos ficam neste celular');
+    assert.deepEqual(await page.locator('.grade .nome').allInnerTexts(), ['Kit Dia das Mães', 'Colar coração']);
+    await alvos(page, 'favoritos'); await semSobra(page, 'favoritos'); await s.foto('91-favoritos-sem-conta');
+    await coracao(page, 'Kit Dia das Mães').click();
+    await coracao(page, 'Colar coração').click();
+    await ve(page, 'Toque no coração de uma peça');
+    await s.abrir('item/p:p2');
+    await coracao(page, 'Colar coração').click();
+    await s.abrir('item/p:p2');
+    assert.equal(await coracao(page, 'Colar coração').getAttribute('aria-pressed'), 'true');
+    await alvos(page, 'item com coracao'); await s.foto('92-item-favorito');
+    await s.ctx.close();
+  });
+
+  teste('conta: criar depois do pedido, voltar depois e ver o inicio dela', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir(); await coracao(page, 'Creme para mãos').click();
+    const p = await pedir(s);
+    await ve(page, 'Quer guardar seus pedidos?');
+    await ve(page, 'Não tem senha.');
+    await rolar(page, '.convite'); await alvos(page, 'convite'); await semSobra(page, 'convite'); await s.foto('93-convite');
+    await bt(page, 'Criar minha conta').click();
+    await ve(page, 'Conta criada. Oi, Sandra!');
+    await ate(async () => (await conta(s)).favoritos?.includes('p:p3') && (await conta(s)).entrega === 'retirar', 'favoritos e entrega subirem');
+    const c = await conta(s);
+    assert.deepEqual([c.nome, c.telefone, c.confirmada, c.pedidos.map((x) => x.id)], ['Sandra Alves', '11900001111', false, [p.id]]);
+    const [cookie] = await s.ctx.cookies();
+    assert.ok(cookie.httpOnly && cookie.secure);
+    assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes(cookie.value));
+    await rolar(page, '.convite'); await s.foto('94-conta-criada');
+
+    // um mes depois ela volta
+    await s.decidir(p.id, 'entregue', [1]);
+    const q = await pedir(s, 'Creme para mãos');
+    assert.equal((await conta(s)).pedidos.length, 2, 'o pedido novo ja nasce na conta');
+    assert.equal(await page.getByText('Quer guardar seus pedidos?').count(), 0);
+    await s.abrir();
+    await ve(page, 'Oi, Sandra!');
+    await link(page, 'Minha conta').waitFor();
+    assert.deepEqual(await page.locator('.prateleira h2').allInnerTexts(), ['Para você', 'Comprar de novo', 'Seus favoritos']);
+    assert.deepEqual(await page.locator('[data-onde=denovo] .nome').allInnerTexts(), ['Colar coração']);
+    assert.ok(!(await page.locator('[data-onde=voce] .nome').allInnerTexts()).includes('Colar coração'));
+    assert.ok(await page.locator('[data-onde=voce] .item').count() <= 6);
+    await ve(page, 'Todas as peças');
+    await ve(page, `Pedido ${q.numero}`);
+    // a fileira continua para o lado, com uma peca cortada na beirada
+    assert.ok(await page.locator('[data-onde=voce] .trilho').evaluate((t) => t.scrollWidth > t.clientWidth && [...t.children].some((i) => { const r = i.getBoundingClientRect(), f = t.getBoundingClientRect(); return r.left < f.right - 20 && r.right > f.right + 20; })));
+    await alvos(page, 'inicio com conta'); await semSobra(page, 'inicio com conta');
+    await s.foto('95-inicio-com-conta');
+    await rolar(page, '[data-onde=voce]'); await s.foto('96-prateleiras');
+    await rolar(page, '[data-onde=favs]'); await s.foto('97-prateleiras-fim');
+
+    // guardar na grade nao faz a tela pular, nem leva o foco para a prateleira
+    const na = page.locator('#res > .grade').getByRole('button', { name: 'Guardar nos favoritos: Kaiak Masculino 100ml' });
+    await na.scrollIntoViewIfNeeded(); await na.focus();
+    const y = (await na.boundingBox()).y;
+    await na.press('Enter');
+    assert.ok(Math.abs((await na.boundingBox()).y - y) < 1.5, 'a tela pulou');
+    assert.ok(await na.evaluate((e) => e === document.activeElement));
+    await ate(async () => (await conta(s)).favoritos.includes('p:p5'), 'favorito na conta');
+    await na.press('Enter');
+    await ate(async () => !(await conta(s)).favoritos.includes('p:p5'), 'favorito sair da conta');
+
+    // buscando ou num tipo, so o que ela pediu
+    await page.getByLabel('Buscar peça').fill('creme');
+    assert.equal(await page.locator('.prateleira').count(), 0);
+    await page.getByLabel('Buscar peça').fill('');
+    assert.equal(await page.locator('.prateleira').count(), 3);
+    await bt(page, 'Cremes').click();
+    assert.equal(await page.locator('.prateleira').count(), 0);
+    await bt(page, 'Tudo').click();
+
+    await s.abrir('dados'); await ve(page, 'Sua sacola');
+    await s.ctx.close();
+  });
+
+  teste('conta: minha conta, gostos, pedir de novo e meus pedidos', async () => {
+    const s = await cena(), { page } = s;
+    const p = await comConta(s);
+    await s.decidir(p.id, 'entregue', [1]);
+    const q = await pedir(s, 'Brinco argola pequena');
+    await s.abrir('conta');
+    await ve(page, 'Pedidos anteriores'); await ve(page, 'Em andamento');
+    await ve(page, 'Usa outro celular? Peça à Joana o seu link de entrada.');
+    assert.equal(await page.getByLabel('Seu nome').inputValue(), 'Sandra Alves');
+    await ve(page, '(11) 90000-1111');
+    await alvos(page, 'minha conta'); await semSobra(page, 'minha conta'); await s.foto('98-minha-conta');
+    await page.getByLabel('Seu nome').fill('');
+    await bt(page, 'Salvar o nome').click();
+    await ve(page, 'Escreva seu nome.');
+    await page.getByLabel('Seu nome').fill('Rosa Lima');
+    await page.getByLabel('Seu nome').press('Enter');
+    await ate(async () => (await conta(s)).nome === 'Rosa Lima', 'nome salvo');
+    await bt(page, 'Perfumes').click();
+    await bt(page, 'Kits').click();
+    await page.getByRole('radio', { name: 'Quero receber' }).check();
+    await ate(async () => { const c = await conta(s); return c.gostos.join() === 'Perfumes,Kits' && c.entrega === 'entregar'; }, 'gostos e entrega');
+    assert.equal(await bt(page, 'Perfumes').getAttribute('aria-pressed'), 'true');
+    await deixarRecadoSair(page); await rolar(page, '#h-gostos'); await s.foto('99-gostos');
+    await rolar(page, '.ped'); await s.foto('100-conta-pedidos');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await s.foto('101-conta-fim');
+    await s.abrir(); await page.locator('[data-onde=voce]').waitFor();
+    assert.deepEqual((await page.locator('[data-onde=voce] .nome').allInnerTexts()).slice(0, 2), ['Kaiak Masculino 100ml', 'Perfume com foto']);
+
+    // pedir de novo poe o que ainda tem e diz o que falta
+    await s.abrir('pedidos');
+    await ve(page, 'Pedidos anteriores');
+    await alvos(page, 'meus pedidos'); await s.foto('102-meus-pedidos');
+    assert.equal(await page.locator('.cart').count(), 2, 'sem repetir o da conta e o do aparelho');
+    await bt(page, `Pedir de novo: pedido ${p.numero}`).click();
+    await ve(page, `Pronto. O pedido ${p.numero} está na sacola.`);
+    assert.deepEqual((await guardado(page)).sacola.map((l) => [l.id, l.qtd]), [['p2', 1]]);
+    await s.foto('103-pedir-de-novo');
+    await s.abrir('pedidos'); await bt(page, `Pedir de novo: pedido ${p.numero}`).click();
+    assert.deepEqual((await guardado(page)).sacola.map((l) => l.qtd), [1], 'duas vezes nao dobra');
+    await s.publicar({ livre: { ...LIVRE, p2: 0 } });
+    await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)), sacola: [] })), `loja:${SLUG}`);
+    await s.abrir('pedidos'); await bt(page, `Pedir de novo: pedido ${p.numero}`).click();
+    await ve(page, `O que estava no pedido ${p.numero} não está disponível agora.`);
+    assert.deepEqual((await guardado(page)).sacola, []);
+    // o dado do pedido vem da conta, mesmo num aparelho que esqueceu o que ela digitou
+    await s.publicar();
+    await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ conta: true, sacola: [{ t: 'p', id: 'p3', qtd: 1, preco: 2590 }] })), `loja:${SLUG}`);
+    await s.abrir('dados');
+    await ate(async () => (await page.getByLabel('Seu nome').inputValue()) === 'Rosa Lima', 'dados preenchidos');
+    assert.equal(await page.getByLabel('Seu WhatsApp, com DDD').inputValue(), '(11) 90000-1111');
+    assert.ok(await page.getByRole('radio', { name: /Quero receber/ }).isChecked());
+    await ve(page, 'Se você apagar a conta, seu nome, gostos e favoritos somem na hora.');
+    await s.pedidos().then((l) => assert.ok(l.some((x) => x.id === q.id)));
+    await s.ctx.close();
+  });
+
+  teste('conta no aparelho A, link de entrada no B, e o B mostra o pedido do A', async () => {
+    const a = await cena();
+    const p = await comConta(a);
+    const hash = await linkDe(a);
+    const b = await cena(); b.fetch = a.fetch; b.pedir = a.pedir;
+    const { page } = b, ENTRAR = `POST /v1/lojas/${SLUG}/entrar`;
+    await b.abrir(); await coracao(page, 'Batom vermelho').click();
+    await b.abrir(hash);
+    await ve(page, 'Entrar como Sandra?');
+    await ve(page, '(11) 9••••-1111');
+    assert.ok(page.url().endsWith('#entrar'), 'o codigo saiu do endereco: ' + page.url());
+    assert.ok(!b.chamadas.includes(ENTRAR), 'nao entra sozinho');
+    assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes(hash.split('/')[1]));
+    assert.equal(await conta(b), 401);
+    await alvos(page, 'entrar por link'); await semSobra(page, 'entrar por link'); await b.foto('104-entrar-como');
+    await bt(page, 'Entrar').click();
+    await ve(page, 'Oi, Sandra!');
+    await ve(page, `Pedido ${p.numero}`);
+    await ve(page, 'Você entrou na sua conta');
+    const c = await conta(b);
+    assert.ok(c.confirmada);
+    assert.deepEqual(c.pedidos.map((x) => x.id), [p.id]);
+    await ate(async () => (await conta(b)).favoritos.includes('p:p4'), 'favorito do B subir');
+    await deixarRecadoSair(page); await b.foto('105-b-inicio');
+    await b.abrir('pedidos'); await ve(page, `Pedido ${p.numero}`); await ve(page, 'Esperando a Joana'); await b.foto('106-b-pedido-do-a');
+    await b.abrir('conta');
+    await ve(page, 'Pedidos') ;
+    assert.equal(await page.getByText('Usa outro celular?').count(), 0, 'conta confirmada nao precisa do aviso');
+    await link(page, new RegExp(`Pedido ${p.numero}`)).click();
+    await link(page, 'Meus pedidos').waitFor();
+
+    // A nao provou o numero: pedido feito noutro aparelho com o mesmo telefone nao aparece nele
+    const c2 = await cena(); c2.fetch = a.fetch; c2.pedidos = a.pedidos;
+    const outro = await pedir(c2, 'Creme para mãos');
+    assert.deepEqual((await conta(a)).pedidos.map((x) => x.id), [p.id]);
+    // B provou: ve todos os do telefone, o do A e o feito depois sem conta
+    await b.abrir('pedidos'); await ve(page, `Pedido ${outro.numero}`); await ve(page, `Pedido ${p.numero}`);
+    assert.deepEqual((await conta(b)).pedidos.map((x) => x.id), [outro.id, p.id]);
+    await c2.ctx.close();
+
+    // o mesmo link nao vale duas vezes
+    const x = await cena(); x.fetch = a.fetch;
+    await x.abrir(hash);
+    await ve(x.page, 'Este link não vale mais');
+    await ve(x.page, 'só funciona uma vez');
+    const zap = new URL(await link(x.page, 'Pedir outro link').getAttribute('href'));
+    assert.equal(zap.origin + zap.pathname, 'https://wa.me/5511900001234');
+    await alvos(x.page, 'link vencido'); await x.foto('107-link-vencido');
+    await x.abrir('entrar/xyz'); await ve(x.page, 'Este link não vale mais');
+
+    // "nao sou eu" nao gasta o link
+    const h2 = await linkDe(a);
+    await x.abrir(h2);
+    await bt(x.page, 'Não sou eu').click();
+    await ve(x.page, 'Tudo bem, ninguém entrou');
+    assert.equal(await conta(x), 401);
+    await x.foto('108-nao-sou-eu');
+    assert.ok(!x.chamadas.includes(ENTRAR));
+    // sem internet, o link continua valendo
+    x.intercepta = async (ch, rota) => { if (ch !== `${ENTRAR}/ver`) return false; await rota.abort('internetdisconnected'); return true; };
+    await x.abrir(h2); await ve(x.page, 'O link continua valendo');
+    x.intercepta = null;
+    await bt(x.page, 'Tentar de novo').click();
+    await ve(x.page, 'Entrar como Sandra?');
+    await a.ctx.close(); await b.ctx.close(); await x.ctx.close();
+  });
+
+  teste('conta: entrar sem link, criar pela tela e conta que este celular ja tinha', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir();
+    await link(page, 'Entrar ou criar conta').click();
+    await ve(page, 'A loja não tem senha.');
+    const zap = new URL(await link(page, 'Pedir o link à Joana').getAttribute('href'));
+    assert.equal(zap.searchParams.get('text'), 'Oi, Joana! Quero entrar na minha conta da loja neste celular.');
+    await bt(page, 'Criar conta').click();
+    await ve(page, 'Escreva seu nome.'); await ve(page, 'Confira o número.');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'nome');
+    await alvos(page, 'entrar'); await semSobra(page, 'entrar'); await s.foto('109-entrar');
+    await page.getByLabel('Seu nome').fill('Lia');
+    await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222');
+    await page.getByLabel('Seu nome').press('Enter');
+    await ve(page, 'Você ainda não tem pedido.');
+    assert.equal((await conta(s)).nome, 'Lia');
+    // o celular esqueceu, mas o cookie ficou: ao abrir a loja reencontra a conta
+    await page.evaluate(() => localStorage.clear());
+    await s.abrir(); await ve(page, 'Oi, Lia!'); await link(page, 'Minha conta').waitFor();
+    // e se a pergunta nao chegar e ela pedir assim mesmo, o convite nao da erro
+    await page.evaluate(() => localStorage.clear());
+    s.intercepta = async (c, rota) => { if (c !== `GET /v1/lojas/${SLUG}/conta`) return false; await rota.abort('internetdisconnected'); return true; };
+    await pedir(s);
+    s.intercepta = null;
+    await bt(page, 'Criar minha conta').click();
+    await ve(page, 'Conta criada. Oi, Lia!');
+    await s.ctx.close();
+  });
+
+  teste('conta: agora nao, sair e apagar', async () => {
+    const s = await cena(), { page } = s;
+    await pedir(s);
+    await bt(page, 'Agora não').click();
+    assert.equal(await page.getByText('Quer guardar seus pedidos?').count(), 0);
+    await page.reload(); await ve(page, 'Pedido enviado');
+    assert.equal(await page.getByText('Quer guardar seus pedidos?').count(), 0, 'some de vez naquele pedido');
+
+    const p = await comConta(s, 'Creme para mãos');
+    await s.abrir(); await coracao(page, 'Colar coração').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click();
+    await s.abrir('conta');
+    await bt(page, 'Sair deste celular').click();
+    await ve(page, 'Seus pedidos somem deste celular. Para voltar, peça à Joana o seu link de entrada.');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h-perg');
+    await alvos(page, 'pergunta sair'); await s.foto('110-sair');
+    await bt(page, 'Continuar na conta').click();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sair deste celular');
+    await bt(page, 'Sair deste celular').click();
+    await bt(page, 'Sair').click();
+    await ve(page, 'Você saiu da conta neste celular.');
+    await link(page, 'Entrar ou criar conta').waitFor();
+    assert.equal(await conta(s), 401);
+    let g = await guardado(page);
+    assert.deepEqual([g.conta, g.favoritos, g.dados.zap, g.sacola.length], [false, [], '', 1]);
+    assert.deepEqual([g.meus.some((m) => m.id === p.id), g.dados.nome, g.dono], [false, '', ''], 'sair leva os pedidos e o nome desta conta, confirmada ou nao');
+
+    await s.abrir('entrar');
+    await page.getByLabel('Seu nome').fill('Lia');
+    await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222');
+    await bt(page, 'Criar conta').click();
+    await ve(page, 'Minha conta');
+    await s.abrir(); await coracao(page, 'Colar coração').click();
+    await s.abrir('conta');
+    await bt(page, 'Apagar minha conta').click();
+    await ve(page, 'Apagar sua conta?');
+    await s.foto('111-apagar');
+    await bt(page, 'Manter a conta').click();
+    await bt(page, 'Apagar minha conta').click();
+    // sem resposta, nada muda
+    s.intercepta = async (c, rota) => { if (c !== `DELETE /v1/lojas/${SLUG}/conta`) return false; await rota.abort('internetdisconnected'); return true; };
+    await bt(page, 'Apagar minha conta').click();
+    await ve(page, 'Sem internet. Nada mudou.');
+    assert.equal((await conta(s)).nome, 'Lia');
+    s.intercepta = null;
+    await bt(page, 'Apagar minha conta').click();
+    await ve(page, 'Sua conta foi apagada.');
+    assert.equal(await conta(s), 401);
+    g = await guardado(page);
+    assert.deepEqual([g.conta, g.favoritos, g.sacola.length], [false, [], 1]);
+    await s.ctx.close();
+  });
+
+  teste('conta: servidor da conta fora do ar e 401 nao atrapalham a loja', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir(); await coracao(page, 'Creme para mãos').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    s.intercepta = async (c, rota) => { if (!/\/v1\/lojas\/[^/]+\/(conta|entrar)/.test(c)) return false; await rota.fulfill({ status: 500, contentType: 'application/json', body: '{"erro":"servidor"}' }); return true; };
+    await s.abrir();
+    await page.locator('#res .grade').waitFor();
+    assert.equal(await page.locator('.prateleira, .oi').count(), 0);
+    await coracao(page, 'Colar coração').click();
+    await ve(page, 'Ficou só neste celular. A conta recebe quando a internet voltar.');
+    await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click();
+    await s.abrir('dados'); await enviar(page).click(); await ve(page, 'Pedido enviado');
+    await s.abrir('conta');
+    await ve(page, 'Não deu para abrir sua conta agora. A loja continua funcionando.');
+    await alvos(page, 'conta fora'); await s.foto('112-conta-fora');
+    s.intercepta = null;
+    await bt(page, 'Tentar de novo').click();
+    await ve(page, 'Em andamento');
+    // o coracao tocado com o servidor fora sobe quando ele volta
+    await ate(async () => (await conta(s)).favoritos.join() === 'p:p3,p:p2', 'favorito pendente');
+
+    // o aparelho foi desligado da conta (401): a tela desliga sem perder sacola nem favoritos
+    await s.abrir(); await bt(page, 'Pôr na sacola: Brinco argola pequena').click();
+    await ve(page, 'Oi, Sandra!');
+    await s.ctx.clearCookies();
+    await s.abrir();
+    await link(page, 'Entrar ou criar conta').waitFor();
+    assert.equal(await page.locator('.prateleira, .oi').count(), 0);
+    const g = await guardado(page);
+    assert.deepEqual([g.conta, g.favoritos, g.sacola.map((l) => l.id)], [false, ['p:p3', 'p:p2'], ['p1']]);
+    await link(page, 'Entrar ou criar conta').click();
+    await ve(page, 'Entrar na sua conta');
+    await s.ctx.close();
+    // loja fechada: a conta abre mesmo assim
+    const f = await cena(); await comConta(f); await f.publicar({ aberta: false });
+    await f.abrir(); await link(f.page, 'Minha conta').click(); await ve(f.page, 'Em andamento');
+    await f.ctx.close();
+  });
+
+  teste('conta: nome com HTML aparece como texto', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir('entrar');
+    await page.getByLabel('Seu nome').fill('<img src=x onerror=window.pwned=1>');
+    await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222');
+    await bt(page, 'Criar conta').click();
+    await ve(page, 'Minha conta');
+    await s.abrir(); await ve(page, 'Oi, <img!');
+    const x = await cena(); x.fetch = s.fetch;
+    await x.abrir(await linkDe(s, '11900003333', '<b>Lia</b>'));
+    await ve(x.page, 'Entrar como <b>Lia</b>?');
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    assert.equal(await page.locator('#app img[src="x"]').count() + await x.page.locator('#tela b:text-is("Lia")').count(), 0);
+    await s.ctx.close(); await x.ctx.close();
+  });
+
+  teste('conta em 390 px, 320 px e letra grande', async () => {
+    for (const [largura, altura, letra, n] of [[390, 780, 0, '390'], [320, 640, 0, '320'], [320, 700, 30, 'grande'], [390, 780, 24, 'media']]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      const ver = async (onde, nome, q) => { await deixarRecadoSair(page); if (q) await rolar(page, q); await semSobra(page, `${n} ${onde}`); await alvos(page, `${n} ${onde}`); await s.foto(`c-${n}-${nome}`); };
+      await s.abrir(); await coracao(page, 'Kit Dia das Mães').click(); await aoTopo(page); await ver('sem conta', '01-sem-conta');
+      await ver('kit', '02-kit', '.largo');
+      const p = await pedir(s);
+      await ver('convite', '03-convite', '.convite');
+      await bt(page, 'Criar minha conta').click(); await ve(page, 'Conta criada');
+      await s.decidir(p.id, 'entregue', [1]);
+      await pedir(s, 'Creme para mãos');
+      await s.abrir(); await page.locator('[data-onde=denovo]').waitFor(); await ver('inicio', '04-inicio');
+      await ver('prateleiras', '05-prateleiras', '[data-onde=voce]');
+      await ver('comprar de novo', '06-denovo', '[data-onde=denovo]');
+      await ver('favoritos na inicial', '07-favs', '[data-onde=favs]');
+      await s.abrir('conta'); await page.locator('.cart').first().waitFor(); await ver('conta', '08-conta');
+      await ver('gostos', '09-gostos', '#h-gostos');
+      await ver('pedidos da conta', '10-pedidos', '.ped');
+      await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await ver('fim da conta', '11-fim');
+      await bt(page, 'Apagar minha conta').click(); await ver('apagar', '12-apagar');
+      await s.abrir('favoritos'); await ver('favoritos', '13-favoritos');
+      await s.abrir('item/k:k1'); await ver('item', '14-item');
+      await s.ctx.close();
+      const x = await cena({ largura, altura, letra });
+      const verX = async (onde, nome) => { await semSobra(x.page, `${n} ${onde}`); await alvos(x.page, `${n} ${onde}`); await x.foto(`c-${n}-${nome}`); };
+      await x.abrir('entrar'); await verX('entrar', '15-entrar');
+      await x.abrir(await linkDe(x)); await ve(x.page, 'Entrar como Sandra?'); await verX('link', '16-link');
+      await x.abrir('entrar/' + '0'.repeat(64)); await ve(x.page, 'não vale mais'); await verX('vencido', '17-vencido');
+      await x.ctx.close();
+    }
+  });
+
+  /* ---------- correcoes da 1.15 ---------- */
+  const L = `/v1/lojas/${SLUG}`;
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const semConta = (page) => page.evaluate((k) => localStorage.removeItem(k), `loja:${SLUG}`);
+  const meter = (page, k, v) => page.evaluate(([c, o]) => localStorage.setItem(c, JSON.stringify(o)), [k || `loja:${SLUG}`, v]);
+  const cookieConta = async (s) => { const c = (await s.ctx.cookies()).find((x) => x.name === `conta_${SLUG}`); return { cookie: `${c.name}=${c.value}` }; };
+  /** Guarda a resposta de uma rota: o servidor ja respondeu, a pagina so recebe quando soltar. */
+  function segurar(s, chamada) {
+    let soltar; const porta = new Promise((r) => { soltar = r; });
+    const h = { soltar, chegou: 0 };
+    s.intercepta = async (c, rota, passar) => { if (c !== chamada || h.chegou) return false; h.chegou++; const r = await passar(); await porta; await rota.fulfill(r); return true; };
+    return h;
+  }
+  const cortar = (s, chamada) => { s.intercepta = async (c, rota) => { if (c !== chamada) return false; await rota.abort('internetdisconnected'); return true; }; };
+
+  teste('correcao R1: nada de uma conta passa para outra no mesmo aparelho', async () => {
+    const s = await cena(), { page } = s;
+    const p = await comConta(s);
+    await s.abrir(); await coracao(page, 'Batom vermelho').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    // troca direta, com a leitura da conta falhando: os favoritos da Sandra nao sobem para a Lia
+    const h = await linkDe(s, '11900002222', 'Lia');
+    cortar(s, `GET ${L}/conta`);
+    await s.abrir(h); await bt(page, 'Entrar').click(); await ve(page, 'Oi, Lia!');
+    s.intercepta = null; await espera(400);
+    assert.deepEqual((await conta(s)).favoritos, []);
+    let t = await page.locator('#tela').innerText();
+    assert.ok(!t.includes(`Pedido ${p.numero}`) && !t.includes('Seus favoritos'), t.slice(0, 300));
+    await s.abrir('pedidos'); await ve(page, 'Você ainda não tem pedido.');
+    await s.abrir('favoritos'); await ve(page, 'Toque no coração de uma peça');
+    // o pedido da Sandra continua guardado, so nao aparece para a Lia
+    assert.ok((await guardado(page)).meus.some((m) => m.id === p.id && m.fone === '11900001111'));
+    // sair leva o que e da Lia e deixa a sacola; sem conta, o pedido guardado volta a aparecer
+    await s.abrir(); await coracao(page, 'Creme para mãos').click();
+    await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click();
+    await s.abrir('conta'); await bt(page, 'Sair deste celular').click(); await bt(page, 'Sair').click();
+    await ve(page, 'Você saiu da conta neste celular.');
+    const g = await guardado(page);
+    assert.deepEqual([g.favoritos, g.dados.nome, g.dados.zap, g.sacola.length, g.meus.map((m) => m.id)], [[], '', '', 1, [p.id]]);
+    // entrada antiga, sem telefone: so sem conta
+    await meter(page, null, { conta: true, dono: '11900002222', meus: [{ id: p.id, numero: p.numero, criado: '' }] });
+    cortar(s, `GET ${L}/conta`);
+    await s.abrir('pedidos'); await ve(page, 'Não deu para abrir sua conta agora.');
+    assert.equal(await page.locator('.cart').count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('correcao R2: resposta velha nao desliga a conta nova', async () => {
+    const s = await cena(), { page } = s;
+    const h = segurar(s, `GET ${L}/conta`);
+    await s.abrir('entrar');
+    await page.getByLabel('Seu nome').fill('Lia');
+    await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222');
+    await bt(page, 'Criar conta').click();
+    await espera(400); h.soltar();
+    await ve(page, 'Minha conta'); await ve(page, '(11) 90000-2222');
+    await espera(400);
+    assert.equal((await guardado(page)).conta, true);
+    assert.equal((await conta(s)).nome, 'Lia');
+    await s.ctx.close();
+  });
+
+  teste('correcao R3: so diz que salvou quando o servidor confirma', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir('conta'); await page.locator('.cart').first().waitFor();
+    cortar(s, `PUT ${L}/conta`);
+    await deixarRecadoSair(page);
+    await page.getByLabel('Seu nome').fill('Rosa');
+    await bt(page, 'Salvar o nome').click();
+    await ve(page, 'Não salvou. Confira a internet e tente de novo.');
+    assert.equal(await page.getByText('Nome salvo.').count(), 0);
+    await deixarRecadoSair(page);
+    await bt(page, 'Perfumes').click();
+    await ve(page, 'Não salvou.');
+    await ate(async () => (await bt(page, 'Perfumes').getAttribute('aria-pressed')) === 'false', 'marca desfeita');
+    await page.getByRole('radio', { name: 'Quero receber' }).check();
+    await ate(async () => !(await page.getByRole('radio', { name: 'Quero receber' }).isChecked()), 'entrega desfeita');
+    const c = await conta(s);
+    assert.deepEqual([c.nome, c.gostos], ['Sandra Alves', []]);
+    // 409 ocupado conta como nao salvou
+    s.intercepta = async (ch, rota) => { if (ch !== `PUT ${L}/conta`) return false; await rota.fulfill({ status: 409, contentType: 'application/json', body: '{"erro":"ocupado"}' }); return true; };
+    await deixarRecadoSair(page); await bt(page, 'Kits').click(); await ve(page, 'Não salvou.');
+    await s.ctx.close();
+  });
+
+  teste('correcao R4: apagar com o aparelho ja desligado diz que nao apagou', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir('conta'); await bt(page, 'Apagar minha conta').click();
+    await ve(page, 'saem em até 90 dias depois da última mudança neles. Se houver pagamento em aberto ou outra conta com este número, demoram mais.');
+    const cookies = await s.ctx.cookies(); await s.ctx.clearCookies();
+    await bt(page, 'Apagar minha conta').click();
+    await ve(page, 'Este celular já não estava na conta. Ela não foi apagada.');
+    await ve(page, 'peça à Joana o seu link');
+    assert.equal(await page.getByText('Sua conta foi apagada.').count(), 0);
+    await alvos(page, 'nao apagada'); await semSobra(page, 'nao apagada'); await s.foto('113-nao-apagada');
+    await s.ctx.addCookies(cookies);
+    assert.equal((await conta(s)).nome, 'Sandra Alves');
+    await s.ctx.close();
+  });
+
+  teste('correcao R5: prazos ditos como sao, com e sem conta', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir(); await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click(); await s.abrir('dados');
+    await ve(page, 'Se este número tiver conta na loja, o pedido fica até 1 ano.');
+    await s.abrir('entrar'); await page.getByLabel('Seu nome').fill('Lia');
+    await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222'); await bt(page, 'Criar conta').click();
+    await ve(page, 'Cada pedido fica guardado por até 1 ano (com pagamento em aberto, pode ser mais).');
+    await ve(page, 'A conta é apagada depois de 1 ano sem uso.');
+    await ve(page, 'com pagamento em aberto ou outra conta com este número, demoram mais.');
+    await s.ctx.close();
+  });
+
+  teste('correcao R6 e R11: memoria limpa reencontra a conta, e dois aparelhos nao se apagam', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir(); await coracao(page, 'Batom vermelho').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    await semConta(page);
+    const h = segurar(s, `GET ${L}/conta`);
+    await s.abrir(); await coracao(page, 'Colar coração').click(); h.soltar();
+    await ve(page, 'Oi, Sandra!');
+    await ate(async () => (await conta(s)).favoritos.join() === 'p:p4,p:p2', 'o marcado antes sobe junto');
+    // outro aparelho guarda mais um enquanto este esta com a copia velha
+    const r = await s.pedir(`${L}/conta`, { metodo: 'PUT', cabecalhos: await cookieConta(s), corpo: { favoritar: ['p:p3'] } });
+    assert.equal(r.status, 200);
+    await coracao(page, 'Kit Dia das Mães').click();
+    await ate(async () => (await conta(s)).favoritos.join() === 'p:p4,p:p2,p:p3,k:k1', 'nada se perde');
+    await ate(async () => (await coracao(page, 'Creme para mãos').getAttribute('aria-pressed')) === 'true', 'a tela segue a conta');
+    await coracao(page, 'Batom vermelho').click();
+    await ate(async () => (await conta(s)).favoritos.join() === 'p:p2,p:p3,k:k1', 'tirar so o tirado');
+    await s.ctx.close();
+  });
+
+  teste('correcao R7: a conta que chega depois nao empurra o que ela esta olhando', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir(); await coracao(page, 'Creme para mãos').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    const h = segurar(s, `GET ${L}/conta`);
+    await s.abrir(); await page.locator('#res > .grade').waitFor();
+    const item = page.locator('#res > .grade .item').nth(2);
+    await item.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const y = (await item.boundingBox()).y;
+    h.soltar(); await page.locator('[data-onde=voce]').waitFor();
+    assert.ok(Math.abs((await item.boundingBox()).y - y) < 2, `pulou ${(await item.boundingBox()).y - y}`);
+    await s.ctx.close();
+  });
+
+  teste('correcao R9: resposta perdida ao entrar, o segundo toque entra', async () => {
+    const s = await cena(), { page } = s;
+    const h = await linkDe(s);
+    await s.abrir(h); await ve(page, 'Entrar como Sandra?');
+    await ve(page, 'Ao entrar, os seus pedidos aparecem neste celular.');
+    await page.getByText('Ler sobre privacidade').click(); await ve(page, 'A conta é apagada depois de 1 ano sem uso.');
+    let perdidas = 0;
+    s.intercepta = async (c, rota, passar) => { if (c !== `POST ${L}/entrar` || perdidas) return false; perdidas++; await passar(); await rota.abort('connectionreset'); return true; };
+    await bt(page, 'Entrar').click(); await ve(page, 'Sem internet.');
+    await bt(page, 'Entrar').click(); await ve(page, 'Oi, Sandra!');
+    assert.equal(perdidas, 1);
+    await s.ctx.close();
+  });
+
+  teste('correcao R10: outra aba troca de conta, e nada e escrito na conta errada', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir('conta'); await page.locator('.cart').first().waitFor();
+    // troca sem esta tela saber (so o cookie mudou): salvar o nome nao renomeia a Lia
+    const l = await s.pedir(`${L}/conta`, { metodo: 'POST', corpo: { nome: 'Lia', telefone: '11900002222' } });
+    const [nome, valor] = l.headers.get('set-cookie').split(';')[0].split('=');
+    const antigo = await cookieConta(s);
+    await s.ctx.addCookies([{ name: nome, value: valor, domain: 'loja.teste', path: '/', httpOnly: true, secure: true }]);
+    await page.getByLabel('Seu nome').fill('Rosa');
+    await bt(page, 'Salvar o nome').click();
+    await ve(page, 'Este celular mudou de conta.');
+    assert.equal((await conta(s)).nome, 'Lia');
+    await ate(async () => (await page.getByLabel('Seu nome').inputValue()) === 'Lia', 'a tela mostra a conta atual');
+    assert.equal((await (await s.pedir(`${L}/conta`, { cabecalhos: antigo })).json()).nome, 'Sandra Alves');
+    // outra aba entra em outra conta: esta se atualiza
+    const b = await s.ctx.newPage(); await b.clock.install();
+    const h = await linkDe(s, '11900001111', 'Sandra Alves');
+    await b.goto(`${BASE}/${SLUG}#${h}`); await b.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await b.getByText('Oi, Sandra!').waitFor();
+    await ate(async () => (await page.getByLabel('Seu nome').inputValue()) === 'Sandra Alves', 'a primeira aba acompanha');
+    await s.ctx.close();
+  });
+
+  teste('correcao R11: conta com 100 favoritos, a tela segue a conta e avisa', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir(); await coracao(page, 'Creme para mãos').click();
+    await ate(async () => (await conta(s)).favoritos.length === 1, 'favorito');
+    // outro aparelho enche a lista enquanto este tem a copia velha
+    const r = await s.pedir(`${L}/conta`, { metodo: 'PUT', cabecalhos: await cookieConta(s), corpo: { favoritar: Array.from({ length: 99 }, (_, i) => `p:x${i}`) } });
+    assert.equal(r.status, 200);
+    await deixarRecadoSair(page);
+    await coracao(page, 'Colar coração').click();
+    await ve(page, 'A conta já tem 100 favoritos. Tire um para guardar outro.');
+    await ate(async () => (await coracao(page, 'Colar coração').getAttribute('aria-pressed')) === 'false', 'o coracao volta');
+    assert.equal((await conta(s)).favoritos.includes('p:p2'), false);
+    await s.ctx.close();
+  });
+
+  teste('correcao R12: o foco nao se perde quando a peca sai da prateleira', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    await s.abrir(); const na = page.locator('[data-onde=voce] .coracao').first(); await na.waitFor();
+    const ref = await na.getAttribute('data-ref');
+    await na.focus(); await na.press('Enter');
+    await ate(async () => (await page.locator(`[data-onde=voce] .coracao[data-ref="${ref}"]`).count()) === 0, 'saiu da fileira');
+    assert.ok(await page.evaluate(() => { const e = document.activeElement; return !!e.closest('[data-onde=voce]') || e.id === 'h-todas'; }), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+    await s.ctx.close();
+  });
+
+  teste('correcao: Minha conta comeca pelos pedidos; loja fechada com conta', async () => {
+    const s = await cena(), { page } = s;
+    const p = await comConta(s);
+    await s.decidir(p.id, 'entregue', [1]);
+    await pedir(s, 'Creme para mãos');
+    await s.abrir(); await coracao(page, 'Batom vermelho').click();
+    await s.abrir('conta'); await page.locator('.cart').nth(1).waitFor();
+    const h2 = await page.locator('#tela h2').allInnerTexts();
+    assert.deepEqual(h2.slice(0, 3), ['Em andamento', 'Pedidos anteriores', 'Do que você gosta?'], h2.join('|'));
+    const t = await page.locator('#tela').innerText(), em = (x) => { const i = t.indexOf(x); assert.ok(i >= 0, x); return i; };
+    const ordem = ['Em andamento', 'Pedidos anteriores', 'Seus favoritos', 'Do que você gosta?', 'O que você marcar aparece em Para você.', 'Como você prefere receber?', 'Seu nome', 'Seu WhatsApp', 'Usa outro celular?', 'Sair deste celular', 'Apagar minha conta', 'Privacidade:'].map(em);
+    assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
+    await s.publicar({ aberta: false });
+    await s.abrir(); await ve(page, 'Oi, Sandra!'); await ve(page, 'Fechada no momento');
+    await alvos(page, 'fechada'); await semSobra(page, 'fechada'); await s.foto('114-fechada-com-conta');
+    await link(page, 'Meus pedidos').click(); await ve(page, 'Em andamento');
+    await s.ctx.close();
+  });
+
+  teste('correcao: a primeira peca aparece cedo', async () => {
+    const topo = (page) => page.locator('#res .item').first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    for (const [largura, altura, letra, n, max] of [[390, 780, 0, '390', 345], [320, 640, 0, '320', 0], [320, 700, 30, 'grande', 0]]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      const medir = async (caso, limite) => {
+        await deixarRecadoSair(page); await aoTopo(page);
+        const y = await topo(page), fim = await page.evaluate(() => { const r = document.querySelector('#pe').getBoundingClientRect(); return r.height ? r.top : innerHeight; });
+        console.log(`     primeira peca ${n} ${caso}: ${y} px (tela util ate ${Math.round(fim)})`);
+        await semSobra(page, `${n} ${caso}`); await alvos(page, `${n} ${caso}`); await s.foto(`p-${n}-${caso}`);
+        if (limite) assert.ok(y <= limite, `${n} ${caso}: ${y} > ${limite}`);
+        assert.ok(y < fim - 24, `${n} ${caso}: nenhuma peca na primeira tela (${y})`);
+      };
+      await s.abrir(); await page.locator('#res .item').first().waitFor();
+      await medir('sem-conta', max);
+      await coracao(page, 'Colar coração').click(); await medir('sem-conta-com-favorito', max);
+      if (n === 'grande') { await s.ctx.close(); continue; }
+      await comConta(s); await s.abrir(); await page.locator('.meu').first().waitFor();
+      await medir('com-conta-e-pedido', max && 460);
+      await s.ctx.close();
+    }
   });
 
   const so = process.argv[2];

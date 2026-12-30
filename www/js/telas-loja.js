@@ -1,14 +1,16 @@
 // Telas da loja online: a faixa em Pedidos, Minha loja e os avisos de pagamento. Regras em loja.js, rede em sincronia.js.
 import { dados } from './banco.js';
 import * as L from './loja.js';
-import { pixComEla, telefoneInteiro, totalPedido } from './pedidos.js';
+import { chaveTelefone, pixComEla, telefoneInteiro, totalPedido } from './pedidos.js';
+import { linkZap, primeiroNome } from './clientes.js';
+import { textoAcesso } from './mensagens.js';
 import * as S from './sincronia.js';
 import * as X from './pix.js';
 import * as nativo from './nativo.js';
 
 /** c: apoio de tela que vem de app.js. Acrescenta telas em T e acoes em A. */
 export function ligarLoja(c) {
-  const { T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, desenhar, vai, campoF, at, apontar } = c;
+  const { T, A, I, h, cru, tela, reais, miniP, miniK, avisar, perguntar, folha, desenhar, vai, campoF, at, apontar } = c;
   const loja = () => dados.config.loja;
   const { mudarLoja } = S;
   const conjunto = () => ({ produtos: [...dados.produtos.values()].sort(c.porNome), kits: [...dados.kits.values()].sort(c.porNome), pedidos: [...dados.pedidos.values()] });
@@ -22,6 +24,32 @@ export function ligarLoja(c) {
     try { await f(); } catch (e) { console.error('loja:', e.message); avisar('Algo deu errado. Nada foi salvo.'); } finally { falando = false; }
   }
   const aqui = () => location.hash === '#/loja';
+
+  // ---------- conta da cliente ----------
+  let pedindoAcesso = false; // um toque so: cada link novo cancela o anterior
+  const rotuloAcesso = () => (pedindoAcesso ? 'Preparando o link...' : 'Mandar acesso da loja');
+  const botaoAcesso = (telefone, nome) => (loja() && chaveTelefone(telefone)
+    ? h`<button type="button" class="bt cheio depois" data-a="mandarAcesso" data-t="${telefone}" data-c="${nome}" ${cru(pedindoAcesso ? 'disabled' : '')}>${rotuloAcesso()}</button>` : '');
+  const mostrarPedindo = () => { for (const b of tela.querySelectorAll('[data-a=mandarAcesso]')) {
+    b.disabled = pedindoAcesso; b.textContent = rotuloAcesso();
+    // desativado perde o foco: devolve para o teclado e o TalkBack
+    if (!pedindoAcesso && document.activeElement === document.body) b.focus({ preventScroll: true });
+  } };
+  // a janela do WhatsApp aberta depois da espera seria bloqueada: o link so vai num toque dela
+  A.mandarAcesso = async ({ t: telefone, c: nome }) => {
+    if (pedindoAcesso) return;
+    const onde = location.hash;
+    let url;
+    pedindoAcesso = true;
+    mostrarPedindo();
+    try { url = await S.pedirAcesso(telefone, nome); } catch (e) { return avisar(e.message); } finally { pedindoAcesso = false; mostrarPedindo(); }
+    // saiu da tela ou abriu outra pergunta: nao atravessa na frente
+    if (location.hash !== onde || document.querySelector('#folha:not([hidden])')) return;
+    const quem = primeiroNome(nome);
+    folha(h`<h2>Link pronto</h2><p>O WhatsApp abre na conversa com ${quem}, com a mensagem escrita. É só enviar.</p><p><small>O link vale por 7 dias e só funciona uma vez.</small></p>
+      <div class="pilha"><a class="bt pri" target="_blank" rel="noopener" href="${linkZap(telefone, textoAcesso(nome, url))}">${I.zap}Abrir o WhatsApp</a><button type="button" class="bt txt" data-v="">Fechar</button></div>`,
+    (el, fim) => { el.querySelector('a').onclick = () => setTimeout(fim, 0); });
+  };
 
   // ---------- pagamentos ----------
   const pagamento = (p) => (p.loja ? L.pagamentoDo(dados.config.lojaSync?.pagos?.[p.loja.id], p) : null);
@@ -364,7 +392,7 @@ export function ligarLoja(c) {
   });
 
   return {
-    faixa, aDevolver, selo, avisoPago, botaoRecebi, podeTerPix, falta, devolver, pagamento,
+    faixa, aDevolver, botaoAcesso, selo, avisoPago, botaoRecebi, podeTerPix, falta, devolver, pagamento,
     linkDoPedido: S.linkDoPedido, linkDaPeca: S.linkDaPeca, linkDaLoja: () => (loja()?.aberta && !S.estadoSync().recusada ? L.linkDaLoja(loja()) : ''),
     atualizarSituacao() { const e = tela.querySelector('#situacaoLoja'); if (e && e.textContent !== situacao()) e.textContent = situacao(); },
   };

@@ -33,9 +33,46 @@ CREATE TABLE IF NOT EXISTS pedidos (
   reserva_ate TEXT,
   pago_direto INTEGER NOT NULL DEFAULT 0, -- centavos que a vendedora diz ter recebido fora do Mercado Pago
   mudou TEXT NOT NULL,
+  conta TEXT,                          -- conta da cliente; null = pedido sem conta. Banco de antes: ver LEIA-ME
   UNIQUE (loja, chave)
 );
 CREATE INDEX IF NOT EXISTS pedidos_loja ON pedidos (loja, seq);
+CREATE INDEX IF NOT EXISTS pedidos_conta ON pedidos (conta, seq);
+CREATE INDEX IF NOT EXISTS pedidos_fone ON pedidos (loja, telefone, seq);
+-- Conta da cliente (opcional). confirmada = 1: entrou pelo link que a vendedora mandou para o numero dela.
+CREATE TABLE IF NOT EXISTS contas (
+  id TEXT PRIMARY KEY,
+  loja TEXT NOT NULL REFERENCES lojas(slug),
+  nome TEXT NOT NULL,
+  telefone TEXT NOT NULL,
+  confirmada INTEGER NOT NULL DEFAULT 0,
+  entrega TEXT NOT NULL DEFAULT '',
+  gostos TEXT NOT NULL DEFAULT '[]',
+  favoritos TEXT NOT NULL DEFAULT '[]',
+  criada TEXT NOT NULL,
+  usada TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS contas_fone ON contas (loja, telefone) WHERE confirmada = 1;
+CREATE INDEX IF NOT EXISTS contas_telefone ON contas (loja, telefone);
+-- Um aparelho ligado numa conta. O segredo fica so no cookie dele.
+CREATE TABLE IF NOT EXISTS sessoes (
+  hash TEXT PRIMARY KEY,               -- SHA-256 do segredo
+  conta TEXT NOT NULL,
+  criada TEXT NOT NULL,
+  usada TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessoes_conta ON sessoes (conta);
+-- Link de entrada que a vendedora manda: vale para uma entrada so.
+CREATE TABLE IF NOT EXISTS acessos (
+  hash TEXT PRIMARY KEY,               -- SHA-256 do codigo do link
+  loja TEXT NOT NULL REFERENCES lojas(slug),
+  telefone TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  expira TEXT NOT NULL,
+  usado TEXT,                          -- quando foi gasto
+  tentativa TEXT                       -- quem gastou pode repetir por 10 minutos (resposta perdida)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS acessos_fone ON acessos (loja, telefone);
 CREATE TABLE IF NOT EXISTS fotos (
   loja TEXT NOT NULL REFERENCES lojas(slug),
   hash TEXT NOT NULL,

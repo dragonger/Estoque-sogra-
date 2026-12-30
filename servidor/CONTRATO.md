@@ -37,6 +37,42 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
 - `POST /v1/acompanhar/:id/cartao` `{}` → `{ url }` (página do Mercado Pago). Ela volta para `/:slug#pedido/:id`.
   - erros dos dois: 409 `estado` (não está aprovado; no `/pix`, também quando há chave Pix direta cadastrada); 409 `pago` (também com `pagoDireto`); 409 `analise`; 400 `email`; 404 `pedido`; 429 `muitos` (10 cobranças por pedido em 24 h); 503 `pagamento` (desligado ou Mercado Pago fora)
 
+## Conta da cliente (opcional, sem senha)
+- Conta criada na página é **não confirmada**: só mostra os pedidos que aquela conta fez (e os que o próprio aparelho já conhecia, do mesmo número). Digitar o número de outra pessoa nunca mostra pedido dela.
+- Conta aberta pelo link que a vendedora manda ao número cadastrado é **confirmada**: uma por número em cada loja. Ela mostra os pedidos feitos nela e todos os da loja com aquele número (também os de conta não confirmada e os feitos depois sem conta). Isso é só na leitura: nenhum pedido nem aparelho de outra conta passa para ela.
+- Cookie `conta_<slug>`: 64 hex, `HttpOnly; Secure; SameSite=Lax; Path=/`, 400 dias, renovado no `GET` quando o último uso tem mais de 1 dia. No banco fica só o SHA-256. O segredo nunca vem em JSON. No máximo 10 aparelhos por conta (sai o mais antigo).
+- Toda escrita da conta recusa `Origin` de outro endereço ou `null`: 403 `origem`. O pedido nunca é barrado: com `Origin` assim, o cookie é ignorado e ele é criado sem conta. Respostas com `cache-control: no-store`.
+
+Rotas, todas em `/v1/lojas/:slug` (funcionam com a loja fechada; loja que não existe: 404 `loja`):
+- `POST /conta` `{ nome, telefone, pedidos?:[id] }` → 201 Conta e o cookie. `pedidos` (até 30): entram os desta loja, sem conta e com o mesmo telefone; o resto é ignorado. Erros: 409 `ligada` (o aparelho já tem conta nesta loja); 400 `telefone` ou `dados`; 429 `muitos` (10 por endereço por hora, separado do limite de pedidos).
+- `GET /conta` → Conta. Sem cookie, ou cookie que não vale: 401 `conta`. Só manda apagar o cookie se o pedido trouxe o desta loja (vale para todo 401 `conta`).
+- `PUT /conta` `{ nome?, entrega?, gostos?, favoritos?, favoritar?, desfavoritar? }` → Conta. Só muda o que vier. O telefone não muda. `entrega`: "", retirar ou entregar. `gostos`: até 12 textos de 80 letras. `favoritos`, `favoritar`, `desfavoritar`: até 100 cada, `p:id` ou `k:id` (id até 60); repetidos saem. 401 `conta`.
+  - `favoritar` e `desfavoritar` mexem na lista que está no banco, então dois aparelhos não se apagam: primeiro tira, depois põe no fim; passando de 100, os novos ficam de fora. `favoritos` troca a lista inteira. 409 `ocupado` se a lista mudou 5 vezes seguidas durante a gravação (tentar de novo).
+- `DELETE /conta` → `{ ok }`. Os pedidos ficam, sem conta. Conta confirmada: apaga todas as contas, aparelhos e links daquele número na loja. Não confirmada: apaga só ela. 401 `conta`.
+- `POST /conta/sair` `{}` → `{ ok }`, sempre. Desliga só este aparelho.
+- `POST /entrar/ver` `{ codigo }` → `{ nome, telefone:"(11) 9••••-0001" }`, sem gastar. 404 `acesso` (não existe, venceu, já usado ou de outra loja); 429 `muitos` (30 por endereço por hora).
+- `POST /entrar` `{ codigo, tentativa? }` → Conta e o cookie. Gasta o código (dois ao mesmo tempo: um entra). `tentativa`: 32 hex sorteados pela página; o mesmo código com a mesma tentativa vale de novo por 10 minutos depois do primeiro uso (resposta perdida) e dá cookie novo. Sem tentativa, ou com outra: 404. `/entrar/ver` de código usado: 404. Outro link para o número, ou apagar a conta confirmada, encerra a repetição. Acha ou cria a conta confirmada e liga a ela os pedidos sem conta daquele número. Aparelho com conta não confirmada do mesmo número: junta pedidos, gostos e favoritos e apaga a antiga. Outra conta: o aparelho só troca. Mesmos erros do `/entrar/ver` (limite próprio).
+- `POST /pedidos` com o cookie: o pedido nasce na conta. Cookie que não vale não impede o pedido.
+
+Conta = `{ nome, telefone, confirmada, entrega, gostos:[tipo], favoritos:["p:id"], pedidos:[{ id, numero, criado, estado, total, pago, itens:[{ t, id, nome, tipo, desenho, qtd, aprovada, preco }] }] }`. Pedidos do mais novo ao mais antigo, até 100. `pago`: há pagamento `pago` que cobre a cobrança, ou `pagoDireto` maior que 0; não consulta o Mercado Pago.
+
+## Prazos de guarda
+A limpeza roda uma vez por dia: cada prazo pode passar até um dia. "Parado" conta da última mudança do pedido feita pela vendedora (ou da criação); reenviar o mesmo estado não renova.
+
+| O que | Quando é apagado |
+| --- | --- |
+| Pedido sem conta, e de número sem conta confirmada na loja | 30 dias depois de fechado (entregue, recusado, cancelado); qualquer outro, 90 dias parado |
+| Pedido em alguma conta (confirmada ou não), ou de número com conta confirmada na loja | 365 dias parado, mesmo com a conta em uso |
+| Conta (nome, WhatsApp, gostos, favoritos, como receber) | 365 dias sem uso (abrir, mudar, pedir ou entrar), ou na hora quando a cliente apaga |
+| Aparelho ligado | ao sair, ao apagar, com a conta, quando passa de 10, ou 400 dias sem abrir a conta |
+| Link de entrada (nome e telefone) | não usado: depois de 7 dias; usado: na hora, ou, se veio com `tentativa`, na primeira limpeza 10 minutos depois |
+| Contador por endereço de internet (só um resumo) | depois de um ou dois dias |
+| Cobrança (sem dado pessoal) | 400 dias depois de criada. Pagamento recebido nunca é apagado (sem dado pessoal) |
+
+- **Exceção:** pedido com cobrança do Mercado Pago ainda não encerrada fica até 90 dias depois de ela vencer, mesmo que o prazo acima já tenha passado.
+- Apagar a conta não apaga os pedidos: eles ficam sem conta e passam ao prazo da primeira linha, contado da última mudança (o já vencido sai na limpeza seguinte; o resto, em até 90 dias). Se a conta apagada não era confirmada e o número tem conta confirmada, o pedido continua nos 365 dias. Quando a conta sai por falta de uso, vale o mesmo.
+- Estes prazos são do banco em uso. A recuperação automática da própria Cloudflare (D1 Time Travel) e o que já foi para o app da vendedora ficam fora deles.
+
 ## App da vendedora (cabeçalho `Authorization: Bearer slug.chave`, erro 401 `chave`)
 - Código de ligação, colado uma vez no app: `https://servidor/#slug.chave`
 - `GET /v1/minha` → `{ slug, nome, vendedora, whatsapp, sobreRetirada, sobreEntrega, pagamento, pix }` (`pagamento`: o servidor tem Mercado Pago configurado; `pix`: a chave cadastrada ou null)
@@ -48,6 +84,7 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
 - `PUT /v1/minha/pedidos/:id` `{ estado, motivo, reservaAte, aprovadas:[n ou null por item], pagoDireto? }` → `{ ok }`
   - `pagoDireto`: centavos recebidos direto, inteiro de 0 a 1e9; ausente = 0. Maior que 0 encerra as cobranças abertas do Mercado Pago.
   - o `motivo` aparece para a cliente. O app manda sempre "": o que a vendedora anota fica só no celular dela.
+- `POST /v1/minha/acessos` `{ telefone, nome }` → 201 `{ url }`: `https://servidor/<slug>#entrar/<64 hex>`, para mandar no WhatsApp desse número. Vale 7 dias e uma vez; outro para o mesmo número cancela o anterior. 400 `telefone` ou `dados`.
 - `GET /v1/minha/pagamentos?depois=seq` → `{ mais, pagamentos:[{ seq, id, pedido, forma, estado:'pago'|'devolvido'|'contestado', valor, devolvido, quando }] }`
   - um pagamento que muda volta com `seq` maior; `pedido` é o `id` do pedido
 

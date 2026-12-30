@@ -214,3 +214,27 @@ test('toque enquanto a marca do servidor era gravada, e backup antigo depois de 
   await B.restaurar({ ...copia, pedidos: copia.pedidos.map((p) => ({ ...p, id: 'outro' })) });
   assert.equal(um().id, 'outro'); assert.equal(um().pixRecebido, null);
 });
+
+test('acesso da loja: pede o link, frase clara em cada falha e nada guardado no celular', async () => {
+  const s = ligarServidor(), d = B.dados; let filtro = null, resposta = null; const chamadas = [];
+  globalThis.fetch = async (u, o) => { chamadas.push([o.method, new URL(u).pathname, o.body]); await filtro?.(u, o); return resposta?.(u) || s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body })); };
+  const pedir = () => Y.pedirAcesso('(011) 98888-7777', '  Rosa Salão (deve 50)'), acessos = () => chamadas.filter((c) => c[1] === '/v1/minha/acessos');
+  if (d.config.loja) await Y.desligar();
+  await assert.rejects(pedir(), /não está ligada/); assert.equal(chamadas.length, 0);
+  await Y.conectar(`https://loja.teste/#${SLUG}.${CHAVE}`); await Y.sincronizar();
+  const url = await pedir();
+  assert.match(url, new RegExp(`^https://loja\\.teste/${SLUG}#entrar/[0-9a-f]{64}$`));
+  const corpo = JSON.parse(acessos()[0][2]); assert.deepEqual([corpo.telefone, corpo.nome, acessos()[0][0]], ['11988887777', 'Rosa', 'POST']);
+  assert(!JSON.stringify(await B.exportar()).includes('#entrar/')); assert(!JSON.stringify(d.config).includes('#entrar/'));
+
+  filtro = () => { throw new TypeError('rede'); }; await assert.rejects(pedir(), /internet/); filtro = null;
+  navigator.onLine = false; let n = chamadas.length; await assert.rejects(pedir(), /internet/); assert.equal(chamadas.length, n); navigator.onLine = true;
+  resposta = () => new Response('{}', { status: 429 }); await assert.rejects(pedir(), /Espere um pouco/);
+  resposta = () => new Response('{}', { status: 500 }); await assert.rejects(pedir(), /não respondeu direito/);
+  resposta = () => new Response(JSON.stringify({ url: 'https://outro.teste/x#entrar/ab' }), { status: 201 }); await assert.rejects(pedir(), /não respondeu direito/);
+  resposta = null;
+
+  // chave recusada: o ciclo marca, e depois disso nem chama
+  s.sql.prepare('UPDATE lojas SET chave_hash = ?').run('outra'); await assert.rejects(pedir(), /não aceitou o código/); await Y.sincronizar();
+  assert.equal(d.config.lojaSync.recusada, true); n = chamadas.length; await assert.rejects(pedir(), /não aceitou o código/); assert.equal(chamadas.length, n);
+});
