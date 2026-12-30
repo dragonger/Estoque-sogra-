@@ -116,3 +116,26 @@ test('desenho da miniatura', () => {
   assert.deepEqual([d('Colar coração', 'Semijoias'), d('Anel solitário', 'Semijoias'), d('Brinco argola', 'Semijoias'), d('Kaiak 100ml', 'Perfumes'), d('Creme para mãos', ''), d('Batom vermelho', 'Maquiagem'), d('Pano de prato', '')],
     ['colar', 'anel', 'brinco', 'perfume', 'creme', 'batom', 'caixa']);
 });
+
+test('item com duas compras: a conta usa a soma exata, nao a media arredondada', () => {
+  const lotes = [{ validade: null, qtd: 2, custo: 1000, data: null }, { validade: null, qtd: 1, custo: 1001, data: 'x' }];
+  const itens = [{ produtoId: 'a', nome: 'Creme', qtd: 3, valor: 2000, custo: 1000, lotes }];
+  const venda = (motivo) => ({ ...op(motivo, 2026, 12, 2, []), itens });
+  const p = mes([venda('venda'), venda('perda'), venda('uso')]);
+  assert.deepEqual([p.custo, p.perdas, p.usoProprio, p.lucro], [3001, 3001, 3001, 6000 - 6002]);
+  assert.equal(p.produtos[0].lucro, 2999);
+  const d = mes([venda('venda'), venda('devolucao_cliente')]);
+  assert.deepEqual([d.receita, d.custo], [0, 0]);
+});
+test('parte sem custo: vale o do produto de hoje; sem ele, o item inteiro fica sem custo', () => {
+  const lotes = [{ validade: null, qtd: 1, custo: 800, data: null }, { validade: null, qtd: 1, custo: null, data: null }];
+  const venda = (id) => ({ ...op('venda', 2026, 12, 2, []), itens: [{ produtoId: id, nome: id, qtd: 2, valor: 2000, custo: null, lotes }] });
+  assert.equal(mes([venda('a')]).custo, 1800);
+  const p = mes([venda('b')]);
+  assert.deepEqual([p.custo, p.semCusto.produtos.map((x) => x.id)], [0, ['b']]);
+});
+test('parados: o valor soma o custo de cada compra', () => {
+  const prods = [{ id: 'a', nome: 'a', custo: 1500, lotes: [{ validade: null, qtd: 2, custo: 1000 }, { validade: null, qtd: 1 }] }];
+  const { parados } = N.painel(prods, [], [op('compra', 2026, 9, 1, [['a', 3, 1500]])], { tipo: 'mes', ref: HOJE }, HOJE);
+  assert.equal(parados[0].valor, 3500);
+});

@@ -161,3 +161,21 @@ test('backup sem, com e com kits estragados', () => {
     [{ ...ok, itens: [null] }], [{ ...ok, itens: [{ qtd: 1 }] }], [kit([['a', 0]])], [kit([['a', 1.5]])], [kit([['a', '1']])]])
     assert.throws(() => N.validarBackup({ ...b, kits }), /danificado/);
 });
+
+test('custo do kit e o do que sairia agora, na ordem de saida', () => {
+  const a = { id: 'a', nome: 'A', preco: 3000, custo: 1500, lotes: [{ validade: null, qtd: 1, custo: 1000 }, { validade: null, qtd: 1 }] };
+  const b = prod('b', 1000, 200, 0);
+  const g = (i) => (i === 'a' ? a : b);
+  const custo = (n) => N.somaKit([{ produtoId: 'a', qtd: n }], g).custo;
+  assert.deepEqual([custo(1), custo(2), custo(3)], [1000, 2500, 4000]); // faltando peca, o resto pelo custo do produto
+  assert.equal(N.somaKit([{ produtoId: 'a', qtd: 2 }, { produtoId: 'b', qtd: 1 }], g).custo, 2700);
+  assert.equal(N.somaKit([{ produtoId: 'a', qtd: 3 }], () => ({ ...a, custo: null })).custo, null);
+});
+test('venda de kit que pega duas compras fecha com o custo de cada uma', () => {
+  const { m, ks } = cenario();
+  gravar(m, N.aplicar({ motivo: 'compra', itens: [{ produtoId: 'b', qtd: 10, valor: 301 }] }, (i) => m.get(i)));
+  const hoje = new Date(2026, 11, 22);
+  const op = venda(m, [{ kitId: 'k', qtd: 6, valor: 1500 }], ks, { data: hoje.toISOString() });
+  // b: 12 unidades, 10 de 200 e 2 de 301; a: 6 de 400
+  assert.equal(N.painel([...m.values()], [], [op], { ref: hoje }, hoje).kits[0].lucro, 9000 - (6 * 400 + 10 * 200 + 2 * 301));
+});

@@ -124,7 +124,7 @@ export const ROTEIRO = {
   entrada: [
     ['motivo', '#tela .chips', 'O que chegou', 'Compra ou reposição é mercadoria nova. Devolução de cliente é peça que voltou de uma venda.'],
     ['por', ['#tela [data-a=itemScan]', '#tela [data-a=itemNome]', '#tela [data-ir=novo]'], 'Pôr o que chegou', 'Pode escanear a caixa inteira, uma peça atrás da outra. O que ainda não tem cadastro fica anotado para você cadastrar.'],
-    ['item', '.it', 'Quantidade, valor e validade', 'Confira quantas chegaram e quanto custou cada uma. Se tiver validade, escreva mês e ano, como 01/28.'],
+    ['item', '.it', 'Quantidade, valor e validade', 'Confira quantas e quanto custou. Cada compra guarda o seu custo: sai primeiro o que vence antes e a compra mais antiga. Validade: 01/28.'],
     ['confirmar', '#base [data-a=confirmar]', 'Confirmar entrada', 'Só depois deste toque as peças entram no estoque.'],
   ],
   tirar: [

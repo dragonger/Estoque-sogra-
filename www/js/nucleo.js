@@ -59,24 +59,38 @@ export function lerValidade(texto) {
 }
 export const validadeCampo = (v) => (v ? `${v.slice(5, 7)}/${v.slice(2, 4)}` : '');
 
-// ---- lotes: [{ validade: 'AAAA-MM' | null, qtd }] ----
+// ---- lotes: [{ validade: 'AAAA-MM' | null, qtd, custo?, data? }] ----
+// custo: centavos daquela compra; sem ele (estoque antigo ou nao informado) vale o p.custo. data: entrada (ISO); sem ela, e o mais antigo.
 export const estoque = (p) => (p.lotes || []).reduce((s, l) => s + l.qtd, 0);
 
-const ordemLote = (a, b) => (a.validade || '9999').localeCompare(b.validade || '9999');
+// ordem de saida: vence antes e, no mesmo mes, entrou antes
+const ordemLote = (a, b) => (a.validade || '9999').localeCompare(b.validade || '9999') || (a.data || '').localeCompare(b.data || '');
+const novoLote = ({ validade, qtd, custo, data }) => ({ validade: validade || null, qtd, ...(custo != null ? { custo } : {}), ...(data ? { data } : {}) });
 
-export function somarLotes(lotes, novos) {
-  const r = lotes.map((l) => ({ ...l }));
-  for (const n of novos) {
-    if (!n.qtd) continue;
-    const igual = r.find((l) => (l.validade || null) === (n.validade || null));
-    if (igual) igual.qtd += n.qtd;
-    else r.push({ validade: n.validade || null, qtd: n.qtd });
+/** Centavos por unidade, ou null se ninguem sabe. */
+export const custoLote = (l, p) => l.custo ?? p?.custo ?? null;
+export const lotesEmOrdem = (p) => (p.lotes || []).filter((l) => l.qtd > 0).sort(ordemLote);
+const somaCustos = (lotes, p) => lotes.reduce((s, l) => { const c = custoLote(l, p); return s == null || c == null ? null : s + c * l.qtd; }, 0);
+/** Quanto custou tudo o que esta no estoque do produto, ou null se falta o custo de alguma parte. */
+export const custoEstoque = (p) => somaCustos(p.lotes || [], p);
+
+// o que nao tinha custo proprio ganha o do produto, antes que o do produto mude
+const fixar = (lotes, custo) => (custo == null ? lotes : lotes.map((l) => (l.custo == null ? { ...l, custo } : l)));
+
+/** Junta so o que e da mesma entrada: mesma validade, mesma data (ou as duas sem) e mesmo custo. custo: o do produto. */
+export function somarLotes(lotes, novos, custo = null) {
+  const r = [];
+  for (const l of [...lotes, ...novos].filter((l) => l.qtd > 0).map(novoLote).sort(ordemLote)) {
+    const a = r.at(-1);
+    if (!a || a.validade !== l.validade || a.data !== l.data || (a.custo ?? custo) !== (l.custo ?? custo)) { r.push(l); continue; }
+    a.qtd += l.qtd;
+    if (l.custo == null) delete a.custo;
   }
-  return r.filter((l) => l.qtd > 0).sort(ordemLote);
+  return r;
 }
 
-// Tira primeiro do que vence antes. Devolve tambem de quais lotes saiu, para poder desfazer.
-export function tirarLotes(lotes, qtd) {
+// Tira primeiro do que vence antes. Devolve tambem o que saiu (com custo e data), para a conta e para desfazer.
+export function tirarLotes(lotes, qtd, custo = null) {
   const r = lotes.map((l) => ({ ...l })).sort(ordemLote);
   const tirados = [];
   let falta = qtd;
@@ -86,10 +100,74 @@ export function tirarLotes(lotes, qtd) {
     if (!n) continue;
     l.qtd -= n;
     falta -= n;
-    tirados.push({ validade: l.validade, qtd: n });
+    tirados.push({ validade: l.validade || null, qtd: n, custo: l.custo ?? custo ?? null, data: l.data ?? null });
   }
   if (falta) throw new Error('estoque insuficiente');
   return { lotes: r.filter((l) => l.qtd > 0), tirados };
+}
+
+/** Total em centavos do que um item de operacao custou, ou null se alguma parte nao tem custo conhecido. */
+export function custoDoItem(i, produto) {
+  // gravado antes da 1.16: o lote nao tem custo, vale o do item (ou o do produto de hoje)
+  if (!i.lotes?.length || i.lotes.some((l) => l.custo === undefined)) {
+    const c = i.custo ?? produto?.custo ?? null;
+    return c == null ? null : c * i.qtd;
+  }
+  return somaCustos(i.lotes, produto);
+}
+// por unidade, so para mostrar e para versoes antigas
+function custoUnitario(lotes) {
+  if (lotes.every((l) => l.custo === lotes[0].custo)) return lotes[0].custo;
+  const total = somaCustos(lotes);
+  return total == null ? null : Math.round(total / lotes.reduce((s, l) => s + l.qtd, 0));
+}
+
+// p.custoDe: id da compra que definiu p.custo. Mexendo a mao, ninguem mais e dono
+function comDono(p, custo, dono) {
+  const r = { ...p, custo };
+  if (dono) r.custoDe = dono; else delete r.custoDe;
+  return r;
+}
+
+/** "Editar produto": muda o custo do produto e so dos lotes que custavam o mesmo que ele. */
+export function mudarCusto(p, novo) {
+  const antes = p.custo ?? null;
+  const lotes = (p.lotes || []).map((l) => (l.custo != null && l.custo === antes ? { ...l, custo: novo } : l));
+  return { ...comDono(p, novo, novo === antes ? p.custoDe : null), lotes: somarLotes(lotes, [], novo) };
+}
+
+const datasDe = (itens) => itens.flatMap((i) => (i.lotes || []).map((l) => l.data)).filter(Boolean);
+
+// a compra mais nova deste produto, pela data dos lotes (que nunca volta, mesmo se o relogio voltar)
+function ultimaCompra(operacoes, id) {
+  return operacoes.filter((o) => o.motivo === 'compra' && !o.desfeita).map((o) => {
+    const itens = o.itens.filter((i) => i.produtoId === id && i.valor != null), datas = datasDe(itens);
+    return { itens, datas, quando: datas.sort().at(-1) || o.data };
+  }).filter((x) => x.itens.length).sort((a, b) => b.quando.localeCompare(a.quando))[0];
+}
+
+/**
+ * Corrige quanto custou o lote da posicao k (na ordem de saida). Se e o da ultima compra, o produto acompanha.
+ * visto: { custo, validade, data, qtd } da linha que ela tocou; se ja nao e a mesma, nada muda.
+ */
+export function corrigirCompra(p, k, novo, operacoes = [], visto = null) {
+  const ordem = lotesEmOrdem(p), alvo = ordem[k];
+  if (!alvo) throw new Error('Essa compra não está mais no estoque.');
+  if (visto && (custoLote(alvo, p) !== visto.custo || (alvo.validade || null) !== (visto.validade || null) || (alvo.data || null) !== (visto.data || null) || alvo.qtd !== visto.qtd))
+    throw new Error('O estoque mudou enquanto você corrigia. Nada foi salvo. Toque de novo na linha.');
+  const antes = p.custo ?? null, u = ultimaCompra(operacoes, p.id);
+  // compra gravada antes da 1.16 nao tem data no lote: vale o estoque sem data do mesmo mes
+  const daUltima = !u || (u.datas.length ? u.datas.includes(alvo.data)
+    : !alvo.data && u.itens.some((i) => i.lotes.some((l) => (l.validade || null) === (alvo.validade || null))));
+  const custo = custoLote(alvo, p) === antes && daUltima ? novo : antes;
+  const lotes = ordem.map((l, n) => (n === k ? { ...l, custo: novo } : custo !== antes && l.custo == null && antes != null ? { ...l, custo: antes } : l));
+  return { ...comDono(p, custo, custo === antes ? p.custoDe : null), lotes: somarLotes(lotes, [], custo) };
+}
+
+/** De que entrada veio o lote: { motivo, data } (a data do celular), ou null se nao da para saber. */
+export function origemDoLote(l, operacoes) {
+  const o = l.data && operacoes.find((x) => x.tipo === 'entrada' && x.itens.some((i) => i.lotes?.some((y) => y.data === l.data)));
+  return o ? { motivo: o.motivo, data: o.data } : null;
 }
 
 export const faltas = (itens, produtoPorId) => {
@@ -108,10 +186,15 @@ function componentes(itens, produtoPorId) {
   return [...total].map(([id, qtd]) => ({ p: produtoPorId(id), qtd })).filter((c) => c.p);
 }
 
+// o que sairia agora do estoque, na ordem de saida; o que faltar, pelo custo do produto
+function custoSaida(p, qtd) {
+  const tirar = Math.min(qtd, estoque(p)), sai = tirarLotes(p.lotes || [], tirar, p.custo).tirados;
+  return somaCustos(qtd > tirar ? [...sai, { qtd: qtd - tirar }] : sai, p);
+}
 export function somaKit(itens, produtoPorId) {
   const c = componentes(itens, produtoPorId);
-  const somar = (campo) => (c.length && c.every((x) => x.p[campo] != null) ? c.reduce((s, x) => s + x.p[campo] * x.qtd, 0) : null);
-  return { preco: somar('preco'), custo: somar('custo') };
+  const somar = (valores) => (c.length && valores.every((v) => v != null) ? valores.reduce((s, v) => s + v, 0) : null);
+  return { preco: somar(c.map((x) => (x.p.preco == null ? null : x.p.preco * x.qtd))), custo: somar(c.map((x) => custoSaida(x.p, x.qtd))) };
 }
 
 export const precoKit = (kit, produtoPorId) => kit.preco ?? somaKit(kit.itens, produtoPorId).preco;
@@ -182,36 +265,82 @@ export function linhasOperacao(op) {
   return linhas;
 }
 
+// custo de cada unidade que a cliente comprou e ainda nao devolveu, da venda mais antiga para a mais nova
+function vendidasSemVolta(produtoId, clienteId, operacoes) {
+  const fila = [];
+  const dela = operacoes.filter((o) => !o.desfeita && o.clienteId === clienteId && (o.motivo === 'venda' || o.motivo === 'devolucao_cliente'))
+    .sort((a, b) => a.data.localeCompare(b.data));
+  for (const o of dela) for (const i of o.itens) {
+    if (i.produtoId !== produtoId) continue;
+    if (o.motivo === 'devolucao_cliente') { tirarDoFim(fila, i.qtd); continue; }
+    const partes = i.lotes?.length && i.lotes.every((l) => l.custo !== undefined) ? i.lotes : [{ custo: i.custo ?? null, qtd: i.qtd }];
+    for (const l of partes) fila.push({ custo: l.custo, qtd: l.qtd });
+  }
+  return fila;
+}
+// tira as mais recentes da fila e devolve o que saiu, na ordem original
+function tirarDoFim(fila, qtd) {
+  const r = [];
+  while (qtd && fila.length) {
+    const x = fila.at(-1), n = Math.min(qtd, x.qtd);
+    r.unshift({ custo: x.custo, qtd: n });
+    qtd -= n;
+    x.qtd -= n;
+    if (!x.qtd) fila.pop();
+  }
+  return r;
+}
+
 /**
  * Aplica uma movimentacao. Nao altera o que recebe: devolve { operacao, produtos } para gravar juntos.
  * itens: [{ produtoId, qtd, valor (centavos por unidade), validade, kit (indice em kits, opcional) }]
+ * operacoes: o historico, para a devolucao de cliente achar o custo da venda.
  */
-export function aplicar({ motivo, itens, kits, cliente = null, data = new Date().toISOString() }, produtoPorId) {
+export function aplicar({ motivo, itens, kits, cliente = null, data = new Date().toISOString() }, produtoPorId, operacoes = []) {
   const m = MOTIVOS[motivo];
   if (!m) throw new Error('motivo desconhecido');
   if (!itens.length) throw new Error('sem itens');
-  const mudados = new Map();
-  const gravados = itens.map((i) => {
+  const mudados = new Map(), vendidas = new Map(), donos = new Set(), id = novoId();
+  // a data do lote e a ordem de saida e diz de que linha ele veio: nunca igual nem anterior ao que ja existe,
+  // mesmo com o relogio errado. A data da operacao (o mes do resultado) continua a do celular.
+  const vistas = [...operacoes.flatMap((o) => [o.data, ...datasDe(o.itens)]), ...datasDe(itens.map((i) => produtoPorId(i.produtoId) || {}))];
+  const base = vistas.reduce((max, t) => Math.max(max, (Date.parse(t) || 0) + 1), Date.parse(data));
+  const gravados = itens.map((i, linha) => {
     if (!Number.isInteger(i.qtd) || i.qtd <= 0) throw new Error('quantidade invalida');
     const p = mudados.get(i.produtoId) || { ...produtoPorId(i.produtoId) };
+    const antes = p.custo ?? null, compra = motivo === 'compra' && i.valor != null;
     let lotes;
     if (m.tipo === 'entrada') {
-      lotes = [{ validade: i.validade || null, qtd: i.qtd }];
-      p.lotes = somarLotes(p.lotes || [], lotes);
-      if (motivo === 'compra' && i.valor != null) p.custo = i.valor;
+      let voltam = [];
+      if (motivo === 'devolucao_cliente' && cliente?.id) {
+        if (!vendidas.has(p.id)) vendidas.set(p.id, vendidasSemVolta(p.id, cliente.id, operacoes));
+        voltam = tirarDoFim(vendidas.get(p.id), i.qtd);
+      }
+      const resto = i.qtd - voltam.reduce((s, x) => s + x.qtd, 0);
+      if (resto) voltam.push({ custo: compra ? i.valor : antes, qtd: resto });
+      const entrou = new Date(base + linha).toISOString();
+      lotes = voltam.map((x) => ({ validade: i.validade || null, qtd: x.qtd, custo: x.custo ?? antes, data: entrou }));
+      const atuais = compra && i.valor !== antes ? fixar(p.lotes || [], antes) : p.lotes || [];
+      p.lotes = somarLotes(atuais, lotes, antes);
     } else {
-      const r = tirarLotes(p.lotes || [], i.qtd);
+      const r = tirarLotes(p.lotes || [], i.qtd, antes);
       p.lotes = r.lotes;
       lotes = r.tirados;
     }
     mudados.set(p.id, p);
-    const g = { produtoId: p.id, nome: p.nome, qtd: i.qtd, valor: i.valor ?? null, custo: p.custo ?? null, lotes };
+    const g = { produtoId: p.id, nome: p.nome, qtd: i.qtd, valor: i.valor ?? null, custo: custoUnitario(lotes), lotes };
+    // a ultima compra com valor e a dona do custo, mesmo se o valor nao mudou: desfazer a de antes nao pode leva-lo
+    if (compra) {
+      if (!donos.has(p.id)) { g.custoAntes = antes; g.custoDeAntes = p.custoDe ?? null; donos.add(p.id); }
+      p.custo = i.valor;
+      p.custoDe = id;
+    }
     if (i.kit != null) g.kit = i.kit;
     return g;
   });
   return {
     operacao: {
-      id: novoId(), data, tipo: m.tipo, motivo,
+      id, data, tipo: m.tipo, motivo,
       clienteId: cliente?.id || null, clienteNome: cliente?.nome || null, itens: gravados,
       ...(kits?.length ? { kits } : {}),
     },
@@ -219,32 +348,86 @@ export function aplicar({ motivo, itens, kits, cliente = null, data = new Date()
   };
 }
 
-export function desfazer(op, produtoPorId) {
+// entradas gravadas antes da 1.16 nao tem data no lote: nao da para saber quais pecas sao dela
+function tirarEntradaAntiga(p, item) {
+  let falta = item.qtd;
+  const lotes = (p.lotes || []).map((l) => ({ ...l })).sort(ordemLote);
+  for (const e of item.lotes) {
+    let n = e.qtd;
+    for (const l of lotes) if ((l.validade || null) === (e.validade || null)) { const x = Math.min(l.qtd, n); l.qtd -= x; n -= x; falta -= x; }
+  }
+  const resto = lotes.filter((l) => l.qtd > 0);
+  if (resto.reduce((s, l) => s + l.qtd, 0) < falta)
+    throw new Error(`Não dá para desfazer: parte de ${item.nome} já saiu do estoque.`);
+  return tirarLotes(resto, falta).lotes;
+}
+
+// tira so as pecas desta entrada. Devolve tambem quantas delas ja nao estao no estoque
+function tirarEntrada(p, item) {
+  const datas = new Set(item.lotes.map((l) => l.data));
+  let falta = item.qtd;
+  const lotes = (p.lotes || []).map((l) => {
+    const n = datas.has(l.data) ? Math.min(l.qtd, falta) : 0;
+    falta -= n;
+    return { ...l, qtd: l.qtd - n };
+  });
+  return { lotes: somarLotes(lotes, [], p.custo ?? null), falta };
+}
+
+const DESTA = { compra: 'desta compra', cadastro: 'deste cadastro', ajuste_mais: 'deste acerto', devolucao_cliente: 'desta devolução' };
+function jaSairam(n, motivo) {
+  const erro = new Error(`${n} ${n === 1 ? 'peça' : 'peças'} ${DESTA[motivo]} já ${n === 1 ? 'saiu' : 'saíram'} do estoque. Se a quantidade está errada, use “Corrigir quantidade”. Se o custo está errado, corrija na página do produto.`);
+  erro.explicar = true; // texto comprido: a tela mostra numa folha
+  return erro;
+}
+
+// O custo do produto ao desfazer uma compra que o mudou: se ela ainda e a dona, volta o de antes;
+// senao, a compra seguinte passa a apontar para o de antes dela.
+function voltarCusto(p, op, operacoes, ajustadas) {
+  const item = op.itens.find((i) => i.produtoId === p.id && i.custoDeAntes !== undefined);
+  if (!item) return p;
+  if (p.custoDe === op.id) {
+    // se ela corrigiu a compra de antes depois desta, vale o valor corrigido que esta no estoque dela
+    const dela = operacoes.find((o) => o.id === item.custoDeAntes)?.itens.filter((i) => i.produtoId === p.id && i.valor != null).at(-1);
+    const custo = p.lotes.find((l) => l.data && l.data === dela?.lotes[0].data)?.custo ?? item.custoAntes;
+    const lotes = custo == null ? p.lotes : fixar(p.lotes, p.custo);
+    return { ...comDono(p, custo, item.custoDeAntes), lotes: somarLotes(lotes, [], custo) };
+  }
+  const aponta = (i) => i.produtoId === p.id && i.custoDeAntes === op.id;
+  const seguinte = operacoes.find((o) => o.id !== op.id && !o.desfeita && o.itens.some(aponta));
+  if (seguinte) {
+    const o = ajustadas.get(seguinte.id) || seguinte;
+    ajustadas.set(o.id, { ...o, itens: o.itens.map((i) => (aponta(i) ? { ...i, custoAntes: item.custoAntes, custoDeAntes: item.custoDeAntes } : i)) });
+  }
+  return p;
+}
+
+/** Devolve { operacao, produtos, ajustadas }: ajustadas sao outras operacoes que mudaram e tambem precisam ser gravadas. */
+export function desfazer(op, produtoPorId, operacoes = []) {
   if (op.desfeita) throw new Error('Essa movimentação já foi desfeita.');
-  const mudados = new Map();
+  const mudados = new Map(), ajustadas = new Map();
+  let sairam = 0;
   for (const i of op.itens) {
     const base = mudados.get(i.produtoId) || produtoPorId(i.produtoId);
     if (!base) throw new Error(`O produto ${i.nome} foi apagado.`);
     const p = { ...base };
-    if (op.tipo === 'saida') p.lotes = somarLotes(p.lotes || [], i.lotes);
-    else {
-      // tira do proprio lote que entrou; se ja foi vendido, tira de outro
-      let falta = i.qtd;
-      const lotes = (p.lotes || []).map((l) => ({ ...l }));
-      for (const e of i.lotes) {
-        const l = lotes.find((x) => (x.validade || null) === (e.validade || null));
-        const n = Math.min(l?.qtd || 0, e.qtd);
-        if (l) l.qtd -= n;
-        falta -= n;
-      }
-      const resto = lotes.filter((l) => l.qtd > 0);
-      if (resto.reduce((s, l) => s + l.qtd, 0) < falta)
-        throw new Error(`Não dá para desfazer: parte de ${i.nome} já saiu do estoque.`);
-      p.lotes = tirarLotes(resto, falta).lotes;
-    }
+    if (op.tipo === 'saida') {
+      // venda gravada antes da 1.16: volta com o custo anotado nela. Estoque antigo ao preco do produto volta como era
+      const voltam = i.lotes.map((l) => {
+        const custo = l.custo === undefined ? i.custo ?? null : l.custo;
+        return { ...l, custo: !l.data && custo === (p.custo ?? null) ? null : custo };
+      });
+      p.lotes = somarLotes(p.lotes || [], voltam, p.custo ?? null);
+    } else if (i.lotes.every((l) => l.data)) {
+      const r = tirarEntrada(p, i);
+      p.lotes = r.lotes;
+      sairam += r.falta;
+    } else p.lotes = tirarEntradaAntiga(p, i);
     mudados.set(p.id, p);
   }
-  return { operacao: { ...op, desfeita: new Date().toISOString() }, produtos: [...mudados.values()] };
+  if (sairam) throw jaSairam(sairam, op.motivo);
+  if (op.motivo === 'compra') for (const [id, p] of mudados) mudados.set(id, voltarCusto(p, op, operacoes, ajustadas));
+  return { operacao: { ...op, desfeita: new Date().toISOString() }, produtos: [...mudados.values()], ajustadas: [...ajustadas.values()] };
 }
 
 export const totalOperacao = (op) => op.itens.reduce((s, i) => s + (i.valor || 0) * i.qtd, 0);
@@ -255,10 +438,16 @@ export function diasAteVencer(validade, hoje = new Date()) {
   const fim = new Date(a, m, 0); // ultimo dia do mes impresso na embalagem
   return Math.round((fim - new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate())) / 864e5);
 }
+/** [{ validade, qtd }] juntando os lotes de custos diferentes do mesmo mes. */
+export function porValidade(p) {
+  const m = new Map();
+  for (const l of lotesEmOrdem(p)) m.set(l.validade || null, (m.get(l.validade || null) || 0) + l.qtd);
+  return [...m].map(([validade, qtd]) => ({ validade, qtd }));
+}
 export function avisos(produtos, hoje = new Date(), dias = 60) {
   return {
     baixos: produtos.filter((p) => !p.semRepor && p.minimo > 0 && estoque(p) <= p.minimo),
-    vencendo: produtos.flatMap((p) => (p.lotes || []).filter((l) => l.validade && l.qtd > 0)
+    vencendo: produtos.flatMap((p) => porValidade(p).filter((l) => l.validade)
       .map((l) => ({ produto: p, ...l, dias: diasAteVencer(l.validade, hoje) })))
       .filter((v) => v.dias <= dias).sort((a, b) => a.dias - b.dias),
   };
@@ -271,12 +460,12 @@ export function resumo(produtos, operacoes, hoje = new Date()) {
     return o.motivo === 'venda' && !o.desfeita && d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear();
   });
   // o lucro so conta quem tem os dois precos: sem o de custo, a venda inteira pareceria lucro
-  const tem = produtos.filter((p) => estoque(p) > 0), completos = tem.filter((p) => p.custo != null && p.preco != null);
+  const tem = produtos.filter((p) => estoque(p) > 0), completos = tem.filter((p) => custoEstoque(p) != null && p.preco != null);
   return {
-    lucro: completos.reduce((s, p) => s + estoque(p) * (p.preco - p.custo), 0),
-    semCusto: tem.filter((p) => p.custo == null), semPreco: tem.filter((p) => p.preco == null),
+    lucro: completos.reduce((s, p) => s + estoque(p) * p.preco - custoEstoque(p), 0),
+    semCusto: tem.filter((p) => custoEstoque(p) == null), semPreco: tem.filter((p) => p.preco == null),
     pecas: produtos.reduce((s, p) => s + estoque(p), 0),
-    custo: produtos.reduce((s, p) => s + estoque(p) * (p.custo || 0), 0),
+    custo: produtos.reduce((s, p) => s + (p.lotes || []).reduce((t, l) => t + l.qtd * (custoLote(l, p) || 0), 0), 0),
     venda: produtos.reduce((s, p) => s + estoque(p) * (p.preco || 0), 0),
     vendidoMes: doMes.reduce((s, o) => s + totalOperacao(o), 0),
     vendasMes: doMes.length,
@@ -335,26 +524,26 @@ function somar(produtos, operacoes, ini, fim) {
       return x;
     });
     for (const i of o.itens) {
-      const custo = i.custo ?? porId.get(i.produtoId)?.custo ?? null;
+      const custo = custoDoItem(i, porId.get(i.produtoId)); // do item todo
       if (o.motivo === 'perda') {
         if (custo == null) perdidos.set(i.produtoId, { id: i.produtoId, nome: porId.get(i.produtoId)?.nome ?? i.nome });
-        r.perdas += (custo || 0) * i.qtd;
+        r.perdas += custo || 0;
         continue;
       }
-      if (o.motivo === 'uso') { r.usoProprio += (custo || 0) * i.qtd; continue; }
+      if (o.motivo === 'uso') { r.usoProprio += custo || 0; continue; }
       const q = sinal * i.qtd, valor = (i.valor || 0) * q;
       totalOp += valor;
       const k = i.kit == null ? null : daOp[i.kit];
       if (k) {
         k.receita += valor;
-        if (custo == null) k.semCusto += q; else k.custo += custo * q;
+        if (custo == null) k.semCusto += q; else k.custo += sinal * custo;
       }
       r.pecas += q;
       r.receita += valor;
       const x = prods.get(i.produtoId) || { id: i.produtoId, nome: porId.get(i.produtoId)?.nome ?? i.nome, qtd: 0, receita: 0, custo: 0, semCusto: 0, receitaSemCusto: 0, semPreco: 0 };
       x.qtd += q;
       x.receita += valor;
-      if (custo == null) { x.semCusto += q; x.receitaSemCusto += valor; } else { x.custo += custo * q; r.custo += custo * q; }
+      if (custo == null) { x.semCusto += q; x.receitaSemCusto += valor; } else { x.custo += sinal * custo; r.custo += sinal * custo; }
       if (i.valor == null) x.semPreco += q;
       prods.set(i.produtoId, x);
     }
@@ -386,7 +575,7 @@ function parados(produtos, operacoes, hoje, limite = 60) {
     const desde = u && [u.venda, u.entrada].filter(Boolean).sort((a, b) => b - a)[0];
     if (!qtd || !desde) return [];
     const dias = diasEntre(desde, hoje);
-    return dias >= limite ? [{ produto: p, dias, qtd, valor: p.custo == null ? null : p.custo * qtd }] : [];
+    return dias >= limite ? [{ produto: p, dias, qtd, valor: custoEstoque(p) }] : [];
   }).sort((a, b) => (b.valor ?? -1) - (a.valor ?? -1));
 }
 
@@ -450,6 +639,9 @@ export function validarBackup(b) {
     if (!Array.isArray(b[k]) || b[k].some((x) => !x || typeof x.id !== 'string')) throw new Error('O arquivo de backup está danificado.');
   if (b.produtos.some((p) => typeof p.nome !== 'string' || !Array.isArray(p.lotes) || p.lotes.some((l) => !Number.isInteger(l.qtd) || l.qtd < 0)))
     throw new Error('O arquivo de backup está danificado.');
+  // custo e data de cada compra: o backup antigo nao tem
+  const loteRuim = (l) => (l.custo != null && !(Number.isInteger(l.custo) && l.custo >= 0)) || (l.data != null && typeof l.data !== 'string');
+  if (b.produtos.some((p) => p.lotes.some(loteRuim))) throw new Error('O arquivo de backup está danificado.');
   // backup antigo nao tem kits
   const kitRuim = (k) => !k || typeof k.id !== 'string' || typeof k.nome !== 'string' || !Array.isArray(k.itens)
     || k.itens.some((i) => !i || typeof i.produtoId !== 'string' || !Number.isInteger(i.qtd) || i.qtd <= 0);

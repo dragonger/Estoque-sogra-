@@ -16,6 +16,7 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 - Novo na 1.10: dinheiro digitado **como no banco**, sem vírgula (2590 vira 25,90); validade no formato **01/28**; **marcas e linhas** cadastradas, escolhidas numa lista com busca que diminui enquanto se digita. Para arrumar as listas: Produtos › Marcas e linhas.
 - Novo na 1.12: a aba Produtos mostra o **total de custo, o total líquido (tudo pelo preço de venda) e o lucro** se vender tudo o que está no estoque.
 - Novo na 1.13: **backup online**. Ligado com um código, o app envia sozinho o que mudou, aguenta ficar sem internet e recupera tudo num celular novo ou volta a um dos últimos 30 dias. O servidor (`servidor-backup/`) ainda não está publicado.
+- Novo na 1.16: **cada compra guarda o próprio custo**. Sai primeiro o que vence antes e, no mesmo vencimento, a compra mais antiga; a ficha mostra quanto custou cada uma (e deixa corrigir), e quando o custo muda o app pergunta se o preço de venda muda junto. Vendas antigas não mudam.
 - Novo na 1.15: **conta da cliente** na loja online, opcional e sem senha: pedidos em andamento e anteriores, favoritos, "Para você" e "Comprar de novo". Para entrar em outro celular, o botão "Mandar acesso da loja" prepara um link de uso único no WhatsApp da cliente.
 - Novo na 1.14: com a loja aberta, o celular **avisa de pedido novo com o app fechado** (consulta a loja a cada 15 minutos ou mais, sem Firebase); **Pix direto** na chave dela, com QR e valor certo para a cliente, e o botão "Recebi o Pix"; **código novo da loja** sem mudar o link, para celular trocado ou chave vazada.
 - Novo na 1.11: **venda para pagar depois**. Ao concluir, o app pergunta se já foi pago; a ficha mostra o que falta, registra pagamentos em partes, cobra no WhatsApp e o celular lembra no dia combinado.
@@ -26,8 +27,10 @@ App Android para controlar o estoque de joias, perfumes e cremes. Tudo fica guar
 
 ## Como o lucro é calculado
 **Lucro = vendido − custo dos produtos vendidos − perdas e quebras.**
-- O custo de cada peça é o que estava gravado na venda; se não havia, o custo atual do produto. Sem nenhum dos dois, a tela avisa que o lucro real é menor (custo zero conta como zero).
-- Devolução de cliente tira o valor, o custo e a quantidade no mês em que aconteceu.
+- Cada compra guarda o próprio custo. A venda soma o custo exato das peças que saíram (primeiro as que vencem antes; no mesmo vencimento, as que entraram antes) e grava isso nela, então compra nova não muda o resultado do que já foi vendido.
+- O estoque de antes da 1.16 fica com o custo que o produto tinha até a primeira compra a outro preço.
+- Se a venda não tinha custo gravado, vale o custo atual do produto (o da última compra). Sem nenhum dos dois, a tela avisa que o lucro real é menor (custo zero conta como zero).
+- Devolução de cliente tira o valor, o custo (o da venda mais recente daquela cliente, se o app achar) e a quantidade no mês em que aconteceu.
 - Uso próprio aparece à parte e não entra na conta. Movimentações desfeitas são ignoradas.
 - A comparação de um mês ou ano ainda em andamento usa o mesmo trecho do período anterior (até o mesmo dia).
 

@@ -820,7 +820,7 @@ const PARTES = {
     await btn('Ver o produto').click(); await h1('Produtos'); assert.deepEqual(await p.locator('#res b.t').allTextContents(), ['Creme noite']); await foto('9-so-marca'); await p.locator('[data-a=todasMarcasP]').click(); assert((await p.locator('#res b.t').count()) > 1);
     // entrada: validade no mesmo formato, e a errada nao passa calada
     await p.fill('#busca', ''); await ir('produto/' + q.id); await btn('Dar entrada').click(); await p.locator('.iv').click(); await p.keyboard.type('1250'); await p.locator('.ival').click(); await p.keyboard.type('9'); await btn('Confirmar entrada').click(); await ve('Escreva a validade com mês e ano'); await foto('8-entrada'); for (const d of ['1', '-1']) { await p.locator(`[data-a=qtd][data-d="${d}"]`).click(); assert.equal(await p.inputValue('.ival'), '09/'); } // redesenhar nao some com ela
-    await p.locator('.ival').click(); await p.keyboard.type('29'); assert.equal(await p.inputValue('.ival'), '09/29'); await btn('Confirmar entrada').click(); await p.waitForTimeout(300); q = await prod('Creme noite'); assert.deepEqual(q.lotes, [{ validade: '2028-01', qtd: 1 }, { validade: '2029-09', qtd: 1 }]);
+    await p.locator('.ival').click(); await p.keyboard.type('29'); assert.equal(await p.inputValue('.ival'), '09/29'); await btn('Confirmar entrada').click(); await p.waitForTimeout(300); q = await prod('Creme noite'); assert.deepEqual(q.lotes.map((l) => [l.validade, l.qtd, l.custo, !!l.data]), [['2028-01', 1, 1000, true], ['2029-09', 1, 1250, true]]); await naFolha('Deixar como está').click(); // o custo mudou de 10,00 para 12,50
     // vai no backup; o antigo, sem marcas, nao apaga as dela
     await ir('mais'); const [d] = await Promise.all([p.waitForEvent('download'), btn('Fazer backup agora').click()]), arq = x.foto.pasta + 'm.json'; await d.saveAs(arq); const b = JSON.parse(fs.readFileSync(arq, 'utf8')); assert.deepEqual(b.marcas, await cfg());
     const { marcas, ...velho } = b; fs.writeFileSync(arq + '2.json', JSON.stringify(velho)); await por('config', [{ k: 'marcas', v: [] }]); await p.reload(); await ir('mais'); await p.setInputFiles('#arqB', arq + '2.json'); await naFolha('Recuperar').click(); await ve('Backup recuperado'); assert.deepEqual(await cfg(), []);
@@ -1100,6 +1100,12 @@ const PARTES = {
     rede.envios.length = 0; await ir('inicio'); await x.tile('Batom vermelho').click(); await p.locator('.sacola-bar').click(); await x.concluir(); await enviar(); await igual();
     assert.equal(rede.envios.length, 1); assert.deepEqual(rede.envios[0][1].mudancas.map((m) => m.tipo).sort(), ['operacoes', 'produtos']); assert.equal(rede.envios[0][1].completo, true);
 
+    // desfazer uma compra que nao e a ultima muda tambem a seguinte: as duas vao no envio
+    const comprar = (valor) => p.evaluate(async (valor) => { const n = await import('./js/nucleo.js'), b = await import('./js/banco.js'); const r = n.aplicar({ motivo: 'compra', itens: [{ produtoId: 'c', qtd: 1, valor }] }, (i) => b.dados.produtos.get(i), b.dados.operacoes); await b.gravar({ produtos: r.produtos, operacoes: [r.operacao] }); return r.operacao.id; }, valor);
+    await comprar(1500); const segunda = await comprar(2000); await enviar(); await igual();
+    await p.reload(); await ir('historico'); await p.locator('[data-a=verOp]').nth(1).click(); await naFolha('Desfazer esta movimentação').click(); await naFolha('Desfazer').click(); await ve('Movimentação desfeita.');
+    await enviar(); await igual(); assert.equal(JSON.parse(dela()['operacoes/' + segunda]).itens[0].custoDeAntes, null);
+
     // sem internet o app segue; fechar e abrir nao perde a fila
     rede.como = 'cair'; await gravar({ clientes: [{ id: 'l', nome: 'Lia', telefone: '', obs: '' }], apagarProdutos: ['c'] }); assert.equal(await enviar(), 'semRede');
     await ir('copia'); await ve('Sem internet.'); await foto('04-sem-internet'); await p.reload(); await h1('Backup online'); assert.equal((await loja('pendentes')).length, 3);
@@ -1208,6 +1214,139 @@ const PARTES = {
     await c2.close();
     // as recusas do servidor de mentira sao parte do teste
     x.erros.splice(0, Infinity, ...x.erros.filter((e) => !/status of 4(00|09) /.test(e)));
+  },
+  // cada compra guarda o proprio custo
+  async custo(novo) {
+    const x = await novo(false), { p, ir, btn, naFolha, folha, ve, h1, linha, loja, por, texto, concluir, estoque, apertado } = x;
+    await por('produtos', PRODS.map((v) => (v.id === 'c' ? { ...v, preco: 3000, custo: 1000, lotes: [{ validade: null, qtd: 5 }] } : v)));
+    await p.reload(); await p.waitForSelector('.grade');
+    const creme = async () => (await loja('produtos')).find((v) => v.id === 'c');
+    const lotes = async () => (await creme()).lotes.map((l) => [l.qtd, l.custo ?? null]);
+    // tres tamanhos de cada estado, com a animacao terminada; alta: para ver a ficha inteira
+    const tres = async (nome, alta) => {
+      const ruins = [];
+      await p.emulateMedia({ reducedMotion: 'reduce' });
+      for (const [t, w, a, f] of [['390', 390, 844, ''], ['320', 320, 640, ''], ['letra', 320, 640, '30px']]) {
+        await p.setViewportSize({ width: w, height: alta ? alta * (f ? 2 : 1) : a });
+        await p.evaluate((f) => { document.documentElement.style.fontSize = f; document.querySelector('#aviso').classList.remove('ve'); }, f);
+        await p.evaluate(() => Promise.all(document.getAnimations().filter((q) => q.effect?.getTiming().iterations !== Infinity).map((q) => q.finished.catch(() => {}))));
+        await p.waitForTimeout(350);
+        ruins.push(...await x.cabe(`${nome} ${t}`)); await x.foto(`${nome}-${t}`);
+        // folha comprida: o fim dela tambem
+        if (await p.evaluate(() => { const d = document.querySelector('#folha>div'); if (!d || d.scrollHeight <= d.clientHeight + 4) return false; d.scrollTop = d.scrollHeight; return true; })) { await x.foto(`${nome}-${t}-fim`); await p.evaluate(() => { document.querySelector('#folha>div').scrollTop = 0; }); }
+      }
+      await p.evaluate(() => { document.documentElement.style.fontSize = ''; }); await p.setViewportSize({ width: 390, height: 844 }); await p.emulateMedia({ reducedMotion: 'no-preference' });
+      assert(!ruins.length, 'nao cabe:\n' + ruins.join('\n'));
+    };
+    const entrar = async (id, qtd, custo) => { await ir('produto/' + id); await btn('Dar entrada').click(); await h1('Dar entrada'); await p.fill('.iq[data-k="0"]', String(qtd)); await p.fill('.iv[data-k="0"]', custo); };
+    const confirmar = () => btn('Confirmar entrada').click();
+    const naTela = async (...t) => { const tudo = await texto(); for (const v of t) assert(tudo.includes(v), `falta "${v}" em:\n${tudo}`); };
+    // o app volta sozinho depois de salvar: espera a volta antes de ir para outra tela
+    const salvarProduto = async () => { await btn('Salvar produto').click(); await ve('Alterações salvas.'); await p.waitForFunction(() => !location.hash.includes('editar/')); };
+    const semFolha = async () => { await p.waitForTimeout(150); assert(!(await folha.isVisible()), 'perguntou: ' + (await texto('#folha').catch(() => ''))); };
+
+    // com um custo so, a ficha e a de sempre
+    await ir('produto/c'); await h1('Creme para mãos'); await naTela('Quanto custou', 'R$ 10,00', 'Ganho em cada', 'R$ 20,00'); assert.equal(await p.getByText('Quanto custou cada peça').count(), 0);
+    // segunda compra, mais cara: a folha pergunta do preco, e deixar como esta nao muda nada
+    await entrar('c', 5, '1500'); await confirmar(); await folha.getByText('O custo mudou').waitFor();
+    assert((await texto('#folha')).includes('Creme para mãos: antes R$ 10,00, agora R$ 15,00. Você vende por R$ 30,00: o ganho cai de R$ 20,00 para R$ 15,00 em cada peça nova. As que já estavam aqui continuam com o custo antigo.'));
+    assert.deepEqual(await lotes(), [[5, 1000], [5, 1500]]); // a entrada ja esta salva
+    await tres('1-custo-mudou');
+    await naFolha('Deixar como está').click(); await ve('Entrada salva.'); assert.equal((await creme()).preco, 3000);
+    await ir('produto/c'); await naTela('Última compra', 'R$ 15,00', 'de R$ 15,00 a R$ 20,00', 'Quanto custou cada peça', '5 peças · R$ 10,00 cada', 'Estoque antigo', 'sai primeiro', '5 peças · R$ 15,00 cada', 'Entrou em');
+    const linhas = p.locator('[data-a=custoCompra]'); assert.equal(await linhas.count(), 2); assert((await linhas.first().innerText()).includes('sai primeiro'));
+    await tres('2-ficha', 1300);
+    // total do estoque
+    await ir('produtos'); await naTela('Total de custo', 'R$ 265,00');
+    // a venda pega as 5 antigas e 2 das novas
+    await ir('produto/c'); await btn('Vender').click(); await p.fill('.iq[data-k="0"]', '7'); await concluir();
+    const venda = await x.ultima(); assert.deepEqual(venda.itens[0].lotes.map((l) => [l.qtd, l.custo]), [[5, 1000], [2, 1500]]);
+    await ir('vendas'); await naTela('Custo do que vendeu', 'R$ 80,00', 'R$ 130,00'); await tres('3-resultado', 1100);
+    await ir('produto/c'); await naTela('Quanto custou', 'R$ 15,00'); assert.equal(await linhas.count(), 0);
+    // desfazer: volta cada uma com o custo dela
+    await ir('historico'); await p.locator('[data-a=verOp]').first().click(); await naFolha('Desfazer esta movimentação').click(); await naFolha('Desfazer').click(); await ve('Movimentação desfeita.');
+    assert.deepEqual(await lotes(), [[5, 1000], [5, 1500]]);
+    // corrigir o custo de uma compra: a antiga nao mexe no custo do produto, a ultima sim
+    await ir('produto/c'); await linhas.first().click(); await folha.getByText('Quanto custou cada uma?').waitFor(); await ve('Vendas já feitas não mudam.'); await tres('4-corrigir');
+    await folha.locator('[name=c]').fill(''); await naFolha('Salvar').click(); await ve('Escreva quanto custou.'); assert(await folha.isVisible());
+    await folha.locator('[name=c]').fill('1200'); await naFolha('Salvar').click(); await ve('Custo corrigido.'); assert.deepEqual([await lotes(), (await creme()).custo], [[[5, 1200], [5, 1500]], 1500]);
+    await linhas.nth(1).click(); await folha.locator('[name=c]').fill('1600'); await naFolha('Salvar').click(); await p.getByText('5 peças · R$ 16,00 cada').waitFor(); assert.equal((await creme()).custo, 1600);
+    // editar o produto muda so o que custava igual a ultima compra
+    await ir('editar/c'); await ve('É o custo da última compra. Os outros você corrige na página do produto.'); await tres('5-editar', 1400);
+    await p.fill('[name=custo]', '1700'); await salvarProduto(); assert.deepEqual(await lotes(), [[5, 1200], [5, 1700]]);
+    // prejuizo numa parte
+    await ir('editar/c'); await p.fill('[name=preco]', '1500'); await salvarProduto();
+    await ir('produto/c'); await naTela('até R$ 3,00', 'Em 5 peças você tem prejuízo de R$ 2,00 em cada.'); await tres('6-prejuizo', 1300);
+    await ir('editar/c'); await p.fill('[name=preco]', '3000'); await salvarProduto();
+
+    // o custo baixou: mesma folha
+    await entrar('c', 1, '900'); await confirmar(); await folha.getByText('o ganho sobe de R$ 13,00 para R$ 21,00 em cada peça nova.').waitFor();
+    await folha.locator('input').fill('2800'); await naFolha('Salvar preço novo').click(); await ve('Entrada salva. Preço novo salvo.'); assert.equal((await creme()).preco, 2800);
+    // desfazer a entrada volta o custo e mantem o preco novo
+    await p.locator('#aviso button').click(); await ve('Movimentação desfeita.'); assert.deepEqual([await lotes(), (await creme()).custo, (await creme()).preco], [[[5, 1200], [5, 1700]], 1700, 2800]);
+    // mesmo custo, ou o primeiro custo do produto: nao pergunta
+    await entrar('c', 1, '1700'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    await entrar('a', 1, '2000'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    // varios produtos: uma folha so
+    await ir('produto/c'); await btn('Dar entrada').click(); await p.fill('.iv[data-k="0"]', '2000');
+    await btn('Por nome').click(); await folha.locator('.rg', { hasText: 'Batom' }).click(); await p.fill('.iv[data-k="1"]', '1000'); await confirmar(); await folha.getByText('O custo mudou').waitFor();
+    assert.equal(await folha.locator('input').count(), 2); await tres('7-varios');
+    await p.getByLabel('Preço de venda de Batom vermelho').fill('2500'); await naFolha('Salvar preço novo').click(); await ve('Entrada salva. Preço novo salvo.');
+    const todos = await loja('produtos'); assert.deepEqual(['c', 'b'].map((id) => todos.find((v) => v.id === id).preco), [2800, 2500]);
+    // kit: custo do que sairia agora
+    await por('kits', [{ id: 'k', nome: 'Presente', preco: 7000, apelidos: [], itens: [{ produtoId: 'c', qtd: 6 }] }]); await p.reload();
+    await ir('kit/k'); await naTela('Custo por kit', 'R$ 77,00'); // 5 de 12,00 e 1 de 17,00
+    // devolucao de cliente volta com o custo da venda dela, e nao com o da ultima compra
+    await por('clientes', [{ id: 'r', nome: 'Rosa', telefone: '', obs: '' }]); await p.reload(); await ir('cliente/r'); await btn('Nova venda para Rosa').click(); await x.tile('Creme').click(); await p.locator('.sacola-bar').click(); await concluir();
+    await ir('produto/c'); await btn('Dar entrada').click(); await btn('Devolução de cliente').click(); await btn('Rosa').click(); await confirmar(); await ve('Movimentação salva.'); await semFolha();
+    await ir('produto/c'); await naTela('Devolução em ');
+    const volta = await x.ultima(); assert.deepEqual([volta.motivo, volta.itens[0].lotes[0].custo, (await creme()).custo], ['devolucao_cliente', 1200, 2000]);
+    // com custos diferentes, a validade entra na mesma lista
+    await ir('produto/b'); await btn('Dar entrada').click(); await p.fill('.iv[data-k="0"]', '1000'); await p.fill('.ival[data-k="0"]', '0127'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    await ir('produto/b'); await naTela('Quanto custou cada peça', 'Validade 01/27', 'Vence logo', 'sai primeiro'); assert.equal(await p.locator('#tela h2', { hasText: /^Validade$/ }).count(), 0);
+    assert((await linhas.first().innerText()).includes('01/27')); await tres('8-validade', 1300);
+    // o backup leva o custo e a data de cada compra
+    const b = await p.evaluate(async () => { const n = await import('/js/nucleo.js'), { exportar } = await import('/js/banco.js'); return n.validarBackup(await exportar()); });
+    assert(b.produtos.find((v) => v.id === 'c').lotes.some((l) => l.custo === 2000 && l.data));
+    assert((await estoque()).c > 0);
+
+    // duas compras do mesmo custo ficam separadas, e ela corrige so a nova
+    const limpo = async (custo, qtd = 5) => { await por('produtos', PRODS.map((v) => (v.id === 'c' ? { ...v, preco: 3000, custo, lotes: [{ validade: null, qtd }] } : v))); await p.reload(); };
+    await limpo(1000); await entrar('c', 5, '1000'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    await ir('produto/c'); await naTela('Quanto custou', 'R$ 10,00', 'Ganho em cada', 'R$ 20,00', 'Quanto custou cada peça', 'Estoque antigo', 'Entrou em ');
+    assert.equal(await linhas.count(), 2); assert(!(await texto()).includes('Última compra')); await tres('9-mesmo-custo', 1300);
+    // o estoque muda com a folha aberta: nada e gravado
+    await linhas.first().click(); await folha.getByText('Quanto custou cada uma?').waitFor();
+    await p.evaluate(async () => { const n = await import('/js/nucleo.js'), b = await import('/js/banco.js'); const r = n.aplicar({ motivo: 'venda', itens: [{ produtoId: 'c', qtd: 5 }] }, (i) => b.dados.produtos.get(i)); await b.gravar({ produtos: r.produtos, operacoes: [r.operacao] }); });
+    await folha.locator('[name=c]').fill('900'); await naFolha('Salvar').click(); await ve('O estoque mudou enquanto você corrigia.'); assert.deepEqual([await lotes(), (await creme()).custo], [[[5, 1000]], 1000]);
+    assert(x.erros.length === 1 && x.erros[0].includes('O estoque mudou'), x.erros.join()); x.erros.length = 0; // o app anota no console o que avisa
+
+    // desfazer uma compra de que ja saiu peca: recusa e explica
+    const desfazerA = async (k) => { await ir('historico'); await p.locator('[data-a=verOp]').nth(k).click(); await naFolha('Desfazer esta movimentação').click(); await naFolha('Desfazer').click(); };
+    await limpo(1000, 0); await entrar('c', 5, '1500'); await confirmar(); await folha.getByText('O custo mudou').waitFor();
+    assert(!(await texto('#folha')).includes('já estavam aqui')); await naFolha('Deixar como está').click(); await ve('Entrada salva.');
+    await ir('produto/c'); await btn('Vender').click(); await p.fill('.iq[data-k="0"]', '3'); await concluir();
+    const antesDisso = await creme(); await desfazerA(1); await ve('3 peças desta compra já saíram do estoque. Se a quantidade está errada, use “Corrigir quantidade”. Se o custo está errado, corrija na página do produto.'); await tres('10-recusa');
+    await naFolha('Entendi').click(); assert.deepEqual(await creme(), antesDisso);
+
+    // desfazer a compra que nao e a ultima grava tambem a seguinte, que guarda o custo de antes
+    await limpo(1000); await entrar('c', 1, '1500'); await confirmar(); await folha.getByText('O custo mudou').waitFor(); await naFolha('Deixar como está').click();
+    const primeira = await x.ultima(); await entrar('c', 1, '2000'); await confirmar(); await folha.getByText('O custo mudou').waitFor(); await naFolha('Deixar como está').click();
+    const segunda = await x.ultima(); assert.deepEqual([segunda.itens[0].custoAntes, segunda.itens[0].custoDeAntes], [1500, primeira.id]);
+    await desfazerA(1); await ve('Movimentação desfeita.');
+    const depois = (await loja('operacoes')).find((o) => o.id === segunda.id);
+    assert.deepEqual([depois.itens[0].custoAntes, depois.itens[0].custoDeAntes, (await creme()).custo], [1000, null, 2000]);
+
+    // custo editado a mao depois da compra: desfazer a compra nao o leva embora
+    await limpo(1000); await entrar('c', 2, '1000'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    await ir('editar/c'); await p.fill('[name=custo]', '1200'); await salvarProduto();
+    await desfazerA(0); await ve('Movimentação desfeita.'); assert.deepEqual([await lotes(), (await creme()).custo], [[[5, null]], 1200]); // sem custo proprio vale o do produto
+
+    // parte do estoque sem custo
+    await limpo(null); await entrar('c', 2, '1500'); await confirmar(); await ve('Entrada salva.'); await semFolha();
+    await por('produtos', [{ ...(await creme()), custo: null }]); await p.reload();
+    await ir('produto/c'); await naTela('Falta o custo de 5 peças.'); await tres('11-falta', 1300);
+    await apertado(['produto/c', 'editar/c', 'produtos', 'vendas', 'kit/k']);
   },
   // cada balao aponta para o botao certo, sem cobrir e sem sair da tela
   tutorial390: passeioEm('390', 390, 844, '', true),

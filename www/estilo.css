@@ -139,6 +139,8 @@ svg{display:block;flex:none}
 .numeros{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:14px 12px;margin-top:16px}
 .numeros span{display:block;font-size:.9375rem;color:var(--tinta2)}
 .numeros strong{display:block;font-size:1.625rem;font-weight:900;letter-spacing:-.028em;line-height:1.15}
+.numeros .faixa-ganho{grid-column:1/-1}
+.marcas-compra{display:block}
 .conta>div{display:flex;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid var(--linha)}
 .conta b{font-weight:800;white-space:nowrap}
 .conta .fim{font-weight:900;font-size:1.25rem;border-bottom:3px solid var(--tinta)}

@@ -661,11 +661,46 @@ const outrasOpcoes = (p) => {
   const l = Md.irmas(produtos(), p);
   return l.length ? h`<p class="rot opcoes">Outras opções</p><div class="chips">${l.map((x) => h`<button type="button" class="tipo" data-ir="produto/${x.id}">${x.opcao}${N.estoque(x) ? '' : h` <small>acabou</small>`}</button>`)}</div>` : '';
 };
+// ha no estoque peca com custo diferente do da ultima compra (ou entre si)
+const custosDiferem = (p) => !!N.estoque(p) && new Set([...N.lotesEmOrdem(p).map((l) => N.custoLote(l, p)), p.custo ?? null]).size > 1;
+const marcaValidade = (v) => { const d = v ? N.diasAteVencer(v) : null; return d == null || d > 60 ? '' : h`<span class="marca ${d < 0 ? 'ruim' : ''}">${d < 0 ? 'Vencido' : 'Vence logo'}</span>`; };
+// ganho em cada peca quando o estoque tem custos diferentes: [numero da ficha, recado de prejuizo]
+function ganhoVariado(p) {
+  if (p.preco == null) return ['', ''];
+  const l = N.lotesEmOrdem(p).filter((x) => N.custoLote(x, p) != null), g = l.map((x) => p.preco - N.custoLote(x, p));
+  if (!g.length) return ['', ''];
+  const min = Math.min(...g), max = Math.max(...g), faixa = (a, b) => (a === b ? reais(a) : `de ${reais(a)} a ${reais(b)}`);
+  const tile = (nome, valor, cor = '') => h`<div class="faixa-ganho"><span>${nome}</span><strong class="${cor}">${valor}</strong></div>`;
+  if (max < 0) return [tile('Prejuízo em cada', faixa(-max, -min), 'zero'), ''];
+  if (min >= 0) return [tile('Ganho em cada', faixa(min, max)), ''];
+  const n = l.reduce((s, x, k) => s + (g[k] < 0 ? x.qtd : 0), 0), varios = new Set(g.filter((x) => x < 0)).size > 1;
+  return [tile('Ganho em cada', `até ${reais(max)}`), h`<p class="nota ruim">Em ${pecas(n)} você tem prejuízo de ${varios ? 'até ' : ''}${reais(-min)} em cada.</p>`];
+}
+// mais de uma entrada no estoque, mesmo com o custo igual: ela precisa poder corrigir so uma
+const variasCompras = (p) => new Set(N.lotesEmOrdem(p).map((l) => l.data || '')).size > 1;
+const ENTROU = { devolucao_cliente: 'Devolução em', ajuste_mais: 'Acerto em', cadastro: 'Cadastro em' };
+function deOndeVeio(l) {
+  if (!l.data) return 'Estoque antigo';
+  const o = N.origemDoLote(l, dados.operacoes);
+  return `${ENTROU[o?.motivo] || 'Entrou em'} ${diaCurto(o?.data || l.data)}`;
+}
+function faltaCusto(p) {
+  const n = N.lotesEmOrdem(p).reduce((s, l) => s + (N.custoLote(l, p) == null ? l.qtd : 0), 0);
+  return n && n < N.estoque(p) ? h`<p class="nota">Falta o custo de ${pecas(n)}.</p>` : '';
+}
+// uma linha por entrada, na ordem em que as pecas saem; toca para corrigir o custo
+const porCompra = (p) => h`<h2>Quanto custou cada peça</h2><p><small>Na ordem em que saem. Toque para corrigir o custo.</small></p>${N.lotesEmOrdem(p).map((l, k) => {
+  const c = N.custoLote(l, p);
+  return linha(`data-a="custoCompra" data-id="${esc(p.id)}" data-k="${k}"`, '', `${pecas(l.qtd)} · ${c == null ? 'sem custo' : reais(c) + ' cada'}`,
+    [l.validade && `Validade ${validadeNome(l.validade)}`, deOndeVeio(l)].filter(Boolean).join(' · '), I.seta,
+    h`<span class="marcas-compra">${k ? '' : h`<span class="marca">sai primeiro</span>`}${marcaValidade(l.validade)}</span>`);
+})}`;
 T.produto = (id) => {
   const p = produto(id);
   if (!p) return T.sumiu();
   const ops = dados.operacoes.filter((o) => o.itens.some((i) => i.produtoId === id)).slice(0, 10);
-  const tem = N.estoque(p), ganho = p.preco != null && p.custo != null ? p.preco - p.custo : null;
+  const tem = N.estoque(p), varia = custosDiferem(p), ganho = !varia && p.preco != null && p.custo != null ? p.preco - p.custo : null;
+  const [ganhoFaixa, prejuizo] = varia ? ganhoVariado(p) : ['', ''], validades = N.porValidade(p);
   return h`<div class="pg"><div class="ficha" style="--c:${corTipo(p.categoria)}">${botaoVolta()}<div class="des">${desenho(p)}</div>${fotos.has(id) ? h`<button type="button" class="bt ver-foto" data-ir="foto/${id}">${I.imagem}Ver foto grande</button>` : ''}</div>
   <h1>${p.nome}</h1><p>${[p.marca || 'Sem marca', p.linha, p.categoria].filter(Boolean).join(' · ')}</p>
   ${outrasOpcoes(p)}
@@ -673,12 +708,14 @@ T.produto = (id) => {
     ${numero('Preço de venda', p.preco == null ? 'Sem preço' : reais(p.preco))}
     ${numero('No estoque', pecas(tem), tem ? '' : 'zero')}
     ${guardado(p) ? numero('Livre para vender', pecas(livre(p)), livre(p) ? '' : 'zero') : ''}
-    ${numero('Quanto custou', p.custo == null ? 'Sem custo' : reais(p.custo))}
+    ${numero(varia ? 'Última compra' : 'Quanto custou', p.custo == null ? 'Sem custo' : reais(p.custo))}
+    ${ganhoFaixa}
     ${ganho == null ? '' : numero(ganho < 0 ? 'Prejuízo em cada' : 'Ganho em cada', reais(Math.abs(ganho)), ganho < 0 ? 'zero' : '')}
   </div>
+  ${prejuizo}${faltaCusto(p)}
   ${fraseRitmo(p)}
   <div class="bts" style="margin-top:18px"><button class="bt" data-a="acertar" data-id="${id}">Corrigir quantidade</button><button class="bt" data-a="tirarSemVender" data-id="${id}">Tirar sem vender</button><button class="bt" data-ir="editar/${id}">Editar produto</button><button class="bt" data-ir="parecido/${id}">Cadastrar parecido</button></div>
-  ${p.lotes.some((l) => l.validade) ? h`<h2>Validade</h2><div class="conta">${p.lotes.map((l) => { const d = l.validade ? N.diasAteVencer(l.validade) : null; return h`<div><span>${l.validade ? validadeNome(l.validade) : 'Sem validade informada'} ${d == null || d > 60 ? '' : h`<span class="marca ${d < 0 ? 'ruim' : ''}">${d < 0 ? 'Vencido' : 'Vence logo'}</span>`}</span><b>${pecas(l.qtd)}</b></div>`; })}</div>` : ''}
+  ${varia || variasCompras(p) ? porCompra(p) : validades.some((l) => l.validade) ? h`<h2>Validade</h2><div class="conta">${validades.map((l) => h`<div><span>${l.validade ? validadeNome(l.validade) : 'Sem validade informada'} ${marcaValidade(l.validade)}</span><b>${pecas(l.qtd)}</b></div>`)}</div>` : ''}
   ${deQuem(id).length ? h`<h2>Guardado para</h2>${deQuem(id).map(({ pedido: x, qtd }) => linha(`data-ir="pedido/${esc(x.id)}"`, inicial({ id: x.clienteId, nome: x.nome }), x.nome, pecas(qtd)))}` : ''}
   ${p.detalhes ? h`<h2>Detalhes para a cliente</h2><p class="linhas">${p.detalhes}</p>` : ''}
   <h2>Código de barras</h2><p>${p.codigos?.length ? p.codigos.join(', ') : 'Nenhum.'}</p>
@@ -796,8 +833,9 @@ function formProduto(p, codigo, modelo) {
     ${modelo ? '' : h`<div id="nomes">${!novo && Md.temModelo(p) ? camposDoModelo(p) : campoNome(p.nome)}</div>`}
     <div class="duas">
       ${campoF('Preço de venda', at({ name: 'preco', ...DIN, value: N.dinheiroCampo(p.preco) }))}
-      ${campoF('Quanto custou', at({ name: 'custo', ...DIN, value: N.dinheiroCampo(p.custo) }))}
+      ${campoF('Quanto custou', at({ name: 'custo', ...DIN, value: N.dinheiroCampo(p.custo), ...(custosDiferem(p) ? { 'aria-describedby': 'dicaCusto' } : {}) }))}
     </div>
+    ${custosDiferem(p) ? h`<p id="dicaCusto"><small>Quanto custou: é o custo da última compra. Os outros você corrige na página do produto.</small></p>` : ''}
     ${comQtd ? h`<div class="duas">${campoF('Quantidade', at({ name: 'qtd', type: 'number', inputmode: 'numeric', min: 0, step: 1, value: 1 }))}${campoF('Validade', at({ name: 'validade', ...VAL }), '(se tiver)')}</div>` : ''}
     ${Mc.campos(p)}
     <div class="campo-f"><label>Tipo <small>(toque ou escreva)</small><input class="caixa" name="categoria" maxlength="60" value="${p.categoria || ''}" placeholder="Ex.: Cremes"></label>
@@ -963,6 +1001,10 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     const detalhes = Md.textoLongo(v.detalhes, Md.MAX_DETALHES);
     if (detalhes) p.detalhes = detalhes; else delete p.detalhes;
     if (v.linha) p.linha = v.linha; else delete p.linha;
+    if (atual && p.custo !== (atual.custo ?? null)) {
+      p.lotes = N.mudarCusto(atual, p.custo).lotes;
+      delete p.custoDe; // posto a mao: desfazer a compra nao pode leva-lo
+    }
     if (md) p = Md.por(p, md.modelo, md.opcao);
     if (md && !atual) p.apelidos = [...new Set([...p.apelidos, ...Md.apelidosGerais(modelo, v.opcaoOrig ?? modelo.opcao)])];
     const igual = !atual && produtos().find((x) => N.semAcento(x.nome) === N.semAcento(nome) && N.semAcento(x.marca) === N.semAcento(p.marca) && N.semAcento(x.linha) === N.semAcento(p.linha));
@@ -971,7 +1013,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     const g = { produtos: [p], fotos: fotoNova === undefined ? {} : { [p.id]: fotoNova } };
     const qtd = parseInt(v.qtd) || 0;
     if (qtd > 0) {
-      const r = N.aplicar({ motivo: 'cadastro', itens: [{ produtoId: p.id, qtd, valor: p.custo, validade }] }, () => p);
+      const r = N.aplicar({ motivo: 'cadastro', itens: [{ produtoId: p.id, qtd, valor: p.custo, validade }] }, () => p, dados.operacoes);
       g.produtos = r.produtos;
       g.operacoes = [r.operacao];
     }
@@ -1451,6 +1493,19 @@ const A = {
   tutorialDeNovo: () => Tu.deNovo(),
   tutorialParar: () => { Tu.parar(); desenhar(true); avisar('Agora só explica quando você tocar no ?.'); },
   ordemClientes: ({ c }) => { ordemC = c; desenhar(true); },
+  async custoCompra(d) {
+    const p = produto(d.id), k = Number(d.k), l = N.lotesEmOrdem(p)[k];
+    if (!l) return;
+    const visto = { custo: N.custoLote(l, p), validade: l.validade, data: l.data, qtd: l.qtd };
+    const v = await folha(h`<h2>Quanto custou cada uma?</h2><p>${pecas(l.qtd)} de ${p.nome}. Vendas já feitas não mudam.</p><form autocomplete="off" novalidate><input class="caixa" name="c" ${cru(at(DIN))} value="${N.dinheiroCampo(N.custoLote(l, p))}" aria-label="Quanto custou cada uma"><div class="pilha"><button class="bt pri">Salvar</button></div></form>`,
+      (el, fim) => { $('form', el).onsubmit = (e) => { e.preventDefault(); const c = N.lerDinheiro(e.target.c.value); if (c == null) return avisar('Escreva quanto custou.'); fim(String(c)); }; });
+    if (v == null || Number(v) === visto.custo) return;
+    tentar(async () => {
+      await gravar({ produtos: [N.corrigirCompra(produto(d.id), k, Number(v), dados.operacoes, visto)] });
+      desenhar(true);
+      avisar('Custo corrigido.');
+    });
+  },
   verReservados: () => { Pd.abrirReservados(); vai('pedidos'); },
   async por(d, botao) {
     const k = kit(d.id), p = k || produto(d.id);
@@ -1569,7 +1624,7 @@ const A = {
   async faltaValor() {
     const r = N.resumo(produtos(), []), l = [...new Set([...r.semCusto, ...r.semPreco])];
     const id = await folha(h`<h2>Falta preço</h2><p>Toque no produto e preencha o que falta.</p>
-      ${l.map((p) => linha(`data-v="${esc(p.id)}"`, miniP(p), p.nome, p.custo != null ? 'Sem preço de venda' : p.preco != null ? 'Sem preço de custo' : 'Sem preço de custo e de venda'))}
+      ${l.map((p) => linha(`data-v="${esc(p.id)}"`, miniP(p), p.nome, !r.semCusto.includes(p) ? 'Sem preço de venda' : p.preco != null ? 'Sem preço de custo' : 'Sem preço de custo e de venda'))}
       <div class="pilha"><button class="bt" data-v="">Fechar</button></div>`);
     if (id) vai('editar/' + id);
   },
@@ -1740,6 +1795,7 @@ const A = {
     const mudados = new Map();
     const pegar = (id) => mudados.get(id) || produto(id);
     const juntar = (r) => { r.produtos.forEach((p) => mudados.set(p.id, p)); g.operacoes.push(r.operacao); };
+    const antesDisto = new Map(itens.map((i) => [i.produtoId, produto(i.produtoId)]));
     if (rasc.tipo === 'saida') {
       const reservado = P.reservas(pedidos()), presas = P.emFalta(itens, reservado, produto).filter((x) => reservado.get(x.produto.id));
       if (presas.length) {
@@ -1750,12 +1806,12 @@ const A = {
       if (f.length) {
         const ok = await perguntar('O estoque não bate', f.map((x) => `${x.produto.nome}: o aplicativo diz ${x.tem}, mas você está tirando ${x.qtd}.`).join(' ') + ' Se você tem as peças em mãos, pode acertar o estoque e continuar.', 'Acertar e continuar');
         if (!ok) return;
-        juntar(N.aplicar({ motivo: 'ajuste_mais', data: new Date(Date.now() - 1).toISOString(), itens: f.map((x) => ({ produtoId: x.produto.id, qtd: x.falta })) }, pegar));
+        juntar(N.aplicar({ motivo: 'ajuste_mais', data: new Date(Date.now() - 1).toISOString(), itens: f.map((x) => ({ produtoId: x.produto.id, qtd: x.falta })) }, pegar, dados.operacoes));
       }
     }
     let c = cliente(rasc.clienteId);
     if (rasc.clienteNovo) { c = { id: N.novoId(), nome: rasc.clienteNovo.nome, telefone: '', obs: '' }; g.clientes.push(c); }
-    juntar(N.aplicar({ motivo: rasc.motivo, cliente: c, itens, kits: vendidos }, pegar));
+    juntar(N.aplicar({ motivo: rasc.motivo, cliente: c, itens, kits: vendidos }, pegar, dados.operacoes));
     g.produtos = [...mudados.values()];
     const naConta = await Ct.antesDeGravar(g, c);
     if (!naConta) return;
@@ -1774,7 +1830,12 @@ const A = {
       return;
     }
     troca('produtos');
-    avisar(semDono().length && op.motivo === 'compra' ? `${nome} ${plural(semDono().length, 'produto novo ficou', 'produtos novos ficaram')} para cadastrar.` : nome + (naConta.recado || ''), 'Desfazer', () => desfazerOp(op.id));
+    const recado = semDono().length && op.motivo === 'compra' ? `${nome} ${plural(semDono().length, 'produto novo ficou', 'produtos novos ficaram')} para cadastrar.` : nome + (naConta.recado || '');
+    const contar = (extra = '') => avisar(recado + extra, 'Desfazer', () => desfazerOp(op.id));
+    // o primeiro custo do produto nao pergunta nada; a entrada ja esta salva
+    const mudou = op.motivo !== 'compra' ? [] : g.produtos.map((p) => ({ p, antes: antesDisto.get(p.id).custo, tinha: N.estoque(antesDisto.get(p.id)) }))
+      .filter(({ p, antes }) => antes != null && p.custo != null && p.custo !== antes && p.preco != null);
+    if (mudou.length) custoMudou(mudou).then(contar); else contar();
   }),
   async desfazerVenda(d) {
     const ped = opDe(d.id)?.pedidoId;
@@ -1802,7 +1863,7 @@ const A = {
     const dif = Math.max(0, parseInt(v) || 0) - tem;
     if (!dif) return;
     tentar(async () => {
-      const r = N.aplicar({ motivo: dif > 0 ? 'ajuste_mais' : 'ajuste_menos', itens: [{ produtoId: p.id, qtd: Math.abs(dif) }] }, produto);
+      const r = N.aplicar({ motivo: dif > 0 ? 'ajuste_mais' : 'ajuste_menos', itens: [{ produtoId: p.id, qtd: Math.abs(dif) }] }, produto, dados.operacoes);
       await gravar({ produtos: r.produtos, operacoes: [r.operacao] });
       desenhar(true);
       const falta = P.conflitos(pedidos(), produto).some((x) => x.id === p.id);
@@ -1857,12 +1918,37 @@ const A = {
     tentar(async () => { await restaurar(dados.config.antes); await gravar({ config: { antes: null } }); await trocouTudo(); avisar('Pronto, voltou ao que era antes.'); desenhar(); });
   },
 };
+// o que muda no ganho com o custo novo
+function fraseGanho(preco, antes, agora) {
+  const a = preco - antes, b = preco - agora;
+  if (a >= 0 && b >= 0) return `o ganho ${b < a ? 'cai' : 'sobe'} de ${reais(a)} para ${reais(b)} em cada peça nova.`;
+  if (a < 0 && b < 0) return `o prejuízo ${b < a ? 'aumenta' : 'diminui'} de ${reais(-a)} para ${reais(-b)} em cada peça nova.`;
+  return b < 0 ? `você passa a ter prejuízo de ${reais(-b)} em cada peça nova.` : `o prejuízo vira ganho de ${reais(b)} em cada peça nova.`;
+}
+// uma folha so, com um preco por produto. Devolve o que acrescentar ao aviso
+async function custoMudou(lista) {
+  const v = await folha(h`<h2>O custo mudou</h2><form autocomplete="off" novalidate>${lista.map(({ p, antes, tinha }, k) => h`<p class="depois"><b>${p.nome}</b>: antes ${reais(antes)}, agora ${reais(p.custo)}. Você vende por ${reais(p.preco)}: ${fraseGanho(p.preco, antes, p.custo)}${tinha ? ' As que já estavam aqui continuam com o custo antigo.' : ''}</p>
+    ${campoF('Preço de venda', at({ name: 'p' + k, ...DIN, value: N.dinheiroCampo(p.preco), 'aria-label': 'Preço de venda de ' + p.nome }))}`)}
+    <div class="pilha"><button class="bt pri">Salvar preço novo</button><button type="button" class="bt" data-v="">Deixar como está</button></div></form>`,
+  (el, fim) => { $('form', el).onsubmit = (e) => { e.preventDefault(); fim(lista.map((_, k) => N.lerDinheiro(e.target.elements['p' + k].value))); }; });
+  // campo vazio deixa o preco como esta
+  const novos = !v ? [] : lista.flatMap(({ p }, k) => (v[k] != null && v[k] !== p.preco && produto(p.id) ? [{ ...produto(p.id), preco: v[k] }] : []));
+  if (!novos.length) return '';
+  let salvou = '';
+  await tentar(async () => { await gravar({ produtos: novos }); desenhar(true); salvou = novos.length === 1 ? ' Preço novo salvo.' : ' Preços novos salvos.'; });
+  return salvou;
+}
 function desfazerOp(id, depois) {
   return tentar(async () => {
     const o = opDe(id), ped = dados.pedidos.get(o.pedidoId);
     // venda que veio de um pedido: o pedido volta para os reservados
-    const x = ped?.estado === 'entregue' && ped.operacaoId === id ? P.desfazerEntrega(ped, o, produto) : N.desfazer(o, produto);
-    await gravar({ produtos: x.produtos, operacoes: [x.operacao], pedidos: x.pedido ? [x.pedido] : [], clientes: Ct.aoDesfazer(o) });
+    let x;
+    try { x = ped?.estado === 'entregue' && ped.operacaoId === id ? P.desfazerEntrega(ped, o, produto) : N.desfazer(o, produto, dados.operacoes); } catch (e) {
+      if (!e.explicar) throw e;
+      folha(h`<h2>Não dá para desfazer</h2><p>${e.message}</p><div class="pilha"><button class="bt pri" data-v="">Entendi</button></div>`);
+      return;
+    }
+    await gravar({ produtos: x.produtos, operacoes: [x.operacao, ...x.ajustadas], pedidos: x.pedido ? [x.pedido] : [], clientes: Ct.aoDesfazer(o) });
     if (depois) depois(); else desenhar(true);
     avisar('Movimentação desfeita.');
   });
