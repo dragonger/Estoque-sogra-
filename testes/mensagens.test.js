@@ -65,9 +65,10 @@ test('reserva vencida: pergunta se ainda quer, menos para quem pagou ou marcou d
   }
 });
 
-test('com dia marcado nao pergunta quando fica bom, nem conta o dia', () => {
+// na 1.17 a mensagem passou a dizer o dia combinado
+test('com dia marcado nao pergunta quando fica bom', () => {
   const t = msg(ped({ dia: '2026-12-28' }));
-  assert(!t.includes('Quando fica bom') && !t.includes('28/12'), t);
+  assert(!t.includes('Quando fica bom'), t);
   assert(msg(ped({ dia: '2026-12-24' })).includes('Quando fica bom'));
 });
 
@@ -78,4 +79,12 @@ test('nome: "Dona Rosa" nao vira "Oi, Dona!"', () => {
 test('acesso da loja: o link, o prazo e o pedido de nao repassar', () => {
   assert.equal(textoAcesso('Rosa Dias', 'https://loja.teste/joana#entrar/ab'),
     'Oi, Rosa! Este é o seu link para entrar na sua conta da loja: https://loja.teste/joana#entrar/ab\nEle vale por 7 dias e só funciona uma vez. Não mande para outra pessoa.');
+});
+
+test('com dia marcado a mensagem diz o dia', () => {
+  assert(msg(ped({ dia: '2026-12-25' })).includes('Combinado para hoje.'));
+  assert(msg(ped({ dia: '2026-12-31', entrega: 'retirar' })).includes('Combinado para quinta-feira, 31/12. É só vir buscar.'));
+  assert(msg(ped({ dia: '2026-12-31', entrega: 'entregar' })).includes('Combinado para quinta-feira, 31/12. Eu entrego.'));
+  assert(!msg(ped({ dia: '2026-12-24' })).includes('Combinado'));
+  assert(!msg(ped()).includes('Combinado'));
 });

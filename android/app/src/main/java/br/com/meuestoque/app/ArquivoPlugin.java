@@ -4,10 +4,12 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.util.Base64;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -50,11 +52,17 @@ public class ArquivoPlugin extends Plugin {
                 .putExtra(Intent.EXTRA_SUBJECT, "Backup do Meu Estoque")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             i.setClipData(ClipData.newRawUri("", uri));
-            getActivity().startActivity(Intent.createChooser(i, "Guardar backup em"));
-            call.resolve();
+            // so responde quando ela volta: a pergunta "foi mesmo?" nao pode aparecer atras da lista
+            startActivityForResult(call, Intent.createChooser(i, "Guardar backup em"), "voltou");
         } catch (Exception e) {
             call.reject("compartilhar");
         }
+    }
+
+    // o resultado nao diz se ela mandou: quem responde e ela, na tela
+    @ActivityCallback
+    private void voltou(PluginCall call, ActivityResult result) {
+        if (call != null) call.resolve();
     }
 
     /** Foto pronta para a cliente. Pasta propria, para nao mexer no backup. */

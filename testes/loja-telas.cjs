@@ -45,7 +45,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
   const navegador = await chromium.launch({ executablePath: process.env.CHROME });
   const problemas = [];   // erros de console e de pagina, fora os avisos de resposta 4xx/5xx que os testes provocam
 
-  async function cena({ largura = 390, altura = 780, letra = 0 } = {}) {
+  async function cena({ largura = 390, altura = 780, letra = 0, toque = false } = {}) {
     const s = ligarServidor({ pagamento: true });
     s.publicar = async (muda = {}) => assert.equal((await s.pedir('/v1/minha/vitrine', { metodo: 'PUT', chave: true, corpo: { ...VITRINE, ...muda } })).status, 200);
     await s.publicar();
@@ -53,7 +53,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     s.pedidos = async () => (await (await s.pedir('/v1/minha/pedidos?depois=0', { chave: true })).json()).pedidos;
     s.decidir = async (id, estado, aprovadas, extra = {}) => assert.equal((await s.pedir(`/v1/minha/pedidos/${id}`, { metodo: 'PUT', chave: true, corpo: { estado, aprovadas, ...extra } })).status, 200);
 
-    const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce' });
+    const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', hasTouch: toque });
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
     if (letra) await ctx.addInitScript((n) => addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = n + 'px'; }), letra);
     const page = await ctx.newPage();
@@ -108,6 +108,8 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
   };
   const preencher = async (page, nome = 'Sandra Alves') => {
     await page.getByLabel('Seu nome').fill(nome);
+    // no segundo pedido o campo ja vem preenchido; a loja nao corta mais o que passa de 11 digitos
+    await page.getByLabel('Seu WhatsApp, com DDD').fill('');
     await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900001111');
     await page.getByRole('radio', { name: /Vou retirar/ }).check();
   };
@@ -1557,7 +1559,8 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     const h = segurar(s, `GET ${L}/conta`);
     await s.abrir(); await page.locator('#res > .grade').waitFor();
     const item = page.locator('#res > .grade .item').nth(2);
-    await item.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    // a pintura pode trocar o cartao entre achar e rolar: repete ate a rolagem pegar num cartao que esta na tela
+    await ate(() => item.evaluate((e) => { e.scrollIntoView({ block: 'center' }); return e.isConnected && document.querySelector('#tela').scrollTop > 5; }), 'rolou');
     const y = (await item.boundingBox()).y;
     h.soltar(); await page.locator('[data-onde=voce]').waitFor();
     assert.ok(Math.abs((await item.boundingBox()).y - y) < 2, `pulou ${(await item.boundingBox()).y - y}`);
@@ -1668,6 +1671,422 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
       await medir('com-conta-e-pedido', max && 460);
       await s.ctx.close();
     }
+  });
+
+  /* ---------- 1.17: telefone, aviso ao sair do campo, esqueleto e toque ---------- */
+  const ZAP = 'Seu WhatsApp, com DDD';
+  const naSacola = async (s) => { await s.abrir(); await bt(s.page, 'Pôr na sacola: Colar coração').click(); await s.abrir('dados'); };
+  /** Toque de verdade, perto do alto do alvo: se algo entrar acima no meio do toque, o dedo cai fora. */
+  const tocarNoAlto = async (page, alvo) => { await alvo.scrollIntoViewIfNeeded(); const c = await alvo.boundingBox(); await page.mouse.move(c.x + c.width / 2, c.y + 4); await page.mouse.down(); await page.waitForTimeout(60); await page.mouse.up(); };
+  const colar = (campo, texto) => campo.evaluate((e, t) => { e.focus(); e.value = t; e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); }, texto);
+
+  teste('telefone: colar ou digitar com +55 nao corta o numero', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s);
+    const zap = page.getByLabel(ZAP);
+    for (const [escrito, mostra] of [['+55 11 98888-7766', '(11) 98888-7766'], ['+55 (11) 98888-7766', '(11) 98888-7766'], ['005511988887766', '(11) 98888-7766'], ['055 11 98888-7766', '(11) 98888-7766'], ['011 98888-7766', '(11) 98888-7766'], ['+55 11 3456-7890', '(11) 3456-7890'], ['55 98765-4321', '(55) 98765-4321'], ['+55 55 98765-4321', '(55) 98765-4321']]) {
+      await colar(zap, escrito);
+      assert.equal(await zap.inputValue(), mostra, 'colado ' + escrito);
+      await zap.fill(''); await zap.fill(escrito);   // preenchimento automatico
+      assert.equal(await zap.inputValue(), mostra, 'preenchido ' + escrito);
+      await zap.fill(''); await zap.pressSequentially(escrito); await zap.blur();
+      await ate(async () => (await zap.inputValue()) === mostra, 'digitado ' + escrito);
+    }
+    // comprido demais fica como esta e e recusado, nunca cortado
+    await zap.fill(''); await zap.pressSequentially('119888877665');
+    assert.equal((await zap.inputValue()).replace(/\D/g, ''), '119888877665');
+    await zap.fill(''); await zap.pressSequentially('+55 11 98888-7766');
+    await page.getByLabel('Seu nome').fill('Lia'); await page.getByRole('radio', { name: /Vou retirar/ }).check();
+    await enviar(page).click();
+    await ve(page, 'Pedido enviado');
+    assert.equal((await s.pedidos())[0].telefone, '11988887766');
+    await s.ctx.close();
+  });
+
+  teste('aviso ao sair do campo: WhatsApp, so o escrito, some ao corrigir e o toque vale', async () => {
+    for (const [largura, altura, letra, n] of [[390, 780, 0, '390'], [320, 700, 0, '320'], [320, 700, 30, 'grande']]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      await naSacola(s);
+      const zap = page.getByLabel(ZAP), erro = page.locator('#e-zap');
+      // passou pelo campo vazio: nada
+      await zap.focus(); await zap.blur(); await page.waitForTimeout(100);
+      assert.equal(await erro.count(), 0);
+      await zap.pressSequentially('1198');
+      assert.equal(await erro.count(), 0, 'nada enquanto escreve');
+      // um toque so na opcao, logo abaixo: o aviso entra depois
+      await tocarNoAlto(page, page.locator('label.op').first());
+      assert.ok(await page.getByRole('radio', { name: /Vou retirar/ }).isChecked(), 'o toque nao se perdeu');
+      await erro.waitFor();
+      assert.equal(await erro.innerText(), 'Confira o número. Precisa do DDD e do telefone.');
+      assert.equal(await zap.getAttribute('aria-invalid'), 'true');
+      assert.equal(await zap.getAttribute('aria-describedby'), 'e-zap');
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), 'zap', 'o foco nao e puxado de volta');
+      await semSobra(page, 'aviso ' + n); await zap.scrollIntoViewIfNeeded(); await s.foto(`117-aviso-zap-${n}`);
+      await zap.focus(); await zap.press('End'); await zap.pressSequentially('888');
+      assert.equal(await erro.count(), 1, 'ainda incompleto: o aviso fica');
+      await zap.pressSequentially('7766');
+      assert.equal(await erro.count(), 0, 'corrigiu: some na hora');
+      assert.equal(await zap.getAttribute('aria-invalid'), null);
+      await s.ctx.close();
+    }
+  });
+
+  teste('aviso ao sair do campo: criar conta com um toque so', async () => {
+    const s = await cena(), { page } = s;
+    await s.abrir('entrar');
+    const zap = page.getByLabel(ZAP), criar = bt(page, 'Criar conta');
+    await zap.pressSequentially('1198');
+    // o botao fica abaixo do campo: o toque precisa valer (e conferir tudo)
+    await tocarNoAlto(page, criar);
+    await ve(page, 'Escreva seu nome.');
+    await ve(page, 'Confira o número.');
+    await page.getByLabel('Seu nome').fill('Lia');
+    assert.equal(await page.locator('#e-nome').count(), 0);
+    await zap.fill(''); await zap.pressSequentially('11900002222');
+    assert.equal(await page.locator('#e-zap').count(), 0, 'corrigiu: some tambem na tela de criar');
+    await zap.fill(''); await zap.pressSequentially('119'); await page.getByLabel('Seu nome').focus();
+    await page.locator('#e-zap').waitFor();
+    await zap.fill(''); await zap.pressSequentially('11900002222');
+    await tocarNoAlto(page, criar);
+    await page.getByRole('heading', { name: 'Minha conta' }).waitFor();
+    assert.equal((await conta(s)).telefone, '11900002222');
+    await s.ctx.close();
+  });
+
+  teste('aviso ao sair do campo: e-mail do Pix, faltou o .com e sugestao so no botao', async () => {
+    for (const [largura, altura, letra, n] of [[390, 780, 0, '390'], [320, 640, 0, '320'], [320, 700, 30, 'grande']]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      const p = await pedir(s);
+      await s.decidir(p.id, 'aprovado', [1]);
+      await s.abrir('pedido/' + p.id);
+      await bt(page, 'Pagar com Pix').click();
+      const email = page.getByLabel('Seu e-mail'), sair = () => email.blur();
+      await email.pressSequentially('cliente@gmail'); await sair();
+      await ve(page, 'Faltou o .com no final do e-mail.');
+      assert.equal(await email.getAttribute('aria-describedby'), 'e-email d-email');
+      await bt(page, 'Usar cliente@gmail.com').waitFor();
+      await email.fill('cliente@gmial.com'); await sair();
+      const usar = bt(page, 'Usar cliente@gmail.com');
+      await usar.waitFor();
+      assert.equal(await email.inputValue(), 'cliente@gmial.com', 'nunca troca sozinho');
+      assert.equal(await page.locator('#e-email').count(), 0, 'sugestao nao e erro');
+      await usar.scrollIntoViewIfNeeded(); await semSobra(page, 'sugestao ' + n); await alvos(page, 'sugestao ' + n); await s.foto(`117-email-sugestao-${n}`);
+      await usar.click();
+      assert.equal(await email.inputValue(), 'cliente@gmail.com');
+      assert.equal(await usar.count(), 0);
+      // com a sugestao na tela ou entrando, um toque em Gerar Pix gera
+      await email.fill('cliente@gmail.con');
+      await tocarNoAlto(page, bt(page, 'Gerar Pix'));
+      await page.getByRole('button', { name: 'Copiar código Pix' }).waitFor();
+      await s.ctx.close();
+    }
+  });
+
+  teste('esqueleto: ja vem na pagina, so depois de 150 ms, da tela certa e sem pulo', async () => {
+    for (const [largura, altura, letra, n] of [[390, 780, 0, '390'], [320, 640, 0, '320'], [320, 700, 30, 'grande']]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      const alto = (sel) => page.locator(sel).first().evaluate((e) => Math.round(e.getBoundingClientRect().top));
+      await naSacola(s);
+      for (const [rota, forma, antes, depois, limite] of [
+        ['', 'inicio', '.esq-grade .quadro', '.grade .item', 24],
+        ['item/p:p6', 'item', '.ficha ~ .esq-h1', '.ficha ~ h1', 24],
+        ['sacola', 'sacola', '.it', '.it', 24],
+        ['dados', 'dados', '.cp', '.cp', 8],
+        ['favoritos', 'favoritos', '.esq-h1', 'h1', 4],
+      ]) {
+        let soltar; const trava = new Promise((r) => { soltar = r; });
+        s.intercepta = async (c) => { if (c === `GET /v1/lojas/${SLUG}`) await trava; return false; };
+        await page.goto('about:blank'); await page.goto(`${BASE}/${SLUG}${rota ? '#' + rota : ''}`);
+        const esq = page.locator(`#tela [data-esq="${forma}"]`);
+        await esq.waitFor();
+        await page.waitForFunction(() => document.body.classList.contains('viva'));
+        const y = await alto(antes);
+        await semSobra(page, `esqueleto ${forma} ${n}`); await s.foto(`117-esq-${forma}-${n}`);
+        soltar(); s.intercepta = null;
+        await esq.waitFor({ state: 'detached' });
+        await page.locator(`#tela ${depois}`).first().waitFor();
+        const dif = (await alto(depois)) - y;
+        console.log(`     esqueleto ${n} ${forma}: conteudo ${dif >= 0 ? '+' : ''}${dif} px`);
+        if (n !== 'grande') assert.ok(Math.abs(dif) <= limite, `pulo de ${dif} px em ${forma} ${n}`);
+      }
+      await s.ctx.close();
+    }
+    // antes do programa chegar, a forma ja e a da tela pedida
+    const s = await cena(), { page } = s;
+    let soltar; const trava = new Promise((r) => { soltar = r; });
+    s.intercepta = async (c) => { if (c === 'GET /a/loja.js') await trava; return false; };
+    for (const [rota, forma] of [['', 'inicio'], ['item/p:p1', 'item'], ['sacola', 'sacola'], ['conta', 'conta'], ['pedido/' + 'a'.repeat(32), 'pedido']]) {
+      await page.goto('about:blank'); await page.goto(`${BASE}/${SLUG}${rota ? '#' + rota : ''}`, { waitUntil: 'commit' });
+      const esq = page.locator(`#tela [data-esq="${forma}"]`);
+      await esq.waitFor({ state: 'attached' });
+      assert.deepEqual(await esq.evaluate((e) => [getComputedStyle(e).animationName, getComputedStyle(e).animationDelay]), ['esq-vem', '0.15s'], 'sem movimento tambem espera');
+      await esq.waitFor();
+      await s.foto(`117-esq-antes-${forma}`);
+      assert.equal(await page.locator('#tela [data-esq]').count(), 1);
+      assert.equal(await page.locator('#tela [role=status]:not(.demora)').count(), 1, 'o leitor de tela ouve uma frase so');
+      assert.equal(await page.locator('#tela .osso').evaluateAll((l) => l.filter((e) => !e.closest('[aria-hidden=true]')).length), 0, 'as formas nao sao lidas');
+      assert.equal(await page.getByRole('button', { name: 'Tentar de novo' }).count(), 0, 'sem o programa o botao nao aparece');
+    }
+    soltar();
+    await s.ctx.close();
+  });
+
+  teste('esqueleto: passou de 8 s, avisa e tenta de novo sem cancelar o primeiro', async () => {
+    const s = await cena(), { page } = s;
+    let n = 0, caidos = 0, soltar; const trava = new Promise((r) => { soltar = r; });
+    page.on('requestfailed', () => { caidos++; });
+    s.intercepta = async (c) => { if (c === `GET /v1/lojas/${SLUG}` && ++n === 1) await trava; return false; };
+    await page.goto(`${BASE}/${SLUG}`);
+    const botao = page.getByRole('button', { name: 'Tentar de novo' });
+    await page.locator('#tela [data-esq]').waitFor();
+    assert.equal(await botao.count(), 0, 'antes de 8 s nao aparece');
+    await page.getByText('Está demorando. Confira a internet.').waitFor({ timeout: 11000 });
+    await alvos(page, 'demorando'); await s.foto('117-demorando');
+    await botao.click();
+    await page.locator('#res .item').first().waitFor();
+    assert.deepEqual([n, caidos], [2, 0]);
+    soltar();
+    await s.ctx.close();
+  });
+
+  teste('toque: encolhe como no app e quem espera o servidor muda na hora', async () => {
+    const s = await cena(), { page } = s;
+    const apertado = async (alvo, olhar = alvo) => {
+      await alvo.scrollIntoViewIfNeeded();
+      const c = await alvo.boundingBox();
+      await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2); await page.mouse.down();
+      const t = await olhar.evaluate((e) => getComputedStyle(e).transform);
+      await page.mouse.move(1, 1); await page.mouse.up();
+      return t;
+    };
+    await comConta(s);
+    await s.abrir(); await page.locator('#res .item').first().waitFor();
+    const escala = (n) => `matrix(${n}, 0, 0, ${n}, 0, 0)`;
+    assert.equal(await apertado(page.locator('.tipos .tipo').nth(1)), escala(0.95));
+    assert.equal(await apertado(coracao(page, 'Colar coração')), escala(0.95));
+    assert.equal(await apertado(page.locator('#res .por').first()), escala(0.95));
+    assert.equal(await apertado(page.locator('#res .item:not(.largo)>a').first()), escala(0.98));
+    await s.abrir('item/p:p2'); await bt(page, 'Pôr na sacola').click();
+    assert.equal(await apertado(bt(page, /Pôr mais um/)), escala(0.95));
+    await s.abrir('conta');
+    let soltar, trava = new Promise((r) => { soltar = r; });
+    s.intercepta = async (c) => { if (c.endsWith('/conta') && c.startsWith('GET')) await trava; return false; };
+    await page.getByLabel('Seu nome').fill('Sandra B');
+    await bt(page, 'Salvar o nome').click();
+    assert.equal(await page.locator('[data-a=salvarNome]').innerText(), 'Salvando…');
+    soltar(); await ve(page, 'Nome salvo.');
+    trava = new Promise((r) => { soltar = r; });
+    s.intercepta = async (c) => { if (c.endsWith('/conta/sair')) await trava; return false; };
+    await bt(page, 'Sair deste celular').click(); await bt(page, /^Sair$/).click();
+    assert.equal(await page.locator('[data-a=sairMesmo]').innerText(), 'Saindo…');
+    soltar(); await ve(page, 'Você saiu da conta');
+    await s.ctx.close();
+  });
+
+  /* ---------- 1.17: correcoes da revisao ---------- */
+  teste('revisao: toque de dedo nas quatro bordas de cada botao vale', async () => {
+    const s = await cena({ toque: true }), { page } = s, dedo = await s.ctx.newCDPSession(page);
+    const perdidos = [];
+    const bordas = async (nome, seletor) => {
+      const alvo = page.locator(seletor).first();
+      await alvo.waitFor();
+      await alvo.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'center' }));
+      const c = await alvo.boundingBox();
+      for (const [lado, x, y] of [['esquerda', c.x + 2, c.y + c.height / 2], ['direita', c.x + c.width - 2, c.y + c.height / 2], ['alto', c.x + c.width / 2, c.y + 2], ['baixo', c.x + c.width / 2, c.y + c.height - 2]]) {
+        // so anota quem recebeu o toque; nada na loja muda
+        await page.evaluate((q) => { window.valeu = false; window.ouvir && removeEventListener('click', window.ouvir, true); window.ouvir = (e) => { e.preventDefault(); e.stopPropagation(); window.valeu = !!e.target.closest(q); }; addEventListener('click', window.ouvir, true); }, seletor);
+        await dedo.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await page.waitForTimeout(150);
+        await dedo.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForTimeout(80);
+        if (!await page.evaluate(() => window.valeu)) perdidos.push(`${nome} ${lado}`);
+      }
+      await page.evaluate(() => removeEventListener('click', window.ouvir, true));
+    };
+    await comConta(s);
+    await s.abrir(); await page.locator('#res .item').first().waitFor();
+    await bordas('tipo', '.tipos .tipo:nth-child(2)');
+    await bordas('por', '#res .item:not(.largo) .por');
+    await bordas('botao do kit', '#res .largo .pk .bt');
+    await bordas('cartao', '#res .item:not(.largo)>a');
+    await bordas('coracao', '#res .item:not(.largo) .coracao');
+    await bordas('aviso do pedido', '.andamento .meu');
+    await bordas('ver todos', '.todos');
+    await bordas('minha conta', '.alto a');
+    await s.abrir('item/p:p2');
+    await bordas('botao do rodape', '#pe .bt.pri');
+    await bordas('volta', '.volta');
+    await bordas('favorito escrito', '.coracao.escrito');
+    await bt(page, 'Pôr na sacola').click();
+    await bordas('mais', '.passo .mais');
+    await s.abrir();
+    await bordas('barra da sacola', '.sacola-bar');
+    await s.abrir('pedidos'); await bordas('cartao do pedido', '.cart');
+    assert.deepEqual(perdidos, []);
+    await s.ctx.close();
+  });
+
+  teste('revisao: telefone apagado ou corrigido no meio nao pula o cursor', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s);
+    const zap = page.getByLabel(ZAP), como = () => zap.evaluate((e) => [e.value, e.selectionStart]);
+    const em = async (p) => { await zap.fill(''); await zap.pressSequentially('11988887766'); await zap.evaluate((e, i) => e.setSelectionRange(i, i), p); };
+    await em(12); await zap.press('Backspace');
+    assert.deepEqual(await como(), ['(11) 98888-766', 11]);
+    await zap.pressSequentially('2');
+    assert.deepEqual(await como(), ['(11) 98888-2766', 12]);
+    await em(11); await zap.press('Backspace');
+    assert.deepEqual(await como(), ['(11) 988887766', 10], 'apagar o traco');
+    await em(15); await zap.press('Backspace');
+    assert.deepEqual(await como(), ['(11) 98888-776', 14], 'apagar no fim');
+    // teclado Android compondo no meio
+    await zap.fill(''); await zap.pressSequentially('1198888776');
+    await zap.evaluate((e) => { e.setRangeText('5', 6, 6, 'end'); e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: '5' })); });
+    assert.equal((await como())[1], 7, 'composicao conta como digitacao');
+    await s.ctx.close();
+  });
+
+  teste('revisao: numero cortado ou incompleto nao segue no pedido, e +55 (011) vale', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s);
+    const zap = page.getByLabel(ZAP);
+    for (const escrito of ['+55 (011) 98888-7766', '+55 011 3456-7890']) {
+      await zap.fill(''); await colar(zap, escrito);
+      assert.match(await zap.inputValue(), /^\(11\) (98888-7766|3456-7890)$/, escrito);
+    }
+    for (const guardado_ of ['55119888877', '01198888776']) {
+      await page.evaluate(([k, v]) => { const o = JSON.parse(localStorage.getItem(k)); o.dados = { nome: 'Lia', zap: v, entrega: 'retirar', obs: '' }; localStorage.setItem(k, JSON.stringify(o)); }, [`loja:${SLUG}`, guardado_]);
+      await s.abrir('dados'); await enviar(page).click();
+      await ve(page, 'Confira o número');
+    }
+    assert.equal((await s.pedidos()).length, 0);
+    await s.ctx.close();
+  });
+
+  teste('revisao: pedido que chega depois nao empurra o que ela esta olhando', async () => {
+    const s = await cena(), { page } = s;
+    await pedir(s);
+    const h = segurar(s, `GET /v1/acompanhar/${(await s.pedidos())[0].id}`);
+    await s.abrir(); await page.locator('#res > .grade').waitFor();
+    const item = page.locator('#res > .grade .item').nth(2);
+    await ate(() => item.evaluate((e) => { e.scrollIntoView({ block: 'center' }); return e.isConnected && document.querySelector('#tela').scrollTop > 5; }), 'rolou');
+    const y = (await item.boundingBox()).y;
+    h.soltar(); await page.locator('#tela .meu').waitFor({ state: 'attached' });
+    assert.ok(Math.abs((await item.boundingBox()).y - y) < 2, `pulou ${(await item.boundingBox()).y - y}`);
+    await s.ctx.close();
+  });
+
+  teste('revisao: a tela atualiza enquanto ela escreve o e-mail e o texto nao embaralha', async () => {
+    const s = await cena(), { page } = s;
+    const p = await pedir(s);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id);
+    await bt(page, 'Pagar com Pix').click();
+    const email = page.getByLabel('Seu e-mail');
+    await email.pressSequentially('cliente');
+    await s.publicar({ sobreRetirada: 'Sábado na praça' });
+    await page.clock.runFor(21000); await ve(page, 'Sábado na praça');
+    await page.keyboard.type('@exemplo.com');
+    assert.equal(await email.inputValue(), 'cliente@exemplo.com');
+    assert.deepEqual(await email.evaluate((e) => [e.inputMode, e.autocomplete, e.getAttribute('autocapitalize')]), ['email', 'email', 'none']);
+    await s.ctx.close();
+  });
+
+  teste('revisao: sugestao de e-mail some ao gerar, e nomes estranhos nao viram sugestao', async () => {
+    const s = await cena(), { page } = s;
+    const p = await pedir(s);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id);
+    await bt(page, 'Pagar com Pix').click();
+    const email = page.getByLabel('Seu e-mail'), usar = page.locator('[data-a=usarEmail]');
+    for (const dominio of ['constructor', '__proto__', 'toString']) {
+      await email.fill('lia@' + dominio); await email.blur();
+      await ve(page, 'Faltou o .com');
+      assert.equal(await usar.count(), 0, dominio);
+    }
+    await email.fill('lia@gmail.con'); await email.blur();
+    await usar.waitFor();
+    const h = segurar(s, `POST /v1/acompanhar/${p.id}/pix`);
+    await bt(page, 'Gerar Pix').click();
+    await bt(page, 'Gerando…').waitFor();
+    assert.equal(await usar.count(), 0);
+    h.soltar(); await page.getByRole('button', { name: 'Copiar código Pix' }).waitFor();
+    await s.ctx.close();
+  });
+
+  teste('revisao: o voltar do esqueleto e lido pelo leitor de tela', async () => {
+    const s = await cena(), { page } = s;
+    let soltar; const trava = new Promise((r) => { soltar = r; });
+    s.intercepta = async (c) => { if (c === `GET /v1/lojas/${SLUG}`) await trava; return false; };
+    for (const [rota, nome] of [['sacola', 'Escolher mais'], ['dados', 'Sacola'], ['favoritos', 'Loja']]) {
+      await page.goto('about:blank'); await page.goto(`${BASE}/${SLUG}#${rota}`);
+      await page.locator(`#tela [data-esq="${rota}"]`).waitFor();
+      await link(page, nome).waitFor();
+    }
+    soltar();
+    await s.ctx.close();
+  });
+
+  teste('revisao: sem o esqueleto.js a loja abre e o Tentar de novo funciona', async () => {
+    const s = await cena(), { page } = s;
+    let n = 0;
+    s.intercepta = async (c, rota) => {
+      if (c === 'GET /a/esqueleto.js') { await rota.abort(); return true; }
+      if (c === `GET /v1/lojas/${SLUG}` && ++n === 1) { await rota.abort('internetdisconnected'); return true; }
+      return false;
+    };
+    await page.goto(`${BASE}/${SLUG}`);
+    await ve(page, 'Sem internet');
+    await bt(page, 'Tentar de novo').click();
+    await page.locator('#res .item').first().waitFor();
+    await s.ctx.close();
+  });
+
+  teste('revisao: Tentando nao fica preso em Minha conta', async () => {
+    const s = await cena(), { page } = s;
+    await comConta(s);
+    let nl = 0, nc = 0, soltar; const trava = new Promise((r) => { soltar = r; });
+    s.intercepta = async (c) => {
+      if (c === `GET /v1/lojas/${SLUG}` && ++nl === 1 || c === `GET /v1/lojas/${SLUG}/conta` && ++nc === 1) await trava;
+      return false;
+    };
+    await page.goto('about:blank'); await page.goto(`${BASE}/${SLUG}#conta`);
+    await page.getByRole('button', { name: 'Tentar de novo' }).click({ timeout: 12000 });
+    await page.getByLabel('Seu nome').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Tentando…' }).count(), 0);
+    soltar();
+    await s.ctx.close();
+  });
+
+  teste('revisao: iPhone antigo, sem AbortSignal.timeout nem Object.hasOwn, abre e compra', async () => {
+    const s = await cena(), { page } = s;
+    await s.ctx.addInitScript(() => { delete AbortSignal.timeout; delete AbortSignal.any; delete Object.hasOwn; });
+    await pedir(s);
+    assert.equal((await s.pedidos()).length, 1);
+    await s.ctx.close();
+  });
+
+  teste('revisao: iPhone antigo, sem aspect-ratio, o quadro das pecas continua quadrado', async () => {
+    const s = await cena(), { page } = s;
+    // imita o Safari 14: apaga as proporcoes do CSS e liga a reserva
+    s.intercepta = async (c, rota, passar) => {
+      if (c !== 'GET /a/loja.css') return false;
+      const r = await passar();
+      await rota.fulfill({ ...r, body: r.body.toString().replaceAll('@supports not (aspect-ratio:1)', '@supports (display:block)').replace(/([;{])aspect-ratio:[^;}]+/g, '$1') });
+      return true;
+    };
+    await s.abrir(); await page.locator('#res .item').first().waitFor();
+    for (const [q, i] of [['#res .item:not(.largo) .campo', 0], ['#res .item:not(.largo) .campo', 3]]) {
+      const c = await page.locator(q).nth(i).boundingBox();
+      assert.ok(Math.abs(c.height - c.width) < 2, `${q}: ${c.width}x${c.height}`);
+    }
+    const c = await page.locator('#res .item:not(.largo) .campo').first().boundingBox(), por = await page.locator('#res .item:not(.largo) .por').first().boundingBox();
+    assert.ok(por.y > c.y + c.height / 2 && por.y + por.height <= c.y + c.height + 1, `botao fora do quadro: ${por.y} em ${c.y}+${c.height}`);
+    await s.foto('117-sem-proporcao');
+    await s.abrir('item/p:p2');
+    const d = await page.locator('.ficha .des').boundingBox();
+    assert.ok(d.height > 150, `foto sem altura: ${d.height}`);
+    await s.ctx.close();
   });
 
   const so = process.argv[2];

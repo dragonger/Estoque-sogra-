@@ -1,6 +1,6 @@
 // A conta da cliente: opcional, sem senha. Guardar, entrar, favoritos, prateleiras e "Minha conta".
 import { I } from './icones.js';
-import { S, G, V, slug, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, quando, fone, nomeLoja, desistir, salvar, pintar, ir, dizer, semPular, sujar, manterLugar, donoGuardado, meusVisiveis } from './base.js';
+import { S, G, V, slug, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, quando, fone, foneVale, nomeLoja, desistir, salvar, pintar, ir, dizer, semPular, sujar, manterLugar, donoGuardado, meusVisiveis } from './base.js';
 import { situacao, registro, comFoto } from './pedido.js';
 import { paraVoce, comprarDeNovo, favoritas, deNovo, tipoDe, refDe, unir } from './gosto.js';
 
@@ -8,7 +8,7 @@ const URL_CONTA = `/v1/lojas/${encodeURIComponent(slug)}`;
 const MAX_FAVORITOS = 100;
 let conta = null;        // o que o servidor contou; some ao fechar a pagina
 let falhou = false, abrindo = null, leitura = null, versao = 0, fila = Promise.resolve();
-let ocupado = '', erros = {}, rascunho = null, pergunta = '', recem = '', saiu = false, naoApagou = false;
+let salvando = false, ocupado = '', erros = {}, rascunho = null, pergunta = '', recem = '', saiu = false, naoApagou = false;
 let acesso = null;       // o link de entrada: o codigo fica so aqui, nunca guardado
 let avisoSacola = null;
 
@@ -224,7 +224,17 @@ export function prateleiras(tile) {
 /** Os prazos sao os de servidor/CONTRATO.md, com as excecoes de verdade. */
 export const privacidade = () => `<p class="dica privacidade"><b>Privacidade:</b> a ${esc(V())} vê os seus pedidos. Cada pedido fica guardado por até 1 ano (com pagamento em aberto, pode ser mais). A conta é apagada depois de 1 ano sem uso. Se você apagar a conta, seu nome, gostos e favoritos somem na hora. Os pedidos saem em até 90 dias depois da última mudança neles; com pagamento em aberto ou outra conta com este número, demoram mais.</p>`;
 const zapPedir = (msg, rotulo, classe = '') => (temZap() ? botaoZap(S.loja.whatsapp, msg, rotulo, classe) : '');
-const avisoConta = () => (falhou ? `${bilhete('<b>Não deu para abrir sua conta agora.</b> A loja continua funcionando.', 'amarelo', I.alerta, ' role="alert"')}<div class="pilha acoes"><button type="button" class="bt pri cheio" data-a="reabrirConta">Tentar de novo</button><a class="bt cheio" href="#inicio">Ir para a loja</a></div>` : '<p class="nada" role="status">Abrindo sua conta…</p>');
+const avisoConta = () => (falhou ? `${bilhete('<b>Não deu para abrir sua conta agora.</b> A loja continua funcionando.', 'amarelo', I.alerta, ' role="alert"')}<div class="pilha acoes"><button type="button" class="bt pri cheio" data-a="reabrirConta">Tentar de novo</button><a class="bt cheio" href="#inicio">Ir para a loja</a></div>` : `<div class="esq" data-esq="corpo"><p class="vh" role="status">Abrindo sua conta…</p>${CORPO}${demora()}</div>`);
+const CORPO = '<div aria-hidden="true"><i class="osso esq-titulo"></i><i class="osso esq-cartao"></i><i class="osso esq-cartao"></i><i class="osso esq-botao"></i></div>';
+/** O mesmo aviso de demora dos outros esqueletos. */
+const demora = () => document.querySelector('#esq-pedido').content.querySelector('.demora').outerHTML;
+/** Demorou: pergunta de novo sem cancelar a pergunta que ja foi. */
+export function tentarContaDeNovo() { abrindo = null; falhou = false; return carregarConta(); }
+/** O aviso de um campo desta tela, posto ou tirado por quem confere os campos. */
+export function erroDoCampo(k, msg) {
+  if (erros.geral && erros.geral === erros[k] && !msg) { delete erros.geral; document.querySelector('#tela [role=alert]')?.remove(); }
+  if (msg) erros[k] = msg; else delete erros[k];
+}
 const erroDe = (k) => (erros[k] ? `<p class="erro" id="e-${k}">${erros[k]}</p>` : '');
 const invalido = (k) => (erros[k] ? ` aria-invalid="true" aria-describedby="e-${k}"` : '');
 const falha = () => (erros.geral ? bilhete(erros.geral, 'ruim', I.alerta, ' role="alert"') : '');
@@ -246,7 +256,7 @@ async function criar(onde) {
   const nome = G.dados.nome.trim(), zap = G.dados.zap;
   erros = {};
   if (!nome) erros.nome = 'Escreva seu nome.';
-  if (!/^[1-9]\d{9,10}$/.test(zap)) erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
+  if (!foneVale(zap)) erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
   if (erros.nome || erros.zap) {
     if (onde !== 'entrar') return ir('entrar');   // falta um dado: a tela de criar tem os campos
     pintar(); document.querySelector('input[aria-invalid=true]')?.focus(); return;
@@ -356,10 +366,10 @@ export function telaConta() {
     <p class="acoes"><a class="bt cheio" href="#favoritos">${I.coracao}Seus favoritos</a></p>
     ${tipos.length ? `<h2 id="h-gostos">Do que você gosta?</h2><p class="dica">O que você marcar aparece em Para você.</p><div class="ops" role="group" aria-labelledby="h-gostos">${tipos.map((t) => { const on = conta.gostos.includes(t); return `<button type="button" class="tipo${on ? ' on' : ''}" aria-pressed="${on}" data-a="gosto" data-ref="${esc(t)}">${on ? I.certo : ''}${esc(t)}</button>`; }).join('')}</div>` : ''}
     <fieldset class="cp"><legend>Como você prefere receber?</legend><div class="opcoes">${[['retirar', 'Vou retirar'], ['entregar', 'Quero receber']].map(([k, t]) => `<label class="op"><input type="radio" name="crec" value="${k}"${conta.entrega === k ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
-    <form data-form="nome" novalidate><div class="cp"><label for="cnome">Seu nome</label><input class="cx" id="cnome" autocomplete="name" maxlength="60" value="${esc(nome)}"${invalido('cnome')}>${erroDe('cnome')}</div><button type="submit" class="bt cheio junto" data-a="salvarNome">Salvar o nome</button></form>
+    <form data-form="nome" novalidate><div class="cp"><label for="cnome">Seu nome</label><input class="cx" id="cnome" autocomplete="name" maxlength="60" value="${esc(nome)}"${invalido('cnome')}>${erroDe('cnome')}</div><button type="submit" class="bt cheio junto" data-a="salvarNome"${salvando ? ' aria-disabled="true"' : ''}>${salvando ? 'Salvando…' : 'Salvar o nome'}</button></form>
     <p class="cp"><b>Seu WhatsApp</b><br>${esc(fone(conta.telefone))}</p>
     ${conta.confirmada ? '' : `<div class="outro"><p><b>Usa outro celular?</b> Peça à ${v} o seu link de entrada.</p>${zapPedir(`Oi, ${V()}! Pode me mandar o link de entrada da minha conta da loja?`, `Pedir o link à ${V()}`)}</div>`}
-    <div class="fim">${q ? `<section class="pergunta" aria-labelledby="h-perg"><h2 id="h-perg" tabindex="-1">${q[0]}</h2><p>${q[1]}</p><div class="pilha acoes"><button type="button" class="bt cheio" data-a="desistirPergunta">${q[4]}</button><button type="button" class="bt cheio perigo" data-a="${q[3]}"${ocupado ? ' aria-disabled="true"' : ''}>${q[2]}</button></div></section>`
+    <div class="fim">${q ? `<section class="pergunta" aria-labelledby="h-perg"><h2 id="h-perg" tabindex="-1">${q[0]}</h2><p>${q[1]}</p><div class="pilha acoes"><button type="button" class="bt cheio" data-a="desistirPergunta">${q[4]}</button><button type="button" class="bt cheio perigo" data-a="${q[3]}"${ocupado ? ' aria-disabled="true"' : ''}>${ocupado === 'fim' ? (pergunta === 'sair' ? 'Saindo…' : 'Apagando…') : q[2]}</button></div></section>`
     : `<div class="pilha"><button type="button" class="bt cheio" data-a="perguntar" data-ref="sair">Sair deste celular</button><button type="button" class="bt txt cheio" data-a="perguntar" data-ref="apagar">Apagar minha conta</button></div>`}</div>
     ${privacidade()}</div>` };
 }
@@ -422,10 +432,14 @@ export async function escolheuEntrega(v) {
   sujar(); pintar();
 }
 export async function salvarNome() {
-  if (!conta || ocupado) return;
+  if (!conta || ocupado || salvando) return;
   const nome = (rascunho ?? conta.nome).trim();
   if (!nome) { erros.cnome = 'Escreva seu nome.'; pintar(); document.querySelector('#cnome')?.focus(); return; }
   rascunho = nome;
+  salvando = true; pintar();
+  try { await gravarNome(nome); } finally { salvando = false; pintar(); }
+}
+async function gravarNome(nome) {
   // antes de escrever, confere se a conta do aparelho ainda e a desta tela
   const tela = conta.telefone;
   try {

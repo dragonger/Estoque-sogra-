@@ -21,8 +21,8 @@ export const texto = (v, max, obrigatorio = true) => {
   return t;
 };
 export const lista = (v, max) => { exigir(Array.isArray(v) && v.length <= max, 400, 'dados'); return v; };
-/** WhatsApp com DDD, so os digitos. */
-export const fone = (v) => { const t = String(v ?? '').replace(/\D/g, ''); exigir(/^[1-9]\d{9,10}$/.test(t), 400, 'telefone'); return t; };
+/** WhatsApp com DDD, so os digitos. Sai o 55 do pais (so se sobra numero inteiro: DDD 55 existe) e o zero antes do DDD. */
+export const fone = (v) => { const t = String(v ?? '').replace(/\D/g, '').replace(/^0+/, '').replace(/^55(?=0*[1-9]\d{9,10}$)/, '').replace(/^0+/, ''); exigir(/^[1-9]\d{9,10}$/.test(t), 400, 'telefone'); return t; };
 
 /** Em IPv6 cada casa recebe uma faixa inteira de enderecos: conta a faixa (/64), nao o endereco. */
 export function faixaDe(ip) {

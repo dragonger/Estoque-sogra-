@@ -1,4 +1,5 @@
 // Telas do Meu Estoque, no desenho Vitrine. Regras em nucleo.js e pedidos.js; telas de pedidos em telas-pedidos.js.
+import { NOVIDADES, VERSAO, novasDesde } from './novidades.js';
 import * as N from './nucleo.js';
 import { dados, abrir, gravar, foto, exportar, restaurar } from './banco.js';
 import { entender } from './ditado.js';
@@ -9,13 +10,13 @@ import { ligarPedidos, pedidos } from './telas-pedidos.js';
 import { ligarLoja } from './telas-loja.js';
 import { ligarCompras } from './telas-compras.js';
 import { ligarClientes } from './telas-clientes.js';
-import { haMaisTempo, linkZap, textoOi } from './clientes.js';
+import { achaTelefone, haMaisTempo, linkZap, numeroZap, textoOi } from './clientes.js';
 import { ligarFoto } from './telas-foto.js';
 import { ligarTeclado } from './teclado.js';
 import { ligarTipos } from './telas-tipos.js';
 import { ligarMarcas } from './telas-marcas.js';
 import { ligarContas } from './telas-contas.js';
-import { ligarCampos } from './campos.js';
+import { ligarCampos, limparErrados, recado, vigiar } from './campos.js';
 import { mesma as mesmaMarca } from './marcas.js';
 import { ritmoDe } from './reposicao.js';
 import * as Tp from './tipos.js';
@@ -83,11 +84,14 @@ function focar(m) {
   e?.focus({ preventScroll: true });
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape') Tu.aberto() ? Tu.pular() : fecharFolha?.(null); });
+// campo: o erro fica escrito embaixo dele. O resto (lista, botoes) continua no aviso de baixo
 function apontar(seletor, texto) {
-  avisar(texto);
-  const e = tela.querySelector(seletor);
+  const e = tela.querySelector(seletor), campo = e?.matches('input:not([type=checkbox]),textarea,select');
+  if (!campo) avisar(texto); else avisoEl.classList.remove('ve'); // um "Salvo." antigo desmentiria o erro
   if (!e) return;
-  tela.querySelectorAll('.errado').forEach((x) => x.classList.remove('errado'));
+  limparErrados(tela);
+  e.closest('details:not([open])')?.setAttribute('open', '');
+  if (campo) recado(e, texto, 'erro salvar');
   e.classList.add('errado');
   e.scrollIntoView({ block: 'center' });
 }
@@ -251,7 +255,7 @@ try {
   if (!g.v && g.motivo === 'uso') Object.assign(g, { motivo: '', tipo: 'saida' }); // ate a 1.5 “Uso proprio” ja vinha marcado
   rasc = { ...VAZIO(), ...g };
 } catch { /* rascunho estragado: comeca vazio */ }
-const guardarRasc = () => { localStorage.rascunho = JSON.stringify(rasc); };
+const guardarRasc = () => { if (!rasc.itens.length) delete rasc.guardar; localStorage.rascunho = JSON.stringify(rasc); };
 // devolucao de cliente devolve o preco de venda; as outras entradas valem o custo
 const valorPadrao = (p) => (['venda', 'devolucao_cliente'].includes(rasc.motivo) ? p.preco : rasc.tipo === 'entrada' ? p.custo : null) ?? null;
 const valorKit = (k) => (['venda', 'devolucao_cliente'].includes(rasc.motivo) ? N.precoKit(k, produto) : null);
@@ -419,14 +423,19 @@ function escolherProduto(titulo, comKits) {
     pinta();
   }).then((id) => (id ? produto(id) || kit(id) : null));
 }
+// pelo nome (ou o que `campos` juntar) e tambem pelo numero do telefone, com ou sem formatacao
+function clientesAchados(busca, campos) {
+  const porTexto = new Set(filtrar(clientes(), busca, campos));
+  return clientes().filter((c) => porTexto.has(c) || achaTelefone(busca, c.telefone));
+}
 // devolve { id } ou { nome } (cliente nova), ou null se ela fechou. Nao mexe na sacola
 async function pedirCliente(titulo) {
   const v = await folha(h`<h2>${titulo}</h2><input class="caixa" type="search" placeholder="Nome do cliente" aria-label="Buscar cliente"><div class="lista"></div>`, (el) => {
     const pinta = () => {
       const t = $('input', el).value.trim();
-      const l = filtrar(clientes(), t, (c) => c.nome).slice(0, 60);
+      const l = clientesAchados(t, (c) => c.nome).slice(0, 60);
       const existe = l.some((c) => N.semAcento(c.nome) === N.semAcento(t));
-      $('.lista', el).innerHTML = l.map((c) => linha(`data-v="id:${esc(c.id)}"`, inicial(c), c.nome, c.telefone || '')).join('')
+      $('.lista', el).innerHTML = l.map((c) => linha(`data-v="id:${esc(c.id)}"`, inicial(c), c.nome, P.formatarTelefone(c.telefone))).join('')
         + (t && !existe ? linha(`data-v="novo:${esc(t)}"`, h`<span class="mini inicial" style="--c:var(--cinza)">+</span>`, `Cadastrar “${t}”`, 'Cliente nova') : '')
         || '<p class="vazio">Escreva o nome para cadastrar o primeiro cliente.</p>';
     };
@@ -790,6 +799,7 @@ async function usarRepetido(c, outros) {
 const campoF = (rotulo, atr, dica) => h`<div class="campo-f"><label>${rotulo}${dica ? h` <small>${dica}</small>` : ''}<input class="caixa" ${cru(atr)}></label></div>`;
 const at = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(' ');
 // se arrumam sozinhos enquanto ela digita (campos.js)
+const TEL = { 'data-campo': 'telefone', type: 'tel', inputmode: 'tel', maxlength: 30 };
 const DIN = { 'data-campo': 'dinheiro', inputmode: 'numeric', placeholder: '0,00' };
 const VAL = { 'data-campo': 'validade', inputmode: 'numeric', maxlength: 7, placeholder: 'Ex.: 01/28' };
 const campoNome = (nome) => campoF('Nome do produto', at({ name: 'nome', maxlength: 120, value: nome || '', placeholder: 'Ex.: Creme para mãos' }));
@@ -813,6 +823,20 @@ function escolhaParecido(p) {
     <div id="parOutro" hidden>${campoNome(p.nome)}</div>`;
 }
 const chipsTipo = (certo) => h`${Ti.todos().map((c) => chip(c === certo, `data-tipo="${esc(c)}"`, c, corTipo(c)))}<button type="button" class="tipo" id="criarTipo">${I.mais}Criar tipo</button>`;
+// o que se usa pouco fica recolhido; abre sozinho se algo ali foi mudado
+const resumoMais = ({ minimo, semRepor, apelidos, detalhes }) => [semRepor ? 'Não vou repor' : minimo > 0 ? `Avisa quando sobrar ${minimo}` : 'Não avisa quando acaba',
+  apelidos && 'com apelido', detalhes && 'com detalhes'].filter(Boolean).join(' · ');
+let maisAberto = null; // como ela deixou, para continuar assim se a tela se redesenhar
+function maisOpcoes(p) {
+  const minimo = p.minimo ?? 1, apelidos = (p.apelidos || []).join(', '), detalhes = p.detalhes || '';
+  const aberto = maisAberto?.hash === location.hash ? maisAberto.aberto : minimo !== 1 || !!(p.semRepor || apelidos || detalhes);
+  return h`<details class="abre mais-op" id="maisOpcoes" ${cru(aberto ? 'open' : '')}><summary><span class="info">Mais opções<small id="resumoMais">${resumoMais({ minimo, semRepor: p.semRepor, apelidos, detalhes })}</small></span>${I.seta}</summary>
+    ${campoF('Avisar quando sobrar', at({ name: 'minimo', type: 'number', inputmode: 'numeric', min: 0, step: 1, value: minimo }), '(0 = não avisar)')}
+    <label class="marcar"><input type="checkbox" name="semRepor" ${cru(p.semRepor ? 'checked' : '')}><span class="info"><b class="t">Não vou repor</b><small>Para peça única: fica fora da lista de compras e dos avisos</small></span></label>
+    ${campoF('Apelido para falar', at({ name: 'apelidos', value: apelidos }), '(como você costuma falar)')}
+    <div class="campo-f"><label>Detalhes para a cliente<textarea class="caixa obs" name="detalhes" rows="3" maxlength="${Md.MAX_DETALHES}" placeholder="aro 16, 100 ml" aria-describedby="dicaDetalhes">${detalhes}</textarea></label>
+      <small id="dicaDetalhes">Só o que você tem certeza. A cliente lê na loja.</small></div></details>`;
+}
 function formProduto(p, codigo, modelo) {
   fotoNova = undefined;
   const novo = !p.id;
@@ -840,12 +864,7 @@ function formProduto(p, codigo, modelo) {
     ${Mc.campos(p)}
     <div class="campo-f"><label>Tipo <small>(toque ou escreva)</small><input class="caixa" name="categoria" maxlength="60" value="${p.categoria || ''}" placeholder="Ex.: Cremes"></label>
       <div class="chips" id="tiposF">${chipsTipo(p.categoria)}</div></div>
-    <details class="abre campo-f" ${cru(p.detalhes ? 'open' : '')}><summary>Detalhes para a cliente${I.seta}</summary>
-      <textarea class="caixa obs" name="detalhes" rows="3" maxlength="${Md.MAX_DETALHES}" placeholder="aro 16, 100 ml" aria-label="Detalhes para a cliente" aria-describedby="dicaDetalhes">${p.detalhes || ''}</textarea>
-      <small id="dicaDetalhes">Só o que você tem certeza. A cliente lê na loja.</small></details>
-    ${campoF('Avisar quando sobrar', at({ name: 'minimo', type: 'number', inputmode: 'numeric', min: 0, step: 1, value: p.minimo ?? 1 }), '(0 = não avisar)')}
-    <label class="marcar"><input type="checkbox" name="semRepor" ${cru(p.semRepor ? 'checked' : '')}><span class="info"><b class="t">Não vou repor</b><small>Para peça única: fica fora da lista de compras e dos avisos</small></span></label>
-    ${campoF('Apelido para falar', at({ name: 'apelidos', value: (p.apelidos || []).join(', ') }), '(como você costuma falar)')}
+    ${maisOpcoes(p)}
     ${novo ? '' : h`<button type="button" class="bt txt cheio depois" data-a="apagarProduto" data-id="${p.id}">Apagar produto</button>`}
   </form></div>`;
 }
@@ -857,6 +876,7 @@ T.parecido = (id) => {
   const p = produto(id);
   return p ? formProduto({ nome: p.nome, marca: p.marca, linha: p.linha, categoria: p.categoria, preco: p.preco, custo: p.custo, minimo: p.minimo, semRepor: p.semRepor }, '', p) : T.sumiu();
 };
+T.novo.sair = T.editar.sair = T.parecido.sair = () => { maisAberto = null; };
 T.novo.base = T.editar.base = T.parecido.base = () => h`<button type="submit" form="fp" class="bt pri cheio">Salvar produto</button>`;
 T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
   const f = $('#fp');
@@ -911,6 +931,12 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     return { modelo: m, opcao: v.opcao, junto: ja ? Md.renomear(produtos(), m.id, m.nome).filter((x) => x.id !== atual?.id) : [Md.por(outra, m, v.opcaoOrig)] };
   };
   Mc.ligarCampos(f);
+  const mais = $('#maisOpcoes');
+  mais.ontoggle = () => { if (mais.isConnected) maisAberto = { hash: location.hash, aberto: mais.open }; };
+  f.addEventListener('input', () => {
+    const e = f.elements;
+    $('#resumoMais').textContent = resumoMais({ minimo: parseInt(e.minimo.value) || 0, semRepor: e.semRepor.checked, apelidos: e.apelidos.value.trim(), detalhes: e.detalhes.value.trim() });
+  });
   // codigo lido que tem virgula dentro (QR Code) fica inteiro
   const inteiros = [...(atual?.codigos || []), rota() === 'novo' && id ? decodeURIComponent(id) : ''].filter((x) => x.includes(','));
   const lista = (t) => {
@@ -926,6 +952,21 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     aceitos.add(c);
     return true;
   };
+  vigiar(f, [
+    ['[name=validade]', (c) => (N.lerValidade(c.value) === undefined ? ERRO_VALIDADE : ''), 'erro'],
+    ['[name=preco],[name=custo]', () => {
+      const preco = N.lerDinheiro(f.elements.preco.value), custo = N.lerDinheiro(f.elements.custo.value);
+      return preco != null && custo != null && preco < custo ? 'O preço de venda está menor do que custou.' : '';
+    }, 'dica', () => f.elements.preco],
+    ['[name=nome]', (c) => (produtos().some((x) => x.id !== atual?.id && N.semAcento(x.nome) === N.semAcento(c.value.trim())) ? 'Já existe um produto com este nome.' : ''), 'dica'],
+    ['[name=codigos]', (c) => {
+      for (const cod of lista(c.value).map(N.normalizarCodigo)) {
+        const outro = !aceitos.has(cod) && comCodigo(cod).find((x) => x.id !== atual?.id);
+        if (outro) return `O código ${cod} já é de “${outro.nome}”.`;
+      }
+      return '';
+    }, 'dica'],
+  ]);
   $('#lerCod').onclick = async () => {
     const c = await lerCodigo();
     if (!c || !f.isConnected) return;
@@ -1007,6 +1048,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     }
     if (md) p = Md.por(p, md.modelo, md.opcao);
     if (md && !atual) p.apelidos = [...new Set([...p.apelidos, ...Md.apelidosGerais(modelo, v.opcaoOrig ?? modelo.opcao)])];
+    maisAberto = null;
     const igual = !atual && produtos().find((x) => N.semAcento(x.nome) === N.semAcento(nome) && N.semAcento(x.marca) === N.semAcento(p.marca) && N.semAcento(x.linha) === N.semAcento(p.linha));
     if (igual && !(await perguntar('Já existe um produto assim', `“${igual.nome}” já está cadastrado. Quer criar outro mesmo assim?`, 'Criar outro'))) return;
     if (fotoNova !== undefined) p.temFoto = !!fotoNova;
@@ -1277,6 +1319,7 @@ T.movimento.base = () => {
   const total = h`<div class="total"><span>Total</span><strong id="total">${reais(totalRasc())}</strong></div>`;
   if (rasc.tipo === 'entrada') return h`${total}<button class="bt pri cheio" data-a="confirmar">Confirmar entrada</button>`;
   if (tirando) return h`<button class="bt pri cheio" data-a="confirmar">Tirar ${pecas(contar())}</button>`;
+  if (rasc.guardar) return h`${total}<button class="bt pri cheio" data-a="guardarPedido">Guardar para depois</button><button class="bt txt cheio" data-a="foiVenda">É uma venda</button>`;
   return h`${total}<div class="bts"><button class="bt" data-a="guardarPedido">Guardar para depois</button><button class="bt pri" data-a="confirmar">Concluir venda</button></div>`;
 };
 T.movimento.depois = () => {
@@ -1297,8 +1340,12 @@ T.movimento.depois = () => {
       i.validade = v ?? null; i.validadeTexto = v === undefined ? c.value : undefined;
       guardarRasc();
     };
-    c.onchange = () => { if (N.lerValidade(c.value) === undefined) { c.classList.add('errado'); avisar(ERRO_VALIDADE); } };
+    c.onchange = () => { if (N.lerValidade(c.value) === undefined) c.classList.add('errado'); };
   }
+  const pg = tela.querySelector('.pg');
+  if (pg) vigiar(pg, [['.ival', (c) => (N.lerValidade(c.value) === undefined ? ERRO_VALIDADE : ''), 'erro']]);
+  // o + redesenha a tela: o recado da validade errada volta junto
+  for (const c of tela.querySelectorAll('.ival')) if (N.lerValidade(c.value) === undefined && c !== document.activeElement) recado(c, ERRO_VALIDADE);
 };
 
 // ---------- venda concluida ----------
@@ -1359,7 +1406,7 @@ let filtroC = '', ordemC = 'total';
 const comprasDeTodos = () => new Map(N.painel(produtos(), clientes(), dados.operacoes, { tipo: 'tudo' }).clientes.map((c) => [c.id, c]));
 function listaClientes() {
   const compras = comprasDeTodos(), devem = Ct.naListaDeClientes();
-  const tempo = ordemC === 'tempo', achados = filtrar(clientes(), filtroC, (c) => c.nome + ' ' + (c.telefone || ''));
+  const tempo = ordemC === 'tempo', achados = clientesAchados(filtroC, (c) => c.nome + ' ' + (c.telefone || ''));
   const l = tempo ? haMaisTempo(achados, compras) : achados.sort((a, b) => (compras.get(b.id)?.total || 0) - (compras.get(a.id)?.total || 0));
   if (!l.length) return h`<p class="vazio">${dados.clientes.size ? 'Nenhum cliente encontrado.' : 'Nenhum cliente ainda.'}</p>`;
   return h`${l.map((c) => { const x = compras.get(c.id); return linha(`data-ir="cliente/${esc(c.id)}"`, inicial(c), c.nome, !x?.ultima ? 'Nenhuma compra ainda' : tempo ? `Última compra anotada em ${diaCurto(x.ultima)}` : `Já comprou ${reais(x.total)} · última ${diaCurto(x.ultima)}`, I.seta, devem.get(c.id) || ''); })}`;
@@ -1378,10 +1425,10 @@ T.cliente = (id) => {
   const ops = dados.operacoes.filter((o) => o.clienteId === id);
   const x = comprasDeTodos().get(id);
   return h`<div class="pg"><div class="topo">${botaoVolta()}</div>${h`<span class="mini inicial pessoa" style="--c:${CORES[soma(c.id) % CORES.length]};display:grid" aria-hidden="true">${c.nome.trim().charAt(0).toUpperCase()}</span>`}<h1>${c.nome}</h1>
-  ${c.telefone ? h`<p>${c.telefone}${P.chaveTelefone(c.telefone) ? '' : h`<br><small>Para chamar no WhatsApp, edite e ponha o telefone com DDD.</small>`}</p>` : ''}${c.obs ? h`<p>${c.obs}</p>` : ''}
+  ${c.telefone ? h`<p>${P.formatarTelefone(c.telefone)}${numeroZap(c.telefone) ? '' : h`<br><small>Para chamar no WhatsApp, edite e ponha o telefone com DDD.</small>`}</p>` : ''}${c.obs ? h`<p>${c.obs}</p>` : ''}
   <div class="numeros">${numero('Já comprou', reais(x?.total || 0))}${numero('Compras', x?.compras || 0)}</div>
   ${Ct.ficha(c)}
-  <div class="bts depois">${P.chaveTelefone(c.telefone) ? h`<a class="bt chamarZap" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
+  <div class="bts depois">${numeroZap(c.telefone) ? h`<a class="bt chamarZap" target="_blank" rel="noopener" href="${linkZap(c.telefone, textoOi(c.nome, Lj.linkDaLoja()))}">${I.zap}Chamar no WhatsApp</a>` : ''}<button class="bt" data-ir="clienteEditar/${id}">Editar cliente</button></div>
   ${Lj.botaoAcesso(c.telefone, c.nome)}
   ${Pd.doCliente(id)}
   <h2>Compras</h2>${ops.length ? ops.map((o) => linhaOp(o, false, true)) : h`<p class="vazio">Nenhuma compra ainda.</p>`}</div>`;
@@ -1393,20 +1440,21 @@ T.clienteEditar = (id) => {
   if (!c) return T.sumiu();
   return h`<div class="pg">${topo(c.id ? 'Editar cliente' : 'Nova cliente')}<form id="fc" autocomplete="off" novalidate>
   ${campoF('Nome', at({ name: 'nome', maxlength: 80, value: c.nome || '' }))}
-  ${campoF('Telefone', at({ name: 'telefone', type: 'tel', maxlength: 30, value: c.telefone || '' }))}
+  ${campoF('Telefone', at({ name: 'telefone', ...TEL, value: P.formatarTelefone(c.telefone) }))}
   <div class="campo-f"><label>Observação<textarea class="caixa obs" name="obs" maxlength="500">${c.obs || ''}</textarea></label></div>
   ${c.id ? h`<button type="button" class="bt txt cheio depois" data-a="apagarCliente" data-id="${c.id}">Apagar cliente</button>` : ''}</form></div>`;
 };
 T.clienteEditar.base = (id) => (id === 'novo' || cliente(id) ? h`<button type="submit" form="fc" class="bt pri cheio">Salvar</button>` : '');
 T.clienteEditar.depois = (id) => {
   const f = $('#fc');
+  if (f) vigiar(f, [['[name=telefone]', (c) => P.dicaTelefone(c.value), 'dica']]);
   if (f) f.onsubmit = (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f));
     const nome = v.nome.trim();
     if (!nome) return apontar('[name=nome]', 'Escreva o nome do cliente.');
     const velho = cliente(id);
-    const c = { ...velho, id: velho?.id || N.novoId(), nome, telefone: v.telefone.trim(), obs: v.obs.trim() };
+    const c = { ...velho, id: velho?.id || N.novoId(), nome, telefone: P.formatarTelefone(v.telefone), obs: v.obs.trim() };
     tentar(async () => { await gravar({ clientes: [c] }); avisar('Cliente salvo.'); velho ? voltar() : troca('cliente/' + c.id); });
   };
 };
@@ -1435,7 +1483,10 @@ T.mais = () => h`<div class="pg">${topo('Backup e ajuda')}
   <p><small>Escanear, buscar, escrever a frase e salvar funcionam sem internet.</small></p>
   <h2>Como usar o aplicativo</h2>
   <p>O botão ? de cada tela explica o que ela faz. ${Tu.ligado() ? 'As explicações também aparecem sozinhas na primeira vez em cada tela.' : ''}</p>
-  <div class="pilha" id="tutorialAjuda"><button class="bt" data-a="tutorialDeNovo">Ver o tutorial de novo</button>${Tu.ligado() ? h`<button class="bt txt" data-a="tutorialParar">Não explicar sozinho</button>` : ''}</div></div>`;
+  <div class="pilha" id="tutorialAjuda"><button class="bt" data-a="tutorialDeNovo">Ver o tutorial de novo</button>${Tu.ligado() ? h`<button class="bt txt" data-a="tutorialParar">Não explicar sozinho</button>` : ''}</div>
+  <h2>Versão do aplicativo</h2>
+  <p>Meu Estoque ${VERSAO}</p>
+  <div class="pilha"><button class="bt" data-a="novidades">Ver as novidades</button></div></div>`;
 T.mais.depois = () => {
   $('#arqB').onchange = async (e) => {
     const a = e.target.files[0];
@@ -1457,6 +1508,23 @@ T.mais.depois = () => {
 async function trocouTudo() { await carregarFotos(); rasc = VAZIO(); guardarRasc(); }
 
 // ---------- acoes ----------
+// espera ela voltar do "compartilhar": pela resposta do Android, ou pela tela que reapareceu sem resposta
+let backupFora = null;
+function voltaDoBackup(mandar) {
+  return new Promise((ok, erro) => {
+    const inicio = Date.now();
+    let saiu = false, acabou = false, relogio;
+    const fim = (f, v) => { if (acabou) return; acabou = true; clearTimeout(relogio); document.removeEventListener('visibilitychange', olhar); backupFora = null; f(v); };
+    const olhar = () => {
+      clearTimeout(relogio);
+      if (document.visibilityState === 'hidden') saiu = true;
+      else if (saiu) relogio = setTimeout(() => fim(ok), 2000);
+    };
+    document.addEventListener('visibilitychange', olhar);
+    backupFora = () => { if (Date.now() - inicio > 2000) fim(ok); }; // dois toques seguidos nao contam
+    mandar().then(() => fim(ok), (e) => fim(erro, e));
+  });
+}
 let ocupado = false;
 async function tentar(f) {
   if (ocupado) return;
@@ -1638,7 +1706,7 @@ const A = {
   },
   filtroH: (d) => { filtroH = d.c; limiteH = 50; desenhar(true); },
   maisH: () => { limiteH += 50; desenhar(true); },
-  tipo: (d) => { rasc.perguntarTipo = false; mudarMotivo(d.t); desenhar(true); scrollTo(0, 0); },
+  tipo: (d) => { rasc.perguntarTipo = false; delete rasc.guardar; mudarMotivo(d.t); desenhar(true); scrollTo(0, 0); },
   quem(d) {
     if (rasc.clienteId === d.id) rasc.clienteId = null;
     else rasc.clienteId = d.id;
@@ -1776,11 +1844,15 @@ const A = {
         produtoId: i.produto?.id || null, qtd: i.qtd, valor: i.valor ?? (i.produto ? valorPadrao(i.produto) : null), valorDito: i.valor != null, validade: null,
         frase: i.produto ? null : i.nome, opcoes: i.produto ? null : i.opcoes.map((p) => p.id),
       }));
+    rasc.guardar = r.guardar;
     separarNaCompra();
     guardarRasc();
     fraseAtual = '';
     troca('movimento');
+    // "separa um creme": vai direto para Guardar pedido; se falta dizer o produto, fica na sacola
+    if (r.guardar && rasc.itens.every((i) => i.kitId || produto(i.produtoId))) vai('guardar');
   },
+  foiVenda: () => { delete rasc.guardar; guardarRasc(); desenhar(true); },
   confirmar: () => tentar(async () => {
     if (rasc.perguntarTipo) return apontar('.escolha', 'Escolha se é entrada ou saída.');
     const semValidade = [...tela.querySelectorAll('.ival')].find((c) => N.lerValidade(c.value) === undefined);
@@ -1905,14 +1977,22 @@ const A = {
     if (!(await perguntar('Apagar este cliente?', 'As vendas feitas continuam no histórico.', 'Apagar', 'Voltar', 'perigo'))) return;
     tentar(async () => { await gravar({ apagarClientes: [d.id] }); if (rasc.clienteId === d.id) rasc.clienteId = null; guardarRasc(); avisar('Cliente apagado.'); troca('clientes'); });
   },
-  backup: () => tentar(async () => {
-    const b = await exportar();
-    const d = new Date();
-    const dia = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
-    await nativo.guardarArquivo(`meu-estoque-${dia}.json`, JSON.stringify(b));
-    await gravar({ config: { ultimoBackup: d.toISOString() } });
-    desenhar(true);
-  }),
+  async backup() {
+    if (backupFora) return backupFora(); // ela esta vendo o botao: a lista de aplicativos ja fechou
+    const d = new Date(), anotar = () => tentar(async () => { await gravar({ config: { ultimoBackup: d.toISOString() } }); desenhar(true); });
+    let mandar;
+    await tentar(async () => {
+      const dia = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
+      mandar = await nativo.guardarArquivo(`meu-estoque-${dia}.json`, JSON.stringify(await exportar()));
+    });
+    if (mandar === false) return anotar(); // no navegador o arquivo ja foi baixado
+    if (!mandar) return;
+    // fora do tentar(): se o Android nunca responder, o resto do aplicativo continua salvando
+    try { await voltaDoBackup(mandar); } catch (e) { console.error(e); return avisar(e.message || 'Algo deu errado. Nada foi salvo.'); }
+    // abrir o "compartilhar" nao quer dizer que ela mandou: so ela sabe
+    if (await perguntar('O arquivo foi mesmo para o Drive ou WhatsApp?', 'Se não foi, o aplicativo continua lembrando você.', 'Sim, mandei', 'Não mandei')) await anotar();
+  },
+  novidades: () => { folhaNovidades(NOVIDADES, 'O que mudou'); },
   async desfazerRestauro() {
     if (!(await perguntar('Voltar ao que era antes?', 'Os dados de antes da recuperação voltam, e os de agora serão trocados.', 'Voltar ao que era'))) return;
     tentar(async () => { await restaurar(dados.config.antes); await gravar({ config: { antes: null } }); await trocouTudo(); avisar('Pronto, voltou ao que era antes.'); desenhar(); });
@@ -2001,6 +2081,18 @@ function nomeTela() {
 }
 const Tu = ligarTutorial({ $, tela, barra, avisoEl, h, folha, avisar, temFolha: () => !!fecharFolha, ocupado: () => ocupado, focar, marcaDoFoco, nomeTela, vai, troca, semAnimar });
 
+// ---------- novidades da versao ----------
+const folhaNovidades = (lista, titulo) => folha(h`<h2>${titulo}</h2>${lista.map((n) => h`${lista.length > 1 ? h`<h3>Versão ${n.versao}</h3>` : ''}<ul class="novidades">${n.itens.map(([nome, texto]) => h`<li><b>${nome}</b><span>${texto}</span></li>`)}</ul>`)}<div class="pilha"><button class="bt pri" data-v="">Entendi</button></div>`);
+// uma vez depois de atualizar. App vazio e instalacao nova: nada mudou para ela
+async function mostrarNovidades() {
+  const viu = () => { try { localStorage.novidades = VERSAO; } catch { /* sem espaco: mostra de novo */ } };
+  if (!dados.produtos.size && !dados.clientes.size && !dados.operacoes.length) return viu();
+  const lista = novasDesde(localStorage.novidades);
+  if (!lista.length || fecharFolha || !TELAS_BASE.includes(rota())) return; // no meio de um cadastro, fica para a proxima vez
+  await folhaNovidades(lista, `Novidades da versão ${VERSAO}`);
+  viu();
+}
+
 // ---------- desenho ----------
 const ABAS = [['inicio', I.sacola, 'Vender'], ['pedidos', I.recibo, 'Pedidos'], ['produtos', I.caixas, 'Produtos'], ['clientes', I.gente, 'Clientes'], ['vendas', I.barras, 'Resultado']];
 const ABA_DE = { pedidos: 'pedidos', pedido: 'pedidos', escolher: 'pedidos', guardar: 'inicio', inicio: 'inicio', avisos: 'inicio', ditar: 'inicio', produtos: 'produtos', produto: 'produtos', novo: 'produtos', editar: 'produtos', parecido: 'produtos', marcas: 'produtos', marca: 'produtos', foto: 'produtos', compras: 'produtos', tipos: 'produtos', kit: 'produtos', kitEditar: 'produtos', loja: 'pedidos', clientes: 'clientes', receber: 'clientes', repor: 'clientes', cliente: 'clientes', clienteEditar: 'clientes', vendas: 'vendas', historico: 'vendas', mais: 'vendas', copia: 'vendas' };
@@ -2079,6 +2171,7 @@ document.addEventListener('click', (e) => {
 
 abrir().then(carregarFotos).then(() => {
   desenhar();
+  mostrarNovidades();
   Ct.iniciar();
   ligarSincronia({ aoMudar: chegou, aoEstado: () => Lj.atualizarSituacao() });
   ligarCopia(() => Cq.mudou());

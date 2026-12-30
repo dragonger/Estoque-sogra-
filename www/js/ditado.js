@@ -51,6 +51,7 @@ export function parecidas(a, b) {
   return s >= 0.7 ? s : 0;
 }
 
+const palavrasCruas = (t) => semAcento(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
 const palavras = (t) => semAcento(t).replace(/[^a-z0-9]+/g, ' ').split(' ').filter((p) => p && !VAZIAS.has(p));
 
 const melhorPar = (t, lista) => lista.reduce((m, p) => Math.max(m, parecidas(t, p)), 0);
@@ -243,7 +244,14 @@ export function entender(frase, produtos, clientes = []) {
     .replace(/[;:!?]|\.(?!\d)/g, ' , ').replace(/(\d)(ml|gr?|mg|kg|fps)\b/g, '$1 $2').replace(/\s+/g, ' ').trim();
   t = t.replace(/(\d)\.(\d)/g, '$1.$2');
 
-  let motivo = INTENCOES.find(([re]) => re.test(t))?.[1] || null;
+  // "separa um creme para a Maria" e pedido para guardar, nao venda
+  const pedeGuardar = t.match(/^[\s,]*(?:(?:oi|por favor)[\s,]+)*(?:separa|separar|separe|reserva|reservar|reserve|guarda|guardar|guarde)\b(?!-)/);
+  // menos quando e o nome do produto: "guarda joias", "reserva especial"
+  const inicio = pedeGuardar && palavrasCruas(t.slice(pedeGuardar[0].match(/[a-z]+$/).index)).slice(0, 2).join(' ');
+  const antesDeGuardar = inicio && produtos.some((p) => [p.nome, p.apelido].some((n) => n && `${palavrasCruas(n).join(' ')} `.startsWith(`${inicio} `) && inicio.includes(' '))) ? null : pedeGuardar;
+  if (antesDeGuardar) t = t.slice(antesDeGuardar[0].length).trim();
+
+  let motivo = antesDeGuardar ? 'venda' : INTENCOES.find(([re]) => re.test(t))?.[1] || null;
   const { t: semPreco, precos } = tirarPrecos(t);
   t = semPreco;
 
@@ -280,5 +288,5 @@ export function entender(frase, produtos, clientes = []) {
   if (!motivo && cli) motivo = 'venda';
   if (motivo === 'saida') motivo = 'venda';
   const tipo = !motivo ? null : ['compra', 'devolucao_cliente'].includes(motivo) ? 'entrada' : 'saida';
-  return { tipo, motivo, cliente: cli, itens };
+  return { tipo, motivo, cliente: cli, itens, ...(antesDeGuardar ? { guardar: true } : {}) };
 }

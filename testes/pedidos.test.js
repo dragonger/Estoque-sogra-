@@ -237,3 +237,77 @@ test('pediram e nao tinha: tirar item com sobra nao conta; vencido nao vale; apa
   c.k.clear(); c.m.delete('v');
   assert.deepEqual(P.pecasQueFaltaram(v, [0, 0], c, HOJE), []);
 });
+
+test('telefone em qualquer formato vira (11) 98765-4321; o 55 so sai de numero completo', () => {
+  for (const t of ['11987654321', '11 98765-4321', '(11) 98765-4321', '+55 11 98765-4321', '+55 (11) 98765-4321', '(+55) 11 98765 4321', '0055 11 98765-4321', '055 11 98765-4321', '5511987654321', '011 98765-4321', ' 11.98765.4321 ']) {
+    assert.equal(P.formatarTelefone(t), '(11) 98765-4321', t);
+  }
+  assert.equal(P.formatarTelefone('+55 11 3456-7890'), '(11) 3456-7890');
+  assert.equal(P.formatarTelefone('55 98765-4321'), '(55) 98765-4321'); // DDD 55 existe
+  assert.equal(P.formatarTelefone('55 3221-4321'), '(55) 3221-4321');
+  assert.equal(P.formatarTelefone('+55 55 98765-4321'), '(55) 98765-4321');
+  assert.equal(P.telefoneInteiro('55 1198765-43210'), '55119876543210'); // nao e numero inteiro: nao corta
+});
+
+test('o que nao e telefone brasileiro fica como ela escreveu', () => {
+  for (const t of ['ramal 12', 'falar com a filha', '3456-7890', '98765-4321', '+1 212 555 0100', '00 1 212 555 0100', '1 212 555 0100', '11 98765-4321 ou 3456-7890', '+55 11 9876', '11 3456-7890 / 11 98765-4321', '']) {
+    assert.equal(P.formatarTelefone(t), t, t);
+  }
+});
+
+test('digitando, nao formata antes de o numero estar inteiro', () => {
+  assert.equal(P.formatarDigitando('1198765432'), '1198765432'); // falta um numero do celular
+  assert.equal(P.formatarDigitando('11987654321'), '(11) 98765-4321');
+  assert.equal(P.formatarDigitando('1134567890'), '1134567890'); // fixo: so ao sair do campo
+  assert.equal(P.formatarDigitando('+551198765432'), '+551198765432');
+});
+
+test('a chave do pedido antigo nao muda com o telefone formatado', () => {
+  for (const t of ['(11) 98765-4321', '+55 11 98765-4321', '11 8765-4321', '1187654321']) {
+    assert.equal(P.chaveTelefone(t), '1187654321', t);
+    assert.equal(P.chaveTelefone(P.formatarTelefone(t)), '1187654321', t);
+  }
+});
+
+test('dica de telefone: so para numero daqui que o WhatsApp nao abre', () => {
+  const falta = 'Falta o DDD: sem ele o WhatsApp não abre.';
+  assert.equal(P.dicaTelefone('98765-4321'), falta);
+  assert.equal(P.dicaTelefone('3456-7890'), falta);
+  for (const t of ['11 98765-432', '123', '119876543210000']) assert.match(P.dicaTelefone(t), /Confira o número/, t);
+  for (const t of ['', '(11) 98765-4321', '+55 11 3456-7890', '55 98765-4321', 'falar com a filha', 'ramal 12', '+1 212 555 0100', '00 351 912 345 678']) assert.equal(P.dicaTelefone(t), '', t);
+});
+
+// como no app: digita letra a letra e sai do campo
+const digitado = (t) => { let c = ''; for (const k of t) c = P.formatarDigitando(c + k); return P.formatarTelefone(c); };
+
+test('nada do que ela digita no telefone some', () => {
+  for (const t of ['11 3456-7890 11 98765-4321', '3456-7890 3456-7891', '3456-7890 12', '98765-4321 12', '11 3456-7890 ramal 12', '11 98765-4321 (Rosa)', '11 98765-4321 - filha',
+    '44 20 7946 0958', '015 21 98765-4321', '01521987654321', '442079460958']) assert.equal(digitado(t), t, t);
+  for (const resto of [' (Rosa)', ' ramal 12', ' 11 3456-7890']) assert.equal(digitado('11987654321' + resto), '(11) 98765-4321' + resto);
+  for (const t of ['5521987654321', '5591987654321', '005591987654321', '+5511987654321']) assert.match(digitado(t), /^\(\d\d\) 98765-4321$/, t);
+  assert.equal(digitado('55987654321'), '(55) 98765-4321');
+});
+
+test('o 55 de quem ja esta escrito (55) e DDD: um numero a mais nao vira outro', () => {
+  for (const t of ['(55) 99234-56789', '55 99234-56789']) {
+    assert.equal(P.formatarTelefone(t), t);
+    assert.equal(P.telefoneInteiro(t), '55992345' + '6789');
+    assert.equal(P.chaveTelefone(t), null);
+  }
+});
+
+test('+55 sem DDD e tratado como sem DDD', () => {
+  for (const t of ['+55 98765-4321', '+55 3456-7890', '0055 98765-4321']) {
+    assert.equal(P.formatarTelefone(t), t, t);
+    assert.equal(P.chaveTelefone(t), null, t);
+    assert.equal(P.dicaTelefone(t), 'Falta o DDD: sem ele o WhatsApp não abre.', t);
+  }
+});
+
+test('+55 com zero antes do DDD', () => {
+  for (const t of ['+55 (011) 98888-7766', '0055 011 98888-7766', '55 011 98888-7766', '55011988887766']) {
+    assert.equal(P.telefoneInteiro(t), '11988887766', t);
+    assert.equal(P.formatarTelefone(t), '(11) 98888-7766', t);
+  }
+  assert.equal(P.telefoneInteiro('55 98765-4321'), '55987654321');
+});

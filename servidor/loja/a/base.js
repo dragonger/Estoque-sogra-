@@ -8,6 +8,14 @@ export const R = (c) => ((Number(c) || 0) / 100).toLocaleString('pt-BR', { style
 export const ID_PEDIDO = /^[0-9a-f]{32}$/;
 export const MAX = 20;
 
+/** So os digitos, sem o 55 do pais (se sobra numero inteiro: DDD 55 existe) e sem o zero antes do DDD. */
+export const digitosFone = (t) => String(t ?? '').replace(/\D/g, '').replace(/^0+/, '').replace(/^55(?=0*[1-9]{2}(9\d{8}|[2-5]\d{7})$)/, '').replace(/^0+/, '');
+// celular (9 e mais 8) ou fixo (2 a 5 e mais 7). Numero cortado nao passa
+export const foneVale = (n) => /^[1-9]{2}(9\d{8}|[2-5]\d{7})$/.test(n);
+
+/** Object.hasOwn nao existe em iPhone antigo. */
+export const tem = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
 const texto = (v) => (typeof v === 'string' ? v : '');
 const inteiro = (v, padrao = 0) => (Number.isInteger(v) ? v : padrao);
 const lista = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
@@ -16,10 +24,15 @@ export { texto, inteiro, lista };
 /* ---------- servidor ---------- */
 export async function api(caminho, corpo, metodo, parar) {
   let r, v = null;
+  // AbortSignal.timeout so existe do Safari 16 em diante
+  const corte = new AbortController(), cortar = () => corte.abort(), prazo = setTimeout(cortar, 20000);
+  if (parar?.aborted) cortar(); else parar?.addEventListener('abort', cortar);
   try {
-    r = await fetch(caminho, { method: metodo || (corpo ? 'POST' : 'GET'), headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store', signal: parar || AbortSignal.timeout(20000) });
-  } catch { throw { codigo: 'rede' }; }
-  try { v = await r.json(); } catch { /* resposta sem JSON vira erro do servidor */ }
+    try {
+    r = await fetch(caminho, { method: metodo || (corpo ? 'POST' : 'GET'), headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store', signal: corte.signal });
+    } catch { throw { codigo: 'rede' }; }
+    try { v = await r.json(); } catch { /* resposta sem JSON vira erro do servidor */ }
+  } finally { clearTimeout(prazo); parar?.removeEventListener('abort', cortar); }
   if (!r.ok || !v || typeof v !== 'object') throw { status: r.status, codigo: texto(v?.erro) || 'servidor', da: v?.da };
   return v;
 }
@@ -37,7 +50,7 @@ function limpo(g) {
   return {
     sacola: lista(o.sacola).filter((l) => (l.t === 'p' || l.t === 'k') && typeof l.id === 'string' && l.id && inteiro(l.qtd) > 0).slice(0, 40)
       .map((l) => ({ t: l.t, id: l.id, qtd: Math.min(l.qtd, MAX), preco: inteiro(l.preco), nome: texto(l.nome), tipo: texto(l.tipo), desenho: texto(l.desenho) })),
-    dados: { nome: texto(d.nome), zap: texto(d.zap).replace(/\D/g, '').slice(0, 11), entrega: ['retirar', 'entregar'].includes(d.entrega) ? d.entrega : '', obs: texto(d.obs).slice(0, 300) },
+    dados: { nome: texto(d.nome), zap: digitosFone(texto(d.zap)).slice(0, 20), entrega: ['retirar', 'entregar'].includes(d.entrega) ? d.entrega : '', obs: texto(d.obs).slice(0, 300) },
     meus: lista(o.meus).map(pedido).filter(Boolean).slice(0, 30),
     chave: ID_PEDIDO.test(o.chave) ? o.chave : '',
     assinatura: texto(o.assinatura),
@@ -75,7 +88,7 @@ export const eChaveDaLoja = (k) => k === CHAVE;
 const CAMPO = { Perfumes: 'var(--ceu)', Cremes: 'var(--agua)', Maquiagem: 'var(--coral)', Semijoias: 'var(--gema)', Joias: 'var(--cobalto)', Kits: 'var(--pistache)' };
 const CORES = ['var(--ceu)', 'var(--gema)', 'var(--agua)', 'var(--coral)', 'var(--pistache)'];
 const soma = (t) => [...String(t)].reduce((s, c) => s + c.charCodeAt(0), 0);
-export const corTipo = (t) => (Object.hasOwn(CAMPO, t) ? CAMPO[t] : t ? CORES[soma(t) % CORES.length] : 'var(--pistache)');
+export const corTipo = (t) => (tem(CAMPO, t) ? CAMPO[t] : t ? CORES[soma(t) % CORES.length] : 'var(--pistache)');
 export const corDe = (x) => (x.t === 'k' ? 'var(--pistache)' : corTipo(x.tipo));
 
 export const fotosRuins = new Set();
@@ -117,7 +130,13 @@ export function quando(iso) {
   const dia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.round((dia(new Date()) - dia(d)) / 864e5);
   return (n === 0 ? 'Hoje' : n === 1 ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })) + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
-export const fone = (t) => { const n = String(t).replace(/\D/g, '').slice(0, 11); return n.length <= 2 ? n : `(${n.slice(0, 2)}) ` + (n.length <= 6 ? n.slice(2) : n.length <= 10 ? `${n.slice(2, 6)}-${n.slice(6)}` : `${n.slice(2, 7)}-${n.slice(7)}`); };
+/** (11) 98765-4321. Comprido demais para ser daqui fica so em digitos: nunca cortar. */
+export const fone = (t) => { const n = digitosFone(t); return n.length <= 2 || n.length > 11 ? n : `(${n.slice(0, 2)}) ` + (n.length <= 6 ? n.slice(2) : n.length <= 10 ? `${n.slice(2, 6)}-${n.slice(6)}` : `${n.slice(2, 7)}-${n.slice(7)}`); };
+
+/** As formas cinzas de cada tela moram em pagina.html: aparecem antes deste arquivo chegar. */
+// a forma da vitrine que veio na pagina: vale se o esqueleto.js nao chegou a guardar
+const DE_CARA = document.querySelector('#tela [data-esq="inicio"]')?.outerHTML || '';
+export const esqueleto = (nome) => document.getElementById(`esq-${nome}`)?.innerHTML || (nome === 'inicio' ? DE_CARA : '');
 
 /* ---------- a loja que veio do servidor ---------- */
 export const S = { loja: null, erroLoja: '', lidoEm: 0, falta: {}, idsConta: new Set() };
@@ -188,7 +207,7 @@ export function trocar(el, h) {
 }
 export function pintar() {
   const [nome, arg] = rota(), id = `${nome}/${arg}`, mesma = id === ultimaRota;
-  const v = (Object.hasOwn(rotas, nome) ? rotas[nome] : rotas.nada)(arg);
+  const v = (tem(rotas, nome) ? rotas[nome] : rotas.nada)(arg);
   const html = v.h + '\u0000' + (v.pe || '');
   document.title = v.titulo;
   if (mesma && html === ultimoHtml) return;
@@ -196,7 +215,9 @@ export function pintar() {
   const topo = tela.scrollTop, peTopo = pe.scrollTop, chips = tela.querySelector('.tipos')?.scrollLeft, lados = trilhos();
   // so ao sair do inicio: a volta cai no mesmo ponto da lista
   if (!mesma && ultimaRota === 'inicio/') doInicio = [topo, chips || 0, lados];
-  trocar(tela, v.h); pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
+  // o mesmo esqueleto ja na tela fica: trocar recomecaria a espera e o "demorando"
+  if (v.esq && tela.querySelector(`[data-esq="${v.esq}"]`)) { if (v.topo) tela.querySelector('.topo').outerHTML = v.topo; } else trocar(tela, v.h);
+  pe.innerHTML = v.pe || ''; pe.hidden = !v.pe;
   const primeira = ultimaRota === null;
   ultimaRota = id; ultimoHtml = html;
   if (mesma) {

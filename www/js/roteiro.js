@@ -9,7 +9,8 @@ const cadastro = [
   ['codigo', '.com-bt', 'Código de barras', 'Toque em Escanear e aponte para o código. Se a peça não tem código, deixe vazio.'],
   ['numeros', ['[name=preco]', '[name=custo]', '[name=validade]'], 'Preço e validade', 'Digite só os números: 2590 vira 25,90 e a validade 0128 vira 01/28. Custo é quanto você pagou.'],
   ['marca', ['#marcaB', '#linhaB'], 'Marca e linha', 'Toque e escreva um pedaço do nome: a lista vai diminuindo. Se não achar, cadastre ali mesmo.'],
-  ['tipo', ['#tiposF', '.abre'], 'Tipo e detalhes', 'Toque no tipo certo ou crie um novo. Em Detalhes para a cliente, escreva coisas como aro 16 ou 100 ml.'],
+  ['tipo', '#tiposF', 'Tipo', 'Toque no tipo certo ou crie um novo.'],
+  ['mais', '#maisOpcoes > summary', 'Mais opções', 'Aqui ficam o aviso de quando acabar, o apelido para falar e os detalhes para a cliente, como aro 16.', { fora: '#maisOpcoes[open]' }],
   ['avisar', ['[name=minimo]', '.marcar'], 'Avisar quando acabar', 'Com 2, o app avisa quando sobrarem 2. Se a peça é única, marque Não vou repor.'],
   ['apelido', '[name=apelidos]', 'Apelido para falar', 'Escreva como você chama este produto no dia a dia. Assim o app reconhece quando você falar.'],
 ];

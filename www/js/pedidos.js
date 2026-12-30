@@ -217,10 +217,46 @@ export function devolverPix(pedido, desfazer = false) {
 }
 
 // ---- cliente do pedido: mesmo DDD e mesmos 8 ultimos digitos (com ou sem 55 e com ou sem o nono digito) ----
+const SO_NUMERO = /^[\d\s().+-]*$/;
+const semParentese = (t) => String(t ?? '').trim().replace(/^\(\s*\+/, '+');
+const COM_PAIS = /^(\+|00)/;
+const DDD_55 = /^(\(55\)|55\s)\s*\d{4,5}-/; // ja escrito como DDD 55: nao e o pais
 /** So os digitos, com DDD e sem o 55 do pais. */
 export function telefoneInteiro(t) {
-  const n = String(t ?? '').replace(/\D/g, '').replace(/^0+/, '');
-  return n.length > 11 && n.startsWith('55') ? n.slice(2) : n;
+  const s = semParentese(t), n = s.replace(/\D/g, '').replace(/^0+/, '');
+  if (!n.startsWith('55') || DDD_55.test(s)) return n;
+  const resto = n.slice(2).replace(/^0+/, ''); // +55 (011): o zero antes do DDD tambem sai
+  // com + ou 00 o 55 e o pais mesmo faltando numero; sem, so quando sobra um numero inteiro (o DDD 55 tem ate 11)
+  return COM_PAIS.test(s) || /^[1-9]\d{9,10}$/.test(resto) ? resto : n;
+}
+/** Os digitos com DDD se o texto e um telefone brasileiro completo; senao null (ramal, recado, estrangeiro). */
+export function numeroBrasileiro(t) {
+  const s = semParentese(t);
+  // "3456-7890 12": numero sem DDD e mais alguma coisa; juntar os digitos inventaria um DDD
+  if (!SO_NUMERO.test(s) || /^\d{4,5}-\d{4}(?!\d)\D*\d/.test(s)) return null;
+  if (COM_PAIS.test(s) && !s.replace(/\D/g, '').replace(/^0+/, '').startsWith('55')) return null;
+  const d = telefoneInteiro(s);
+  return /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(d) ? d : null;
+}
+/** (11) 98765-4321 ou (11) 3456-7890. O que nao e telefone brasileiro fica como ela escreveu. */
+export function formatarTelefone(t) {
+  const d = numeroBrasileiro(t);
+  return d ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : String(t ?? '').trim();
+}
+/**
+ * Enquanto ela digita: so celular completo, e so se ela digitou apenas numeros (nada do que ela escreveu some).
+ * Fixo, e o que comeca com 55 sem o +, esperam ela sair do campo: ainda podem ser o comeco de um numero maior.
+ */
+export function formatarDigitando(t) {
+  if (!/^\+?\d+$/.test(t) || /^0*55/.test(t)) return t;
+  return numeroBrasileiro(t)?.length === 11 ? formatarTelefone(t) : t;
+}
+/** Dica (nao impede salvar) para telefone que o WhatsApp nao vai abrir. '' quando esta bom ou nao e numero daqui. */
+export function dicaTelefone(t) {
+  const s = semParentese(t);
+  if (!SO_NUMERO.test(s) || !/\d/.test(s) || /^(\+|00)(?!\s*55|55)/.test(s) || numeroBrasileiro(s) && !/^\d{2}9\d{7}$/.test(numeroBrasileiro(s))) return '';
+  const n = telefoneInteiro(s).length;
+  return n === 8 || n === 9 ? 'Falta o DDD: sem ele o WhatsApp não abre.' : 'Confira o número: assim o WhatsApp pode não abrir.';
 }
 export function chaveTelefone(t) {
   const n = telefoneInteiro(t);

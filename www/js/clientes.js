@@ -14,8 +14,23 @@ export function primeiroNome(nome) {
   return b && /^(dona|d\.|seu|tia|tio)$/i.test(a) ? `${a} ${b}` : a;
 }
 
-/** Sem telefone com DDD abre o WhatsApp para ela escolher o contato. */
-export const linkZap = (telefone, texto) => `https://wa.me/${chaveTelefone(telefone) ? '55' + telefoneInteiro(telefone) : ''}?text=${encodeURIComponent(texto)}`;
+/** Busca so com numeros acha o telefone, com ou sem parenteses, traco e 55. */
+export function achaTelefone(busca, telefone) {
+  const s = String(busca ?? '').trim();
+  if (!/^[\d\s().+-]+$/.test(s)) return false;
+  let q = s.replace(/\D/g, '').replace(/^0+/, '');
+  if (s.startsWith('+') || q.length > 11) q = q.replace(/^55/, '');
+  return q.length >= 3 && String(telefone ?? '').replace(/\D/g, '').includes(q);
+}
+
+/** O numero para o wa.me, ou ''. Com + ou 00 de outro pais vai como ela escreveu; daqui precisa do DDD. */
+export function numeroZap(telefone) {
+  const s = String(telefone ?? '').trim().replace(/^\(\s*\+/, '+'), n = s.replace(/\D/g, '').replace(/^0+/, '');
+  if (/^(\+|00)/.test(s) && !n.startsWith('55')) return /^[\d\s().+-]+$/.test(s) && n.length >= 8 && n.length <= 15 ? n : '';
+  return chaveTelefone(s) ? '55' + telefoneInteiro(s) : '';
+}
+/** Sem numero que sirva, abre o WhatsApp para ela escolher o contato. */
+export const linkZap = (telefone, texto) => `https://wa.me/${numeroZap(telefone)}?text=${encodeURIComponent(texto)}`;
 export const textoOi = (nome, loja) => `Oi, ${primeiroNome(nome)}! Tudo bem?${loja ? ` Esta é a minha loja: ${loja}` : ''}`;
 export const textoRepor = (nome, produto) => `Oi, ${primeiroNome(nome)}! Ainda tem ${produto} ou já está acabando? Se quiser, separo mais para você.`;
 

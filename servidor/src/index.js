@@ -130,8 +130,7 @@ async function publicar(bd, req, slug, agora) {
   const v = await corpoJson(req, 1500000), aberta = v.aberta === true;
   const itens = lista(v.itens, 3000).map(itemVitrine), livre = {};
   for (const [id, n] of Object.entries(objeto(v.livre))) livre[texto(id, 60)] = inteiro(n, 0, 1e6);
-  const whatsapp = String(v.whatsapp ?? '').replace(/\D/g, '');
-  exigir(whatsapp === '' || /^[1-9]\d{9,10}$/.test(whatsapp), 400, 'telefone');
+  const whatsapp = /\d/.test(v.whatsapp ?? '') ? fone(v.whatsapp) : '';
   const pix = lerPix(v.pix);
   await bd.prepare('UPDATE lojas SET nome = ?, vendedora = ?, whatsapp = ?, aberta = ?, pagar_online = ?, sobre_retirada = ?, sobre_entrega = ?, itens = ?, livre = ?, pix = ?, atualizado = ? WHERE slug = ?')
     .bind(texto(v.nome, 60), texto(v.vendedora, 40), whatsapp, aberta ? 1 : 0, v.pagarOnline === true ? 1 : 0, texto(v.sobreRetirada ?? '', 80, false), texto(v.sobreEntrega ?? '', 80, false), JSON.stringify(itens), JSON.stringify(livre), pix && JSON.stringify(pix), agora.toISOString(), slug).run();

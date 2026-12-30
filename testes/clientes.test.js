@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { haMaisTempo, linkZap, primeiroNome, quemRepor, textoOi, textoRepor } from '../www/js/clientes.js';
+import { achaTelefone, haMaisTempo, linkZap, numeroZap, primeiroNome, quemRepor, textoOi, textoRepor } from '../www/js/clientes.js';
 
 const HOJE = new Date(2026, 5, 30, 12);
 const ha = (n) => new Date(2026, 5, 30 - n, 12).toISOString();
@@ -62,4 +62,21 @@ test('tipo que ela inventou: olha tambem o nome', () => {
   const produtos = [['h', 'Creme para mãos', 'Corpo e banho'], ['p', 'Floral', 'Perfumaria'], ['b', 'Batom', 'Beleza'], ['k', 'Perfume e batom', 'Kits']].map(([id, nome, categoria]) => ({ id, nome, categoria }));
   const cs = produtos.map((p) => cli(p.id));
   assert.deepEqual(ids(quemRepor({ clientes: cs, operacoes: cs.map((c) => venda(c.id, 40, c.id)), produtos }, HOJE)).sort(), ['h', 'p']);
+});
+
+test('busca por numero acha o telefone com ou sem formatacao', () => {
+  for (const q of ['11987654321', '98765', '(11) 9876', '8765-4321', '+55 11 98765-4321', '5511987654321']) {
+    for (const t of ['(11) 98765-4321', '11987654321', '+55 11 98765-4321']) assert(achaTelefone(q, t), q + ' em ' + t);
+  }
+  assert(!achaTelefone('98', '(11) 98765-4321'));
+  assert(!achaTelefone('Rosa 987', '(11) 98765-4321'));
+  assert(!achaTelefone('1234', 'falar com a filha'));
+});
+
+test('WhatsApp de numero de fora usa os digitos como estao', () => {
+  assert.equal(numeroZap('+1 212 555 0100'), '12125550100');
+  assert.equal(numeroZap('00 351 912 345 678'), '351912345678');
+  assert.equal(linkZap('+351 912 345 678', 'oi'), 'https://wa.me/351912345678?text=oi');
+  assert.equal(numeroZap('+55 11 98765-4321'), '5511987654321');
+  for (const t of ['+55 98765-4321', '+1 212 ramal', '+12', 'falar com a filha']) assert.equal(numeroZap(t), '', t);
 });

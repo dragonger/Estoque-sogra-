@@ -50,7 +50,7 @@ export async function guardarArquivo(nome, texto) {
     l.download = nome;
     l.click();
     setTimeout(() => URL.revokeObjectURL(l.href), 5000);
-    return;
+    return false;
   }
   const PARTE = 400000;
   for (let i = 0; i < texto.length || i === 0; ) {
@@ -61,7 +61,11 @@ export async function guardarArquivo(nome, texto) {
     i = fim;
     if (!texto.length) break;
   }
-  await a.compartilhar({ nome });
+  return async () => {
+    await a.compartilhar({ nome }); // no Android so volta quando a lista de aplicativos fecha
+    // a pergunta nao pode aparecer atras do outro aplicativo
+    if (document.visibilityState === 'hidden') await new Promise((ok) => document.addEventListener('visibilitychange', ok, { once: true }));
+  };
 }
 
 // Foto pronta para a cliente: no Android abre o "compartilhar"; no navegador baixa o arquivo.

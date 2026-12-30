@@ -147,3 +147,19 @@ test('textos de retirada e entrega, detalhes e modelo: opcionais, com limite e s
   await s.pedir('/v1/minha/pedidos/' + r, { metodo: 'PUT', chave: true, corpo: { estado: 'recusado', motivo: '', aprovadas: [0] } });
   assert.equal(await combinado(r), '');
 });
+
+test('telefone com 55, 0055 ou zero do DDD chega como DDD e numero; DDD 55 continua', async () => {
+  const s = await cena({ livre: { a: 20, b: 1 } });
+  const casos = [['+55 (11) 98888-7766', '11988887766'], ['0055 11 98888-7766', '11988887766'], ['055 11 98888-7766', '11988887766'], ['011 98888-7766', '11988887766'], ['+55 11 3456-7890', '1134567890'], ['55 98765-4321', '55987654321'], ['+55 55 98765-4321', '55987654321']];
+  for (const [i, [telefone]] of casos.entries()) assert.equal((await s.criar([A(1)], { telefone, chave: String(i).padStart(32, '0') }, `9.9.9.${i}`)).status, 201, telefone);
+  assert.deepEqual((await s.ler('/v1/minha/pedidos?depois=0', { chave: true })).pedidos.map((p) => p.telefone), casos.map((c) => c[1]));
+  assert.equal((await s.criar([A(1)], { telefone: '55119888877665', chave: 'f'.repeat(32) })).erro, 'telefone');
+  assert.equal((await s.pedir('/v1/minha/vitrine', { metodo: 'PUT', chave: true, corpo: { ...VITRINE, whatsapp: '+55 11 90000-1234' } })).status, 200);
+  assert.equal((await s.ler(L)).whatsapp, '11900001234');
+  assert.equal((await s.pedir('/v1/minha/vitrine', { metodo: 'PUT', chave: true, corpo: { ...VITRINE, whatsapp: '0' } })).status, 400);
+});
+test('telefone com +55 e o zero do DDD entre parenteses vale', async () => {
+  const s = await cena();
+  assert.equal((await s.criar([A(1)], { telefone: '+55 (011) 98888-7766' })).status, 201);
+  assert.equal((await s.ler('/v1/minha/pedidos?depois=0', { chave: true })).pedidos[0].telefone, '11988887766');
+});

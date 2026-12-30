@@ -17,7 +17,7 @@ button,a,input,select,textarea{font:inherit;color:inherit}
 button,a{background:none;border:0;cursor:pointer;text-decoration:none;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--tinta);outline-offset:2px}
 h1:focus-visible{outline:0}
-h1{font-size:min(2rem,13vw);font-weight:900;letter-spacing:-.03em;line-height:1.08;text-wrap:balance}
+h1,.esq-h1{font-size:min(2rem,13vw);font-weight:900;letter-spacing:-.03em;line-height:1.08;text-wrap:balance}
 h2{font-size:1.3125rem;font-weight:800;letter-spacing:-.018em;line-height:1.2;margin:26px 0 8px}
 p+p{margin-top:6px}
 ul,ol{list-style:none}
@@ -40,7 +40,7 @@ svg{display:block;flex:none}
 .toldo{margin-bottom:-6px}
 .t1{fill:var(--cereja)}.t2{fill:var(--gema)}
 .fachada{padding:12px 16px 28px;container-type:inline-size}
-.fachada h1{font-size:min(2.75rem,14vw);letter-spacing:-.045em;line-height:.98}
+.fachada h1,.fachada .esq-h1{font-size:min(2.75rem,14vw);letter-spacing:-.045em;line-height:.98}
 .fachada>p{margin-top:8px}
 .fechada .t1{fill:#5d5358}.fechada .t2{fill:#c9c3c6}
 .meu{display:flex;align-items:center;gap:10px;min-height:56px;margin-top:14px;padding:8px 14px;border-radius:16px;background:var(--aviso);font-weight:600}
@@ -253,7 +253,7 @@ main{display:block}
 [aria-disabled=true].bt{opacity:.75;cursor:default}
 @media (max-width:360px){
   .sobre{padding:5px}.sobre .passo{padding:3px;gap:0}
-  .fachada h1{font-size:min(2.375rem,14vw)}.largo .campo{flex-basis:38%}.largo .preco{font-size:1.375rem}
+  .fachada h1,.fachada .esq-h1{font-size:min(2.375rem,14vw)}.largo .campo{flex-basis:38%}.largo .preco{font-size:1.375rem}
   .sacola-bar{padding-left:14px}.sacola-bar strong{font-size:1.375rem}.sacola-bar .ver{padding:8px 12px;gap:6px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
@@ -282,7 +282,7 @@ main{display:block}
 .coracao svg{width:24px;height:24px}
 .coracao[aria-pressed=true]{color:var(--cereja);box-shadow:0 0 0 2px var(--cereja)}
 .largo .coracao{right:auto;left:8px;top:8px}
-.coracao.escrito{position:static;display:inline-flex;align-items:center;gap:8px;width:auto;min-height:48px;padding:6px 16px;border-radius:24px;font-weight:700;box-shadow:none}
+.coracao.escrito{position:relative;top:auto;right:auto;display:inline-flex;align-items:center;gap:8px;width:auto;min-height:48px;padding:6px 16px;border-radius:24px;font-weight:700;box-shadow:none}
 .coracao.escrito[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--cereja)}
 .prateleira .cab{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:18px 0 6px}
 .prateleira h2{margin:0}
@@ -311,3 +311,62 @@ main{display:block}
 .pergunta{padding:16px;border:2px solid var(--cereja);border-radius:24px}
 .pergunta h2{margin:0 0 8px}
 .perigo{background:var(--cerejaClaro);color:var(--cereja)}
+
+/* ---------- toque ---------- */
+/* o mesmo do app: botao encolhe mais, cartao menos, sem transicao */
+.bt:active,.tipo:active,.volta:active,.por:active,.passo button:active,.coracao:active,.sacola-bar:active,.alto a:active,.todos:active{transform:scale(.95)}
+.item>a:active,.cart:active,.meu:active{transform:scale(.98)}
+/* encolhido, o alvo continua do tamanho de antes: sem isto o toque perto da borda se perde */
+.bt,.tipo,.volta,.por,.passo button,.sacola-bar,.alto a,.todos,.item>a,.cart,.meu{position:relative}
+.bt:active::after,.tipo:active::after,.volta:active::after,.por:active::after,.passo button:active::after,.coracao:active::after,.sacola-bar:active::after,.alto a:active::after,.todos:active::after,.item>a:active::after,.cart:active::after,.meu:active::after{content:"";position:absolute;top:-3%;right:-3%;bottom:-3%;left:-3%}
+[aria-disabled=true]:active{transform:none}
+
+/* ---------- esqueleto ---------- */
+/* so aparece depois de 150 ms, para nao piscar em rede rapida */
+.esq{animation:esq-vem 0s .15s both}
+@keyframes esq-vem{from{visibility:hidden}to{visibility:visible}}
+.osso{display:block;background:var(--cinza) linear-gradient(100deg,transparent 30%,#fff 50%,transparent 70%);background-size:300% 100%;border-radius:12px;animation:brilho 1.8s linear infinite}
+@keyframes brilho{from{background-position:100% 0}to{background-position:0 0}}
+/* texto do tamanho do que vem, coberto de cinza */
+.esq span.osso{display:inline;color:transparent;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.esq .fachada>p{margin-top:8px}
+.esq .busca{border:0;height:60px}
+.esq .tipos{overflow:hidden}
+.esq .tipos .osso{flex:none;width:5.5rem;height:48px;border-radius:24px}
+.esq-ola{display:none;height:48px;width:60%;margin-top:8px}
+.tem-conta .esq-ola{display:block}
+.tem-conta .esq .fachada>p{display:none}
+.tem-conta .esq .alto{visibility:hidden;height:0;min-height:0;margin:0;overflow:hidden}
+.esq-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8.5rem),1fr));gap:20px 12px;align-items:start;margin-top:8px}
+.esq-grade .osso.quadro{aspect-ratio:1;border-radius:22px}
+.esq-linha{height:1.3em;margin-top:8px;width:80%}
+.esq-preco{height:min(1.8rem,13vw);margin-top:2px;width:55%}
+.esq .volta .osso,.esq .topo>.osso{width:7rem;height:48px;border-radius:24px}
+.esq .ficha{--c:var(--cinza)}
+.esq .ficha .des{background-color:#e7e4e6}
+.esq .mini{background-color:var(--cinza)}
+.esq-titulo{height:1.6rem;width:55%;margin:26px 0 8px}
+.esq-cartao{height:112px;margin-top:10px;border-radius:22px}
+.esq-situ{height:11rem;margin-top:4px;border-radius:28px}
+.esq-botao{height:60px;margin-top:8px;border-radius:16px}
+#pe .esq-botao{margin:0;animation:esq-vem 0s .15s both}
+.esq .demora{position:fixed;z-index:6;left:12px;right:12px;bottom:12px;max-width:406px;margin:0 auto;padding:14px;border:2px solid var(--tinta);border-radius:20px;background:#fff;font-weight:700;text-align:center;animation:esq-vem 0s 8s both}
+.demora .bt{display:none;margin-top:10px}
+.viva .demora .bt,.sem-js .demora .bt{display:inline-flex}
+.sugestao .bt{overflow-wrap:anywhere;color:var(--tinta);font-size:1.0625rem}
+.esq .ficha .topo>.osso{background-color:#fff}
+/* sem movimento, as esperas continuam: so o brilho para */
+@media (prefers-reduced-motion:reduce){
+  .esq,#pe .esq-botao{animation:esq-vem 0s .15s both!important}
+  .esq .demora{animation:esq-vem 0s 8s both!important}
+}
+
+/* ---------- iPhone antigo (Safari 14) ---------- */
+@supports not (aspect-ratio:1){
+  .campo,.esq-grade .osso.quadro{height:0;padding-top:100%}
+  .largo .campo{height:auto;padding-top:0}
+  /* o botao de por continua no pe do quadro: 60px sao ele e a folga */
+  .sobre{padding-top:calc(100% - 60px);align-items:flex-start}
+  .ficha .des{height:min(232px,60vw)}
+  .ficha .foto{height:var(--alt);max-height:calc(100vw - 32px)}
+}

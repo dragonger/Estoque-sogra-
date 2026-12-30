@@ -95,3 +95,22 @@ test('so o nome do modelo pergunta qual opcao', () => {
     assert.deepEqual([i.produto, i.qtd, i.opcoes.map((p) => p.id).sort(), resto.length], [null, qtd, ids, 0], f);
   }
 });
+
+test('separar, reservar e guardar nao abrem venda: vao para Guardar pedido', () => {
+  for (const f of ['separa um creme para mãos para a Joana', 'Separar um creme para mãos pra Joana', 'reserva um creme para mãos para a Joana', 'guarda um creme para mãos para a Joana', 'por favor, separa um creme para mãos para a Joana']) {
+    const r = ler(f);
+    assert.equal(r.guardar, true, f);
+    assert.deepEqual([r.motivo, r.tipo, r.cliente?.certo?.id, itens(r)], ['venda', 'saida', 'j', [[1, 'maos']]], f);
+  }
+  assert(!ler('vendi um creme para mãos para a Joana').guardar);
+});
+
+test('produto com nome comecado por "guarda" ou "reserva" continua sendo venda', () => {
+  const lista = [{ id: 'gc', nome: 'Guarda-chuva preto', preco: 1 }, { id: 'cc', nome: 'Capa de chuva', preco: 1 }, { id: 'gj', nome: 'Guarda joias', preco: 1 }, { id: 'pj', nome: 'Porta joias', preco: 1 }, { id: 're', nome: 'Reserva Especial', preco: 1 }];
+  for (const [f, id] of [['guarda-chuva para a Joana', 'gc'], ['guarda chuva para a Joana', 'gc'], ['guarda joias para a Joana', 'gj'], ['reserva especial para a Joana', 're']]) {
+    const r = entender(f, lista, [{ id: 'j', nome: 'Joana' }]);
+    assert.deepEqual([!!r.guardar, r.motivo, r.itens[0].produto?.id], [false, 'venda', id], f);
+  }
+  const g = entender('guarda um guarda-chuva para a Joana', lista, [{ id: 'j', nome: 'Joana' }]);
+  assert.deepEqual([g.guardar, g.itens[0].produto?.id], [true, 'gc']);
+});

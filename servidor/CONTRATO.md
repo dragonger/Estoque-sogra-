@@ -15,6 +15,7 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
 ## Loja (público)
 - `GET /v1/lojas/:slug` → `{ nome, vendedora, whatsapp, aberta, pagamento, pixDireto, sobreRetirada, sobreEntrega, itens }`
   - `pagamento`: true se dá para pagar online pelo Mercado Pago. `pixDireto`: true se há chave Pix cadastrada (a chave nunca vem aqui). `whatsapp`: DDD e número, só dígitos, ou "".
+  - Telefone em qualquer entrada (`telefone`, `whatsapp`): o servidor tira tudo que não é dígito, o zero antes do DDD e o `55` do país (este só quando sobram 10 ou 11 dígitos, sem contar um zero antes do DDD; o DDD 55 continua valendo). Guarda DDD e número.
   - item `{ t:'p', id, nome, marca, tipo, desenho, foto, preco, resta }`; kit tem `t:'k'` e `itens:[{ id, nome, marca, tipo, desenho, foto, qtd }]`
   - `sobreRetirada` e `sobreEntrega`: até 80 letras, ou "". Nenhuma taxa entra no total nem no Pix.
   - o item `p` pode trazer `detalhes` (até 200 letras) e `modelo: { id, nome }` com `opcao` (até 40): cores e tamanhos do mesmo modelo. Cada opção é um item, com `id`, preço e estoque próprios; a página junta num cartão só. O pedido é sempre pelo `id` da opção.

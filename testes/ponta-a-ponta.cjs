@@ -144,6 +144,194 @@ const passeioEm = (onde, w, a, letra, tirar) => async (novo) => {
 };
 
 const PARTES = {
+  // telefone em qualquer formato, recado embaixo do campo ao sair dele e "Mais opcoes" no cadastro
+  async campos(novo) {
+    const x = await novo(true), { p, ir, btn, naFolha, folha, ve, h1, aba, loja, por, foto, tile, apertado } = x;
+    const recado = (s) => p.evaluate((s) => { const c = document.querySelector(s), r = c.dataset.recado && document.getElementById(c.dataset.recado);
+      return r ? { texto: r.textContent, erro: r.classList.contains('erro'), invalido: c.getAttribute('aria-invalid'), ligado: (c.getAttribute('aria-describedby') || '').split(' ').includes(r.id), abaixo: r.getBoundingClientRect().top >= c.getBoundingClientRect().bottom } : null; }, s);
+    const sem = async (s) => { await p.waitForTimeout(60); assert.equal(await recado(s), null, s); };
+    const com = async (s, texto, erro) => { await p.waitForFunction((s) => !!document.querySelector(s).dataset.recado, s); assert.deepEqual(await recado(s), { texto, erro, invalido: erro ? 'true' : null, ligado: true, abaixo: true }, s); };
+    const foco = () => p.evaluate(() => document.activeElement.name || document.activeElement.id);
+    // 320 px, 390 px e letra grande do mesmo estado
+    const tres = async (n) => {
+      for (const [w, a, f, nome] of [[390, 844, '', '390'], [320, 640, '', '320'], [320, 640, '30px', 'letra']]) {
+        await p.setViewportSize({ width: w, height: a }); await p.evaluate((f) => { document.documentElement.style.fontSize = f; }, f); await p.waitForTimeout(80);
+        await p.locator('.recado:visible, #maisOpcoes').first().evaluate((e) => e.scrollIntoView({ block: 'center' })); await foto(n + '-' + nome); assert.deepEqual(await x.cabe(n + ' ' + nome), []);
+      }
+      await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    };
+    await por('produtos', (await loja('produtos')).map((v) => ({ ...v, minimo: 1 }))); await p.reload(); await p.waitForSelector('.grade');
+
+    // Mais opcoes: fechado no produto novo, com o resumo; abre com o toque e continua aberto se a tela se redesenhar
+    await ir('novo'); const mais = p.locator('#maisOpcoes'), aberto = () => mais.evaluate((d) => d.open), resumo = () => p.textContent('#resumoMais');
+    assert.deepEqual([await aberto(), await resumo(), await p.locator('[name=minimo]').isVisible(), await p.locator('[name=validade]').isVisible(), await p.locator('details details').count()], [false, 'Avisa quando sobrar 1', false, true, 0]);
+    await tres('1-fechado');
+    // campo vazio nao acusa nada
+    await p.focus('[name=nome]'); await p.focus('[name=validade]'); await p.focus('[name=preco]'); await sem('[name=nome]'); await sem('[name=validade]');
+    // validade: so ao sair, sem roubar o foco, e some ao corrigir
+    await p.fill('[name=validade]', '1'); await sem('[name=validade]'); await p.focus('[name=codigos]'); await com('[name=validade]', 'Escreva a validade com mês e ano, como 01/28.', true); assert.equal(await foco(), 'codigos');
+    // sair do campo tocando no que esta logo abaixo: um toque so, mesmo com o recado aparecendo
+    await p.fill('[name=validade]', ''); await p.fill('[name=validade]', '2'); await mais.locator('summary').click(); await p.waitForFunction(() => document.querySelector('#maisOpcoes').open);
+    await com('[name=validade]', 'Escreva a validade com mês e ano, como 01/28.', true);
+    await p.fill('[name=validade]', '0130'); await sem('[name=validade]'); assert.equal(await p.getAttribute('[name=validade]', 'aria-invalid'), null);
+    await p.check('[name=semRepor]'); assert.equal(await resumo(), 'Não vou repor'); await p.uncheck('[name=semRepor]'); await p.fill('[name=minimo]', '0'); assert.equal(await resumo(), 'Não avisa quando acaba'); await p.fill('[name=minimo]', '1');
+    await p.evaluate(() => dispatchEvent(new HashChangeEvent('hashchange'))); await p.waitForTimeout(60); assert(await aberto(), 'fechou sozinho ao redesenhar');
+    // dicas: preco abaixo do custo, nome repetido e codigo de outro produto
+    await p.fill('[name=nome]', 'creme para maos'); await p.fill('[name=codigos]', '200'); await p.fill('[name=preco]', '500'); await p.fill('[name=custo]', '900'); await p.focus('[name=qtd]');
+    await com('[name=nome]', 'Já existe um produto com este nome.', false); await com('[name=codigos]', 'O código 200 já é de “Batom vermelho”.', false); await com('[name=preco]', 'O preço de venda está menor do que custou.', false);
+    await tres('2-dicas');
+    await p.fill('[name=preco]', '1500'); await sem('[name=preco]'); await p.fill('[name=nome]', 'Sabonete'); await sem('[name=nome]'); await p.fill('[name=codigos]', '999'); await sem('[name=codigos]');
+    // dica nao impede salvar, e sair do campo tocando em Salvar salva com um toque
+    await p.fill('[name=custo]', '2000'); await btn('Salvar produto').click(); await h1('Sabonete');
+    assert.equal((await loja('produtos')).find((v) => v.nome === 'Sabonete').preco, 1500);
+    // o erro do Salvar fica embaixo do campo, e nao num aviso que some
+    await ir('inicio'); await ir('novo'); await btn('Salvar produto').click(); await com('[name=nome]', 'Escreva o nome do produto.', true); assert(!(await p.locator('#aviso.ve', { hasText: 'Escreva o nome' }).count())); await tres('3-erro');
+    await p.fill('[name=nome]', 'A'); await sem('[name=nome]');
+    // abre sozinho quando algo ali foi mudado
+    await ir('editar/c'); assert.deepEqual([await aberto(), await resumo()], [false, 'Avisa quando sobrar 1']);
+    await mais.locator('summary').click(); await p.fill('[name=apelidos]', 'cremezinho'); await btn('Salvar produto').click(); await ve('Alterações salvas.'); await ir('inicio'); await ir('editar/c'); assert.deepEqual([await aberto(), await resumo()], [true, 'Avisa quando sobrar 1 · com apelido']);
+    await tres('4-aberto');
+
+    // telefone do cliente: digitando no fim formata; no meio o cursor fica
+    const tel = () => p.inputValue('[name=telefone]'), clientes = async () => Object.fromEntries((await loja('clientes')).map((c) => [c.nome, c.telefone]));
+    await ir('clienteEditar/novo'); await p.fill('[name=nome]', 'Rosa'); await p.locator('[name=telefone]').pressSequentially('1198765432'); assert.equal(await tel(), '1198765432'); await p.keyboard.type('1'); assert.equal(await tel(), '(11) 98765-4321');
+    await p.keyboard.press('Backspace'); assert.equal(await tel(), '(11) 98765-432'); await p.keyboard.type('1'); assert.equal(await tel(), '(11) 98765-4321');
+    await p.locator('[name=telefone]').evaluate((e) => e.setSelectionRange(5, 5)); await p.keyboard.type('9'); assert.deepEqual([await tel(), await p.locator('[name=telefone]').evaluate((e) => e.selectionStart)], ['(11) 998765-4321', 6]);
+    // colado ou preenchido sozinho, com +55 ou 0055
+    for (const t of ['+55 (11) 98765-4321', '0055 11 98765-4321', '011 98765-4321']) { await p.fill('[name=telefone]', t); assert.equal(await tel(), '(11) 98765-4321', t); }
+    // incompleto e dica, nao impede salvar
+    await p.fill('[name=telefone]', '98765-4321'); await sem('[name=telefone]'); await p.focus('[name=obs]'); await com('[name=telefone]', 'Falta o DDD: sem ele o WhatsApp não abre.', false); await tres('5-telefone');
+    await p.fill('[name=telefone]', '11987654321'); await sem('[name=telefone]');
+    await p.fill('[name=telefone]', '98765-4321'); await btn('Salvar').click(); await h1('Rosa'); assert.equal((await clientes()).Rosa, '98765-4321');
+    // o que nao e telefone fica como ela escreveu; o antigo so e arrumado na tela
+    await ir('clienteEditar/novo'); await p.fill('[name=nome]', 'Lia'); await p.fill('[name=telefone]', 'falar com a filha'); await p.focus('[name=obs]'); await sem('[name=telefone]'); await btn('Salvar').click(); await h1('Lia'); assert.equal((await clientes()).Lia, 'falar com a filha');
+    await por('clientes', [{ id: 'j', nome: 'Joana', telefone: '5511912345678', obs: '' }]); await p.reload(); await ir('cliente/j'); await ve('(11) 91234-5678'); assert.equal((await clientes()).Joana, '5511912345678');
+    await btn('Editar cliente').click(); assert.equal(await tel(), '(11) 91234-5678');
+    await ir('clientes'); for (const q of ['11912345678', '(11) 91234', '1234-5678']) { await p.fill('#busca', q); assert.deepEqual(await p.locator('#res .rg b.t').allTextContents(), ['Joana'], q); }
+    // guardar pedido
+    await ir('inicio'); await tile('Batom').click(); await p.locator('.sacola-bar').click(); await btn('Guardar para depois').click(); await btn('Outra').click(); await folha.locator('input').fill('Ana'); await folha.locator('.rg', { hasText: 'Cadastrar' }).click();
+    await p.fill('#telPedido', '98765'); await p.focus('#obsPedido'); await com('#telPedido', 'Confira o número: assim o WhatsApp pode não abrir.', false);
+    await p.fill('#telPedido', '0055 11 98765-4321'); await sem('#telPedido'); await btn(/^Reservar/).click(); await h1('Ana'); assert.deepEqual([(await loja('pedidos'))[0].telefone, (await clientes()).Ana], ['(11) 98765-4321', '(11) 98765-4321']);
+
+    // validade na entrada
+    await ir('produto/c'); await btn('Dar entrada').click(); await p.fill('.ival[data-k="0"]', '1'); await p.focus('.iv[data-k="0"]'); await com('.ival[data-k="0"]', 'Escreva a validade com mês e ano, como 01/28.', true);
+    await p.fill('.ival[data-k="0"]', '0130'); await sem('.ival[data-k="0"]'); await btn('Descartar').click(); await naFolha('Descartar').click();
+
+    // loja (fingida, sem rede): WhatsApp e chave Pix
+    await p.route('https://loja.exemplo/**', (q) => q.abort());
+    await por('config', [{ k: 'loja', v: { url: 'https://loja.exemplo', slug: 'rosa', chave: 'x', aberta: false, nome: 'Loja', vendedora: 'Rosa', whatsapp: '11988887777', ocultos: [] } }]);
+    await ir('loja'); await p.reload(); await h1('Minha loja'); assert.equal(await p.inputValue('#zapLoja'), '(11) 98888-7777');
+    const zap = async () => (await loja('config')).find((v) => v.k === 'loja').v.whatsapp;
+    await p.fill('#zapLoja', '+55 11 98765-4321'); assert.equal(await p.inputValue('#zapLoja'), '(11) 98765-4321'); await p.focus('#sobreEntrega'); await p.waitForTimeout(150); assert.equal(await zap(), '11987654321');
+    await p.fill('#zapLoja', '123'); await p.focus('#sobreEntrega'); await com('#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.', true); assert.equal(await foco(), 'sobreEntrega');
+    await p.fill('#zapLoja', '11987654321'); await sem('#zapLoja');
+    await p.locator('[data-pixtipo=email]').click(); await p.fill('#pixChave', 'rosa@exemplo'); assert.equal(await p.locator('#erroPix').count(), 0); await p.focus('#pixNome'); await p.locator('#erroPix').waitFor();
+    assert.deepEqual([await p.getAttribute('#pixChave', 'aria-invalid'), await foco()], ['true', 'pixNome']); await p.locator('#erroPix').scrollIntoViewIfNeeded(); await foto('6-pix');
+    await p.fill('#pixChave', 'rosa@exemplo.com'); assert.equal(await p.locator('#erroPix').count(), 0);
+    // tocar em Salvar a chave saindo do campo: um toque so
+    await p.fill('#pixNome', 'Rosa'); await p.fill('#pixCidade', 'Santos'); await p.fill('#pixChave', 'rosa@exemplo'); await btn('Salvar a chave').click(); await p.locator('#erroPix').waitFor();
+    await p.fill('#pixChave', 'rosa@exemplo.com'); await btn('Salvar a chave').click(); await folha.getByText('O dinheiro vai para esta chave').waitFor(); await naFolha('Voltar e corrigir').click();
+    // #zapLoja so aceita telefone brasileiro
+    await ir('loja'); await h1('Minha loja');
+    for (const t of ['+1 212 555 0100', '+55 98765-4321', '(55) 99234-56789']) {
+      await p.fill('#zapLoja', ''); await p.locator('#zapLoja').pressSequentially(t); await p.focus('#sobreEntrega'); await com('#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.', true); assert.equal(await zap(), '11987654321', t);
+    }
+    // erro novo tira o aviso de sucesso antigo
+    await p.fill('#zapLoja', '11900001111'); await p.focus('#sobreEntrega'); await ve('Salvo.'); await p.fill('#zapLoja', '123'); await p.focus('#sobreEntrega'); await com('#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.', true); assert.equal(await p.locator('#aviso.ve').count(), 0);
+    await p.fill('#zapLoja', '11900001111');
+    x.erros.length = 0; // a loja fingida nao responde
+
+    // o erro do Salvar nao e apagado pela conferencia de quando o campo perde o foco
+    await ir('inicio'); await ir('novo'); await p.focus('[name=nome]'); await btn('Salvar produto').click(); await p.waitForTimeout(100); await com('[name=nome]', 'Escreva o nome do produto.', true);
+    await ir('inicio'); await ir('parecido/c'); await p.locator('[data-par=outro]').click(); await p.focus('[name=nome]'); await btn('Salvar produto').click(); await p.waitForTimeout(100); await com('[name=nome]', 'Mude o nome: já existe um produto com este.', true);
+    // telefone digitado tecla a tecla: nada some
+    let k = 0;
+    for (const t of ['11 3456-7890 11 98765-4321', '3456-7890 3456-7891', '11 3456-7890 ramal 12', '11 98765-4321 (Rosa)', '11 98765-4321 - filha', '44 20 7946 0958', '015 21 98765-4321', '11987654321 (Rosa)', '11987654321 ramal 12', '(55) 99234-56789']) {
+      const nome = 'Joana ' + ++k, gravado = t.replace(/^11987654321/, '(11) 98765-4321');
+      await ir('inicio'); await ir('clienteEditar/novo'); await p.fill('[name=nome]', nome); await p.locator('[name=telefone]').pressSequentially(t); await btn('Salvar').click(); await h1(nome); assert.equal((await clientes())[nome], gravado, t);
+    }
+    // apagar e digitar no meio nao leva o cursor para o fim; teclado do Android (composicao) e digitacao
+    await ir('inicio'); await ir('clienteEditar/novo'); const campo = p.locator('[name=telefone]'), onde = () => campo.evaluate((e) => [e.value, e.selectionStart]);
+    await campo.fill('11988887766'); await campo.evaluate((e) => { e.focus(); e.setSelectionRange(12, 12); }); await p.keyboard.press('Backspace'); await p.keyboard.type('2'); assert.deepEqual(await onde(), ['(11) 98888-2766', 12]);
+    await campo.evaluate((e) => e.setSelectionRange(11, 11)); await p.keyboard.press('Backspace'); assert.deepEqual(await onde(), ['(11) 988882766', 10]);
+    await campo.fill(''); await campo.focus(); const cdp = await p.context().newCDPSession(p); let t = '';
+    for (const c of '1134567890 9') { t += c; await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length }); }
+    assert.equal(await campo.inputValue(), '1134567890 9');
+
+    // toque rente a borda: o botao encolhe quando apertado e o clique nao pode se perder
+    await ir('inicio'); const rente = async (nome, sel) => {
+      for (const lado of ['esq', 'dir', 'cima', 'baixo']) {
+        await sel.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(200);
+        const q = await sel.boundingBox(), px = lado === 'esq' ? q.x + 2 : lado === 'dir' ? q.x + q.width - 2 : q.x + q.width / 2, py = lado === 'cima' ? q.y + 2 : lado === 'baixo' ? q.y + q.height - 2 : q.y + q.height / 2;
+        if (!(await sel.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [px, py]))) continue; // canto redondo
+        await sel.evaluate((e) => { window.__c = 0; e.__h = (ev) => { window.__c++; ev.preventDefault(); ev.stopImmediatePropagation(); }; e.addEventListener('click', e.__h, true); });
+        await p.mouse.move(px, py); await p.mouse.down(); await p.waitForTimeout(180); await p.mouse.up(); await p.mouse.move(0, 0);
+        assert.equal(await p.evaluate(() => window.__c), 1, `toque perdido: ${nome} ${lado}`);
+        await sel.evaluate((e) => e.removeEventListener('click', e.__h, true));
+      }
+    };
+    await rente('cartao', tile('Batom')); await rente('aba', p.locator('#abas a').nth(2));
+    await tile('Batom').click(); await rente('mais', p.locator('.sobre .mais').first()); await rente('sacola', p.locator('.sacola-bar'));
+    await ir('produtos'); await rente('linha', p.locator('#res .rg').first());
+    await ir('novo'); await rente('salvar', p.locator('#base .pri')); await rente('tipo', p.locator('#tiposF .tipo').first()); await rente('foto', p.locator('.foto .bt').first()); await rente('mais opcoes', p.locator('#maisOpcoes summary'));
+    await p.evaluate(() => localStorage.removeItem('rascunho')); await p.reload(); await p.waitForSelector('#abas a'); // a sacola do teste de toque
+
+    // numero de fora: o WhatsApp abre com os digitos dele
+    await por('clientes', [{ id: 'l', nome: 'Lia Fora', telefone: '+351 912 345 678', obs: '' }]); await p.reload(); await ir('cliente/l'); assert.equal((await p.getAttribute('.chamarZap', 'href')).split('?')[0], 'https://wa.me/351912345678');
+    // entrada: o recado continua depois que a tela se redesenha
+    await ir('inicio'); await ir('produto/c'); await btn('Dar entrada').click(); await p.locator('.ival[data-k="0"]').pressSequentially('1'); await p.getByRole('button', { name: 'Pôr mais um Creme para mãos' }).click(); await com('.ival[data-k="0"]', 'Escreva a validade com mês e ano, como 01/28.', true);
+    await btn('Descartar').click(); await naFolha('Descartar').click();
+
+    // ditado "separa": vai para Guardar pedido, sem gravar nada
+    const conta = async () => [(await loja('operacoes')).length, (await loja('pedidos')).length];
+    const antesDitado = await conta();
+    await ir('ditar'); await p.fill('#frase', 'separa um creme para mãos para a Joana'); await btn('Continuar').click(); await h1('Guardar para quem?'); assert.deepEqual(await conta(), antesDitado); await foto('7-separa');
+    await btn('Sacola').click(); await btn('Guardar para depois').waitFor(); assert.equal(await btn('Concluir venda').count(), 0);
+    // esvaziou a sacola: a venda seguinte nao herda o "guardar"
+    await p.getByRole('button', { name: /^Tirar um/ }).click(); await ir('inicio'); await tile('Batom').click(); await p.locator('.sacola-bar').click(); await btn('Concluir venda').waitFor();
+    await btn('Descartar').click(); await naFolha('Descartar').click();
+    await ir('ditar'); await p.fill('#frase', 'separa um riniu para a Joana'); await btn('Continuar').click(); await h1('Está certo?'); assert.equal(await btn('Concluir venda').count(), 0); await btn('Guardar para depois').waitFor(); await foto('7-separa-duvida');
+    await btn('É uma venda').click(); await btn('Concluir venda').waitFor(); await btn('Descartar').click(); await naFolha('Descartar').click();
+
+    // backup em arquivo: so conta quando ela diz que mandou
+    await p.evaluate(() => { window.Capacitor.Plugins.Arquivo = { escrever: async () => {}, compartilhar: () => new Promise((ok) => { window.__voltou = ok; }) }; });
+    const ultimo = async () => (await loja('config')).find((v) => v.k === 'ultimoBackup')?.v ?? null, pergunta = folha.getByText('O arquivo foi mesmo para o Drive ou WhatsApp?');
+    const fazer = async () => { await p.evaluate(() => { window.__voltou = null; }); await btn('Fazer backup agora').click(); await p.waitForFunction(() => window.__voltou); await p.waitForTimeout(100); assert.equal(await pergunta.count(), 0); assert.equal(await ultimo(), null); await p.evaluate(() => window.__voltou()); await pergunta.waitFor(); assert.equal(await ultimo(), null); };
+    await ir('mais'); await fazer(); await foto('8-backup'); await naFolha('Não mandei').click(); await p.waitForTimeout(150); assert.equal(await ultimo(), null); await ve('Nenhum backup feito ainda.');
+    await fazer(); await p.evaluate(() => window.voltarApp()); await p.waitForTimeout(150); assert.equal(await ultimo(), null);
+    // o Android nunca respondeu: o resto do app salva, e tocar de novo leva a pergunta
+    await p.evaluate(() => { window.__voltou = null; }); await btn('Fazer backup agora').click(); await p.waitForFunction(() => window.__voltou);
+    await ir('clienteEditar/novo'); await p.fill('[name=nome]', 'Salva mesmo assim'); await btn('Salvar').click(); await h1('Salva mesmo assim');
+    await ir('mais'); await p.waitForTimeout(2100); await btn('Fazer backup agora').click(); await pergunta.waitFor(); await naFolha('Não mandei').click(); await p.waitForTimeout(150); assert.equal(await ultimo(), null);
+    // saiu e voltou sem resposta: a pergunta aparece sozinha
+    const olho = (v) => p.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await p.evaluate(() => { window.__voltou = null; }); await btn('Fazer backup agora').click(); await p.waitForFunction(() => window.__voltou); await olho('hidden'); await p.waitForTimeout(100); assert.equal(await pergunta.count(), 0); await olho('visible'); await pergunta.waitFor(); await naFolha('Não mandei').click(); await p.waitForTimeout(150);
+    await fazer(); await naFolha('Sim, mandei').click(); await ve('Último backup:'); assert(await ultimo());
+    await apertado(['novo', 'editar/c', 'clienteEditar/novo']);
+  },
+
+  async novidades(novo) {
+    const { p, ir, btn, naFolha, folha, ve, foto, por, loja, cabe } = await novo(false), vista = () => p.evaluate(() => localStorage.novidades ?? null), abre = () => p.waitForSelector('#abas a').then(() => p.waitForTimeout(500));
+    const titulo = folha.getByRole('heading', { name: /^Novidades da versão/ }), atual = await vista();
+    assert(/^1\.\d+$/.test(atual)); assert.equal(await titulo.count(), 0); // instalacao nova: nao mostra
+    await por('produtos', PRODS); await p.reload(); await abre(); assert.equal(await titulo.count(), 0);
+    // atualizou vindo de uma versao que nem tinha isto
+    await p.evaluate(() => { delete localStorage.novidades; }); await p.reload(); await titulo.waitFor(); await p.waitForTimeout(400); await foto('1-abriu'); assert.equal(await vista(), null);
+    await naFolha('Entendi').click(); assert.equal(await vista(), atual); await p.reload(); await abre(); assert.equal(await titulo.count(), 0);
+    // o voltar do celular tambem fecha, e vale como visto
+    await p.evaluate(() => { localStorage.novidades = '1.15'; }); await p.reload(); await titulo.waitFor(); await folha.getByText('Versão 1.16').waitFor(); assert.equal(await folha.getByText('Versão 1.15').count(), 0);
+    await p.evaluate(() => window.voltarApp()); await p.waitForTimeout(400); assert.equal(await vista(), atual);
+    // no meio de um cadastro nao entra por cima; aparece na proxima vez
+    await p.evaluate(() => { localStorage.novidades = '1.16'; }); await ir('novo'); await p.reload(); await p.waitForSelector('#fp'); await p.waitForTimeout(500); assert.equal(await titulo.count(), 0); assert.equal(await vista(), '1.16');
+    await ir('inicio'); await p.reload(); await titulo.waitFor(); await naFolha('Entendi').click();
+    // sempre a mao em Backup e ajuda, e cabe em celular pequeno com letra grande
+    await ir('mais'); await ve('Meu Estoque ' + atual); await p.setViewportSize({ width: 320, height: 640 });
+    for (const f of ['', '30px']) {
+      await p.evaluate((f) => { document.documentElement.style.fontSize = f; }, f); await btn('Ver as novidades').click(); await folha.getByRole('heading', { name: 'O que mudou' }).waitFor(); await p.waitForTimeout(400);
+      assert.deepEqual(await cabe('novidades ' + f), []); await foto('2-lista320' + f); await naFolha('Entendi').click(); await p.waitForTimeout(300);
+    }
+  },
+
   async cadastro(novo) {
     const { p, ir, btn, naFolha, folha, ve, h1, cod, linha, loja, foto, aba, apertado } = await novo(false);
     const codigos = () => p.inputValue('[name=codigos]'), nomes = async () => (await loja('produtos')).map((v) => v.nome), espera = (v) => p.waitForFunction((v) => document.querySelector('[name=codigos]').value === v, v);
@@ -177,7 +365,7 @@ const PARTES = {
     // apagar
     await btn('Apagar produto').click(); await folha.locator('.perigo').click(); await ve('Produto apagado'); assert(!(await nomes()).includes('Perfume'));
     // clientes
-    await aba('Clientes'); await btn('Nova cliente').click(); await btn('Salvar').click(); await ve('Escreva o nome do cliente.'); await p.fill('[name=nome]', 'Ana Lima'); await btn('Salvar').click(); await h1('Ana Lima'); await btn('Editar cliente').click(); await p.fill('[name=telefone]', '11 98888-7777'); await btn('Salvar').click(); await ve('11 98888-7777');
+    await aba('Clientes'); await btn('Nova cliente').click(); await btn('Salvar').click(); await ve('Escreva o nome do cliente.'); await p.fill('[name=nome]', 'Ana Lima'); await btn('Salvar').click(); await h1('Ana Lima'); await btn('Editar cliente').click(); await p.fill('[name=telefone]', '11 98888-7777'); await btn('Salvar').click(); await ve('(11) 98888-7777');
     await btn('Nova venda para Ana').click(); await ve('A venda é para Ana Lima');
     await apertado(['inicio', 'novo', 'produtos', 'clientes', 'clienteEditar/novo', 'avisos', 'mais', 'ditar', 'historico', 'vendas']);
   },
@@ -320,10 +508,10 @@ const PARTES = {
     // segunda vez: so a opcao nova; repetida nao passa
     await foto('2-ficha-modelo'); await btn('Vermelho').click(); await h1('Batom - Vermelho'); await btn('Cadastrar parecido').click(); assert.equal(await p.locator('[name=opcaoOrig],[name=nomeModelo]').count(), 0); await p.fill('[name=opcao]', 'ROSE'); await btn('Salvar produto').click(); await ve('Este modelo já tem “ROSE”.'); await p.fill('[name=opcao]', 'Nude'); await ve('Fica assim: “Batom - Nude”.'); await p.waitForTimeout(300); await foto('2-parecido-segunda'); await p.fill('[name=qtd]', '0'); await btn('Salvar produto').click(); await h1('Batom - Nude'); await ve('Rosé'); w = await prods(); const nude = Object.values(w).find((v) => v.opcao === 'Nude'); assert.equal(nude.modelo.id, w.b.modelo.id); assert.equal(await p.locator('.chips .tipo').count(), 2);
     // editar: o nome do modelo muda em todas; detalhes de ate 200 letras
-    await btn('Editar produto').click(); assert.equal(await p.locator('[name=nome]').count(), 0); await ve('vale para as 3 peças'); await p.fill('[name=opcao]', 'vermelho'); await btn('Salvar produto').click(); await ve('Este modelo já tem'); await p.fill('[name=opcao]', 'Nude claro'); await p.fill('[name=nomeModelo]', 'Batom mate'); await p.locator('summary').click(); await p.locator('[name=detalhes]').evaluate((e) => { e.value = 'x'.repeat(230); }); await p.locator('[name=nomeModelo]').scrollIntoViewIfNeeded(); await foto('2-editar-modelo'); await btn('Salvar produto').click(); await ve('O nome mudou em 3 peças.'); await h1('Batom mate - Nude claro');
+    await btn('Editar produto').click(); assert.equal(await p.locator('[name=nome]').count(), 0); await ve('vale para as 3 peças'); await p.fill('[name=opcao]', 'vermelho'); await btn('Salvar produto').click(); await ve('Este modelo já tem'); await p.fill('[name=opcao]', 'Nude claro'); await p.fill('[name=nomeModelo]', 'Batom mate'); await p.locator('details').evaluate((d) => { d.open = true; }); await p.locator('[name=detalhes]').evaluate((e) => { e.value = 'x'.repeat(230); }); await p.locator('[name=nomeModelo]').scrollIntoViewIfNeeded(); await foto('2-editar-modelo'); await btn('Salvar produto').click(); await ve('O nome mudou em 3 peças.'); await h1('Batom mate - Nude claro');
     w = await prods(); assert.deepEqual([w.b.nome, w[rose.id].nome, w[nude.id].nome, w[nude.id].detalhes.length, w.b.modelo], ['Batom mate - Vermelho', 'Batom mate - Rosé', 'Batom mate - Nude claro', 200, w[nude.id].modelo]);
     // detalhes: aberto quando tem texto, vazio some
-    await btn('Editar produto').click(); assert.equal(await p.locator('details').getAttribute('open'), ''); await p.fill('[name=detalhes]', ' aro 16,\n100 ml '); await p.locator('[name=detalhes]').scrollIntoViewIfNeeded(); await foto('2-detalhes'); await btn('Salvar produto').click(); await ve('aro 16, 100 ml'); assert((await texto()).includes('aro 16,\n100 ml')); await btn('Editar produto').click(); await p.fill('[name=detalhes]', ' '); await btn('Salvar produto').click(); await h1('Nude claro'); assert(!('detalhes' in (await prods())[nude.id])); await btn('Editar produto').click(); assert.equal(await p.locator('details').getAttribute('open'), null);
+    await btn('Editar produto').click(); assert.equal(await p.locator('details').getAttribute('open'), ''); await p.fill('[name=detalhes]', ' aro 16,\n100 ml '); await p.locator('[name=detalhes]').scrollIntoViewIfNeeded(); await foto('2-detalhes'); await btn('Salvar produto').click(); await ve('aro 16, 100 ml'); assert((await texto()).includes('aro 16,\n100 ml')); await btn('Editar produto').click(); await p.fill('[name=detalhes]', ' '); await btn('Salvar produto').click(); await h1('Nude claro'); assert(!('detalhes' in (await prods())[nude.id])); await btn('Editar produto').click(); assert.equal(await p.inputValue('[name=detalhes]'), ''); assert.equal((await p.textContent('#resumoMais')), 'Não avisa quando acaba · com apelido');
     // separar: o que foi mudado nos outros campos fica; com tres, as outras duas continuam
     await p.fill('[name=preco]', '700'); await btn('Separar deste modelo').click(); await foto('2-separar'); await naFolha('Separar').click(); await ve('Peça separada do modelo.'); assert.equal(await p.inputValue('[name=nome]'), 'Batom mate - Nude claro'); await btn('Salvar produto').click(); await ve('Alterações salvas.'); w = await prods(); assert.deepEqual(['modelo' in w[nude.id], 'opcao' in w[nude.id], w[nude.id].preco, w.b.modelo.nome, w[rose.id].opcao], [false, false, 700, 'Batom mate', 'Rosé']);
     // peca sozinha continua valida depois de apagar a outra; separar com duas desfaz as duas
@@ -644,7 +832,7 @@ const PARTES = {
     await salvar(); await ve('Escolha o tipo da chave.'); await chip('CPF').click(); await p.fill('#pixChave', '529.982.247-24'); await salvar(); await ve('Esse CPF não confere.'); await foto('02-pix-errado');
     const campoErrado = () => p.evaluate(() => { const c = document.querySelector('#pixChave'); return [c.getAttribute('aria-invalid'), document.getElementById(c.getAttribute('aria-describedby'))?.textContent, document.activeElement === c, c.nextElementSibling?.id]; });
     assert.deepEqual(await campoErrado(), ['true', 'Esse CPF não confere. Veja os 11 números.', true, 'erroPix']);
-    await chip('Chave aleatória').click(); assert.equal(await p.locator('#erroPix').count(), 0);
+    await chip('Chave aleatória').click(); await p.waitForTimeout(100); assert.equal(await p.locator('#erroPix').count(), 0);
     await chip('Celular').click(); assert.equal(await p.getAttribute('#pixChave', 'inputmode'), 'tel'); await p.fill('#pixChave', '11 98888-7777'); await p.fill('#pixNome', 'Joana Conceição dos Santos Araújo');
     // a tela redesenha sozinha e nao apaga o que ela escreveu
     await p.locator('#ver-f').click(); await ate(() => !JSON.parse(linhaLoja().itens).some((i) => i.id === 'f'), 'redesenhou');

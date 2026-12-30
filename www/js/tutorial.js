@@ -27,7 +27,8 @@ export function ligarTutorial(d) {
 
   // seletor que a WebView antiga nao entende conta como ausente
   function achar(s) {
-    try { return [...document.querySelectorAll(s)].find((e) => (tela.contains(e) || barra.contains(e)) && e.offsetHeight > 0) || null; } catch { return null; }
+    try { // o que esta dentro de um details fechado tem altura, mas ela nao ve
+      return [...document.querySelectorAll(s)].find((e) => (tela.contains(e) || barra.contains(e)) && e.offsetHeight > 0 && !e.closest('details:not([open]) > :not(summary)')) || null; } catch { return null; }
   }
   const elementos = (p) => p.alvo.map(achar).filter(Boolean);
   const passos = (vistos) => passosDe(nomeTela(), vistos, achar);

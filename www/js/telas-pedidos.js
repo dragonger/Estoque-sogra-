@@ -1,8 +1,9 @@
 // Telas de pedidos e reservas. As regras ficam em pedidos.js; aqui so tela e gravacao.
+import { vigiar } from './campos.js';
 import * as N from './nucleo.js';
 import * as P from './pedidos.js';
 import { mensagemDoPedido, perguntaSeQuer } from './mensagens.js';
-import { primeiroNome } from './clientes.js';
+import { numeroZap, primeiroNome } from './clientes.js';
 import { pedidoJaApagado } from './loja.js';
 import { dados, gravar } from './banco.js';
 
@@ -68,13 +69,13 @@ export function ligarPedidos(c) {
 
   // um botao de WhatsApp por pedido, so com telefone valido
   const botaoZap = (p) => {
-    if (!P.chaveTelefone(p.telefone)) return '';
+    if (!numeroZap(p.telefone)) return '';
     const l = dados.config.loja, s = dados.config.lojaSync, link = loja().linkDoPedido(p), pagamento = loja().pagamento(p), pergunta = perguntaSeQuer(p, pagamento);
     const texto = mensagemDoPedido(p, { pagamento, link, pagarNoLink: !!(l?.pix || (l?.pagarOnline && l.podePagar)) });
     const nome = p.estado === 'novo' ? 'Chamar no WhatsApp' : pergunta ? 'Perguntar se ainda quer' : 'Mandar a resposta';
     // pedido que a loja ja apagou, ou codigo recusado: o link nao vai chegar, entao nao promete
     const espera = l && p.loja && p.estado !== 'novo' && !pergunta && !link && !s?.recusada && !s?.apagados?.[p.id] && !pedidoJaApagado(p);
-    return h`<a class="bt cheio depois" target="_blank" rel="noopener" href="https://wa.me/55${P.telefoneInteiro(p.telefone)}?text=${encodeURIComponent(texto)}">${I.zap}${nome}</a>${espera ? h`<p class="depois"><small>O link do pedido entra na mensagem quando a loja atualizar.</small></p>` : ''}`;
+    return h`<a class="bt cheio depois" target="_blank" rel="noopener" href="https://wa.me/${numeroZap(p.telefone)}?text=${encodeURIComponent(texto)}">${I.zap}${nome}</a>${espera ? h`<p class="depois"><small>O link do pedido entra na mensagem quando a loja atualizar.</small></p>` : ''}`;
   };
   const queDia = (p) => {
     const hoje = daquiA(0), amanha = daquiA(1), outro = p.dia && p.dia !== hoje && p.dia !== amanha, campo = outro || outroDia === p.id;
@@ -99,7 +100,7 @@ export function ligarPedidos(c) {
     const p = pedido(id);
     if (!p) return T.sumiu();
     const caixa = (corpo) => h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Voltar</button></div><h1>${p.nome}</h1>
-      <p><small>Pedido ${p.loja ? h`${p.loja.numero} pela loja` : p.codigo} · ${quando(p.criado)}</small></p><p>${p.telefone ? h`${p.telefone} · ` : ''}<b>${p.entrega === 'entregar' ? 'Quer receber' : 'Vai retirar'}</b></p>
+      <p><small>Pedido ${p.loja ? h`${p.loja.numero} pela loja` : p.codigo} · ${quando(p.criado)}</small></p><p>${p.telefone ? h`${P.formatarTelefone(p.telefone)} · ` : ''}<b>${p.entrega === 'entregar' ? 'Quer receber' : 'Vai retirar'}</b></p>
       ${p.obs ? h`<div class="bilhete amarelo"><div>“${p.obs}”</div></div>` : ''}${loja().avisoPago(p)}${avisoLoja(p)}${corpo}${p.loja ? loja().botaoAcesso(p.telefone, p.nome) : ''}</div>`;
     if (p.estado === 'novo') {
       const da = P.daParaAtender(p, ctx()), falta = da.some((n, k) => n < p.itens[k].qtd), zero = da.every((n) => !n);
@@ -168,7 +169,7 @@ export function ligarPedidos(c) {
     const falta = semPeca(), cli = cliente(r.clienteId);
     return h`<div class="pg"><div class="topo"><button type="button" class="volta" data-a="voltar">${I.volta}Sacola</button></div><h1>Guardar para quem?</h1>
       <div class="depois">${c.quemChips()}</div>
-      ${cli?.telefone ? h`<p class="depois">Telefone: ${cli.telefone}</p>` : campoF('Telefone', at({ id: 'telPedido', type: 'tel', inputmode: 'tel', maxlength: 30, value: guardar.telefone }), '(se quiser, para o WhatsApp)')}
+      ${cli?.telefone ? h`<p class="depois">Telefone: ${P.formatarTelefone(cli.telefone)}</p>` : campoF('Telefone', at({ id: 'telPedido', 'data-campo': 'telefone', type: 'tel', inputmode: 'tel', maxlength: 30, value: guardar.telefone }), '(se quiser, para o WhatsApp)')}
       <h2>Como vai receber?</h2><div class="chips">${chipOk(guardar.entrega === 'retirar', 'data-a="comoRecebe" data-c="retirar"', 'Vem buscar')}${chipOk(guardar.entrega === 'entregar', 'data-a="comoRecebe" data-c="entregar"', 'Eu entrego')}</div>
       <div class="campo-f"><label>Observação <small>(se tiver)</small><textarea class="caixa obs" id="obsPedido" maxlength="300">${guardar.obs}</textarea></label></div>
       ${falta.length ? h`<p class="nota ruim">Não dá para reservar agora. ${falta.map((f) => `${f.produto.nome}: livre ${f.livre}, pedido ${f.qtd}.`).join(' ')} Você pode só anotar e reservar quando chegar.</p>` : h`<p class="nota">As peças ficam guardadas por ${P.DIAS_RESERVA} dias. O estoque só baixa quando você confirmar a entrega.</p>`}</div>`;
@@ -182,7 +183,10 @@ export function ligarPedidos(c) {
   T.guardar.depois = () => {
     const o = tela.querySelector('#obsPedido'), t = tela.querySelector('#telPedido');
     if (o) o.oninput = () => { guardar.obs = o.value; };
-    if (t) t.oninput = () => { guardar.telefone = t.value; };
+    if (t) {
+      t.oninput = () => { guardar.telefone = t.value; };
+      vigiar(t.closest('.pg'), [['#telPedido', (c) => P.dicaTelefone(c.value), 'dica']]);
+    }
   };
   const limparGuardar = () => Object.assign(guardar, { obs: '', entrega: 'retirar', telefone: '' });
 
@@ -214,7 +218,7 @@ export function ligarPedidos(c) {
       if (cn?.opcoes?.length) return c.apontar('.escolheCliente', 'Escolha qual é o cliente.');
       let cli = cliente(r.clienteId);
       if (!cli && !cn) return c.apontar('.escolheCliente', 'Escolha para quem é o pedido.');
-      const tel = guardar.telefone.trim(), g = { clientes: [] };
+      const tel = P.formatarTelefone(guardar.telefone), g = { clientes: [] };
       if (cn) cli = { id: N.novoId(), nome: cn.nome, telefone: '', obs: '' };
       if (tel && !cli.telefone) cli = { ...cli, telefone: tel };
       if (cn || tel) g.clientes.push(cli);

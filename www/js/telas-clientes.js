@@ -1,6 +1,5 @@
 // Tela "Quem chamar para repor". Regras em clientes.js. O app so abre o WhatsApp: quem envia e ela.
-import { linkZap, quemRepor, textoRepor } from './clientes.js';
-import { chaveTelefone } from './pedidos.js';
+import { linkZap, numeroZap, quemRepor, textoRepor } from './clientes.js';
 
 /** d: apoio de tela que vem de app.js. Acrescenta a tela em T e acoes em A. */
 export function ligarClientes(d) {
@@ -8,7 +7,7 @@ export function ligarClientes(d) {
 
   function item({ cliente: c, produto, data, abriu }) {
     return h`<div class="chamar"><button type="button" class="rg" data-ir="cliente/${c.id}">${inicial(c)}<span class="info"><b class="t">${c.nome}</b><small>${produto}, comprado em ${diaCurto(data)}</small>${abriu ? h`<small class="abriu">abriu conversa em ${diaCurto(abriu)}</small>` : ''}</span>${I.seta}</button>
-      ${chaveTelefone(c.telefone) ? '' : h`<p><small>Sem telefone com DDD: você escolhe o contato no WhatsApp.</small></p>`}
+      ${numeroZap(c.telefone) ? '' : h`<p><small>Sem telefone com DDD: você escolhe o contato no WhatsApp.</small></p>`}
       <a class="bt cheio" target="_blank" rel="noopener" data-a="abriuConversa" data-id="${c.id}" aria-label="Chamar ${c.nome} no WhatsApp" href="${linkZap(c.telefone, textoRepor(c.nome, produto))}">${I.zap}Chamar no WhatsApp</a></div>`;
   }
 

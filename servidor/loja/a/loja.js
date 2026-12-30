@@ -1,7 +1,7 @@
 // A loja que a cliente abre pelo link: vitrine, sacola, dados e envio.
 import { I, cenaPresente } from './icones.js';
-import { S, G, NOVO, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, temZap, temFoto, proporcao, fotoCarregou, desistir, SO_PECAS, fone, pintar, trocar, trocarRota, sujar, montar, rota, ir, dizer } from './base.js';
-import { telaPedido, telaMeus, seguir, voltouAVer, buscar, buscarMeus, situacao, ativo, acoesPagamento, digitouEmail, soltarCartao } from './pedido.js';
+import { S, G, NOVO, V, MAX, ID_PEDIDO, slug, esc, R, api, salvar, reler, eChaveDaLoja, carregarLoja, nomeLoja, refDe, peca, figura, mini, corDe, fotosRuins, volta, toldo, bilhete, botaoZap, zapLink, temZap, temFoto, proporcao, fotoCarregou, desistir, SO_PECAS, tem, fone, digitosFone, foneVale, esqueleto, pintar, trocar, trocarRota, sujar, montar, rota, ir, dizer } from './base.js';
+import { telaPedido, telaMeus, seguir, voltouAVer, buscar, buscarMeus, situacao, ativo, acoesPagamento, digitouEmail, soltarCartao, conferirEmail, botaoSugestao, emailDo, esquecer } from './pedido.js';
 import * as C from './conta.js';
 
 const filtro = { q: '', tipo: 'Tudo' };
@@ -72,7 +72,11 @@ const fechada = () => ({ titulo: nomeLoja() + ' · fechada', h: `<div class="fec
 
 function semLoja() {
   const e = S.erroLoja;
-  if (!e) return { titulo: nomeLoja(), h: '<div class="pg"><p class="nada" role="status">Abrindo a loja…</p></div>' };
+  if (!e) {
+    // cada tela espera com as formas dela
+    const [r] = rota(), esq = ['item', 'sacola', 'dados', 'favoritos'].includes(r) ? r : 'inicio';
+    return { titulo: nomeLoja(), h: esqueleto(esq), esq, pe: ['item', 'sacola', 'dados'].includes(r) ? '<div class="osso esq-botao" aria-hidden="true"></div>' : '' };
+  }
   const [t, s] = e === 'rede' ? ['Sem internet', 'Confira a conexão. Sua sacola continua guardada.'] : e === 'loja' ? ['Loja não encontrada', 'Confira se o link está completo.'] : ['A loja não respondeu', 'Tente de novo daqui a pouco. Sua sacola continua guardada.'];
   return { titulo: t, h: `<div class="pg"><div class="vazio"><h1>${t}</h1><p>${s}</p><button type="button" class="bt pri" data-a="recarregar">Tentar de novo</button>${G.meus.length ? '<p><a class="bt" href="#pedidos">Meus pedidos</a></p>' : ''}</div></div>` };
 }
@@ -168,7 +172,7 @@ async function enviar() {
   const d = G.dados;
   erros = {}; falha = null;
   if (!d.nome.trim()) erros.nome = 'Escreva seu nome.';
-  if (!/^[1-9]\d{9,10}$/.test(d.zap)) erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
+  if (!foneVale(d.zap)) erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
   if (!d.entrega) erros.entrega = 'Escolha uma das duas opções.';
   if (Object.keys(erros).length) { pintar(); focarErro(); return; }
   if (temFalta() || temPreco()) return ir('sacola');
@@ -197,7 +201,7 @@ async function enviar() {
     if (e.codigo === 'falta') {
       await carregarLoja();
       const da = e.da && typeof e.da === 'object' ? e.da : {};
-      for (const i of itens) { const n = Object.hasOwn(da, refDe(i)) ? da[refDe(i)] : null; if (Number.isInteger(n) && n < i.qtd) S.falta[refDe(i)] = Math.max(0, n); }
+      for (const i of itens) { const n = tem(da, refDe(i)) ? da[refDe(i)] : null; if (Number.isInteger(n) && n < i.qtd) S.falta[refDe(i)] = Math.max(0, n); }
       return ir('sacola');
     }
     if (e.codigo === 'preco') {
@@ -226,7 +230,20 @@ const acoes = {
   tipo: (t) => { filtro.tipo = t; pintar(); },
   limpar: () => { filtro.q = ''; filtro.tipo = 'Tudo'; pintar(); },
   recarregar: async () => { S.erroLoja = ''; pintar(); await carregarLoja(); pintar(); },
-  rever: async (id) => { await buscar(id); pintar(); },
+  rever: async (id) => { esquecer(id); pintar(); await buscar(id); pintar(); },
+  // passou de 8 s: pergunta de novo, sem cancelar o que ja esta a caminho
+  demorou: async (_, b) => {
+    b.textContent = 'Tentando…'; b.setAttribute('aria-disabled', 'true');
+    const [nome, arg] = rota();
+    const indo = [];
+    if (nome === 'pedido') indo.push(buscar(arg));
+    else {
+      if (!S.loja) indo.push(carregarLoja());
+      if (['conta', 'pedidos', 'entrar'].includes(nome)) indo.push(C.tentarContaDeNovo());
+    }
+    // cada resposta redesenha, para o "Tentando…" nao ficar preso esperando a outra
+    await Promise.all(indo.map((p) => p.then(() => { sujar(); pintar(); })));
+  },
   enviar,
   ...acoesPagamento,
   ...C.acoesConta({ maximo }),
@@ -241,7 +258,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
   e.preventDefault();
-  if (Object.hasOwn(acoes, b.dataset.a)) acoes[b.dataset.a](b.dataset.ref, b);
+  if (tem(acoes, b.dataset.a)) acoes[b.dataset.a](b.dataset.ref, b);
 });
 // Enter no teclado do celular vale o mesmo que o botao
 document.addEventListener('submit', (e) => {
@@ -257,18 +274,90 @@ document.addEventListener('input', (e) => {
   else if (x.name === 'crec') C.escolheuEntrega(x.value);
   else if (x.id === 'email') digitouEmail(x.closest('form').dataset.ref, x.value);
   else if (x.dataset.d === 'zap') {
-    if (x.selectionStart === x.value.length && !/delete/.test(e.inputType || '')) x.value = fone(x.value);
-    G.dados.zap = x.value.replace(/\D/g, '').slice(0, 11); salvar();
+    // o teclado do Android compoe: tambem e digitacao. Apagando nunca arruma, senao o cursor vai para o fim
+    const n = digitosFone(x.value), apagou = /^delete/.test(e.inputType || ''), digitou = e.inputType === 'insertCompositionText' || e.inputType === 'insertText' && (e.data?.length ?? 0) < 2;
+    // colar e preencher sozinho: numero inteiro ja sai arrumado. Digitando, so no fim, e nao enquanto comeca por + ou 0
+    const arrumar = !apagou && (!digitou && foneVale(n) || x.selectionStart === x.value.length && !/^\s*[+0]/.test(x.value) && n.length <= 11);
+    if (arrumar) x.value = fone(x.value);
+    G.dados.zap = n.slice(0, 20); salvar();
   } else if (x.dataset.d) { G.dados[x.dataset.d] = x.value; salvar(); }
   else if (x.name === 'ent') { G.dados.entrega = x.value; salvar(); const s = document.querySelector('#so-pecas'); if (s) { s.hidden = x.value !== 'entregar'; sujar(); } }
-  // mexeu no campo, o aviso de erro dele sai; o envio confere tudo de novo
-  const campo = x.name === 'ent' ? 'entrega' : x.dataset.d;
-  if (campo && erros[campo]) {
-    delete erros[campo];
-    for (const e of [x, x.closest('fieldset')]) { e?.removeAttribute('aria-invalid'); e?.removeAttribute('aria-describedby'); }
-    document.querySelector(`#e-${campo}`)?.remove(); sujar();
-  }
+  corrigiu(x);
 });
+
+/* ---------- aviso ao sair do campo ---------- */
+const ERRO_ZAP = 'Confira o número. Precisa do DDD e do telefone.';
+/** Poe ou tira o aviso debaixo do campo sem redesenhar a tela: o foco e o teclado ficam onde estao. */
+function marcar(x, chave, msg, extra = '') {
+  const cp = x.closest('.cp'), id = `e-${chave}`;
+  if ((cp.querySelector(`#${id}`)?.textContent || '') !== msg) {
+    cp.querySelector(`#${id}`)?.remove();
+    if (msg) { x.insertAdjacentHTML('afterend', `<p class="erro" id="${id}" role="status"></p>`); x.nextElementSibling.textContent = msg; }
+    sujar();
+  }
+  if (msg) x.setAttribute('aria-invalid', 'true'); else x.removeAttribute('aria-invalid');
+  const ids = [msg && id, extra].filter(Boolean).join(' ');
+  if (ids) x.setAttribute('aria-describedby', ids); else x.removeAttribute('aria-describedby');
+}
+function marcarEmail(x, erro, sugestao) {
+  const ref = x.closest('form').dataset.ref, estado = emailDo(ref), velha = x.closest('.cp').querySelector('#s-email');
+  estado.erroEmail = erro; estado.sugestao = sugestao;
+  if (velha?.textContent !== (sugestao ? `Usar ${sugestao}` : undefined)) {
+    velha?.remove();
+    x.insertAdjacentHTML('afterend', botaoSugestao(ref, sugestao));
+    sujar();
+  }
+  marcar(x, 'email', erro, 'd-email');
+}
+const guardaErro = (x, chave, msg) => {
+  if (x.closest('form')?.dataset.form === 'criar') C.erroDoCampo(chave, msg);
+  else if (msg) erros[chave] = msg; else delete erros[chave];
+};
+/** Digitando: o aviso some assim que o que esta no campo passa a valer. */
+function corrigiu(x) {
+  if (x.id === 'email') {
+    const estado = emailDo(x.closest('form').dataset.ref), c = conferirEmail(x.value);
+    if (estado.erroEmail || estado.sugestao) marcarEmail(x, c.erro && estado.erroEmail, c.sugestao === estado.sugestao ? c.sugestao : '');
+    return;
+  }
+  if (x.name === 'ent') {
+    delete erros.entrega;
+    const f = x.closest('fieldset');
+    f?.removeAttribute('aria-invalid'); f?.removeAttribute('aria-describedby');
+    if (document.querySelector('#e-entrega')) { document.querySelector('#e-entrega').remove(); sujar(); }
+    return;
+  }
+  const chave = x.dataset.d;
+  if (!chave || !x.hasAttribute('aria-invalid')) return;
+  if (chave === 'zap' ? !foneVale(digitosFone(x.value)) : !x.value.trim()) return;
+  guardaErro(x, chave, '');
+  marcar(x, chave, '');
+}
+function saiuDoCampo(x, onde) {
+  // a tela mudou, foi redesenhada, ou ela voltou ao campo (ou so trocou de aplicativo)
+  if (!x.isConnected || document.activeElement === x || location.hash !== onde || !x.value.trim()) return;
+  if (x.id === 'email') {
+    if (emailDo(x.closest('form').dataset.ref).etapa !== 'email') return;
+    const c = conferirEmail(x.value);
+    return marcarEmail(x, c.erro, c.sugestao);
+  }
+  const n = digitosFone(x.value);
+  if (foneVale(n)) { x.value = fone(n); return; }
+  guardaErro(x, 'zap', ERRO_ZAP);
+  marcar(x, 'zap', ERRO_ZAP);
+}
+// com o dedo num botao o aviso espera o toque acabar: se a linha aparecer antes, o botao foge
+let apertando = false, esperando = [];
+document.addEventListener('mousedown', () => { apertando = true; }, true);
+document.addEventListener('mouseup', () => { apertando = false; const l = esperando; esperando = []; setTimeout(() => l.forEach((f) => f())); }, true);
+document.addEventListener('focusout', (e) => {
+  const x = e.target;
+  if (x.id !== 'email' && x.dataset?.d !== 'zap') return;
+  const onde = location.hash, f = () => saiuDoCampo(x, onde);
+  if (apertando) esperando.push(f); else setTimeout(f);
+});
+// sem isto o iPhone nao mostra o :active
+document.addEventListener('touchstart', () => {}, { passive: true });
 // foto que carrega cobre o desenho; foto que falha sai da frente
 document.addEventListener('load', (e) => { if (e.target.dataset?.foto) fotoCarregou(e.target); }, true);
 document.addEventListener('error', (e) => {
@@ -309,6 +398,7 @@ document.addEventListener('visibilitychange', async () => {
   if (Date.now() - S.lidoEm > 30000 && !enviando) { await carregarLoja(); pintar(); }
 });
 
+document.body.classList.add('viva');
 limparEndereco();
 // aparelho sem nada guardado pergunta uma vez: o cookie pode ter sobrevivido a uma limpeza
 if (NOVO || C.temConta()) C.carregarConta();

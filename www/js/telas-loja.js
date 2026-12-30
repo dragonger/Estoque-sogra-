@@ -1,7 +1,8 @@
 // Telas da loja online: a faixa em Pedidos, Minha loja e os avisos de pagamento. Regras em loja.js, rede em sincronia.js.
 import { dados } from './banco.js';
 import * as L from './loja.js';
-import { chaveTelefone, pixComEla, telefoneInteiro, totalPedido } from './pedidos.js';
+import { chaveTelefone, formatarTelefone, numeroBrasileiro, pixComEla, telefoneInteiro, totalPedido } from './pedidos.js';
+import { depoisDoToque, limparErrados } from './campos.js';
 import { linkZap, primeiroNome } from './clientes.js';
 import { textoAcesso } from './mensagens.js';
 import * as S from './sincronia.js';
@@ -169,7 +170,7 @@ export function ligarLoja(c) {
     tela.querySelector('#erroPix')?.remove();
     for (const x of tela.querySelectorAll('#fpix [aria-invalid]')) { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); }
   }
-  function erroPix(seletor, texto) {
+  function erroPix(seletor, texto, quieto) {
     limparErroPix();
     const alvo = tela.querySelector(seletor), campo = alvo.matches('input') ? alvo : alvo.querySelector('button');
     const p = document.createElement('p');
@@ -178,6 +179,7 @@ export function ligarLoja(c) {
     alvo.after(p);
     campo.setAttribute('aria-invalid', 'true');
     campo.setAttribute('aria-describedby', 'erroPix');
+    if (quieto) return; // ao sair do campo: sem roubar o foco nem rolar
     campo.focus({ preventScroll: true });
     p.scrollIntoView({ block: 'center' });
   }
@@ -215,6 +217,12 @@ export function ligarLoja(c) {
       f.querySelector('#pixPendente').hidden = !pendente();
     };
     f.oninput = anotar;
+    // ao sair da chave ja confere, sem esperar o Salvar
+    chave.onblur = (e) => e.relatedTarget?.matches('[data-pixtipo]') || depoisDoToque(() => { // trocando o tipo, o erro do tipo novo nao aparece na hora
+      const tipo = f.querySelector('[data-pixtipo].on')?.dataset.pixtipo;
+      if (!chave.isConnected || !tipo || !chave.value.trim() || document.activeElement === chave || f.querySelector('#erroPix')) return;
+      try { X.normalizarChave(tipo, chave.value); } catch (e) { erroPix('#pixChave', e.message, true); }
+    });
     f.onsubmit = (e) => { e.preventDefault(); salvarPix(); };
     for (const b of f.querySelectorAll('[data-pixtipo]')) {
       b.onclick = () => {
@@ -248,7 +256,7 @@ export function ligarLoja(c) {
       <h2>Na loja aparece</h2>
       ${campoF('Nome da loja', at({ id: 'nomeLoja', maxlength: 60, value: l.nome }))}
       ${campoF('Seu nome', at({ id: 'nomeVende', maxlength: 40, value: l.vendedora }))}
-      ${campoF('WhatsApp com DDD', at({ id: 'zapLoja', type: 'tel', inputmode: 'tel', maxlength: 20, value: l.whatsapp }), '(para a cliente chamar você)')}
+      ${campoF('WhatsApp com DDD', at({ id: 'zapLoja', 'data-campo': 'telefone', type: 'tel', inputmode: 'tel', maxlength: 30, value: formatarTelefone(l.whatsapp) }), '(para a cliente chamar você)')}
       ${l.aberta && !l.whatsapp ? h`<p class="nota ruim">Escreva o seu WhatsApp: sem ele, a cliente não consegue falar com você.</p>` : ''}
       <h2>Retirada e entrega</h2><p><small>A cliente lê ao escolher como quer receber. Se deixar vazio, a loja diz que vocês combinam por conversa. Não escreva o endereço da sua casa nem os horários em que fica sozinha.</small></p>
       ${campoF('Sobre a retirada', at({ id: 'sobreRetirada', maxlength: 80, value: l.sobreRetirada || '', placeholder: 'Ex.: no Centro, em dias de semana' }), '(se quiser)')}
@@ -272,18 +280,20 @@ export function ligarLoja(c) {
   function salvarCampos() {
     const l = loja(), campo = (id) => tela.querySelector('#' + id);
     if (!l || !campo('nomeLoja')) return false;
-    const novo = {}, nome = campo('nomeLoja').value.trim(), vendedora = campo('nomeVende').value.trim(), zap = telefoneInteiro(campo('zapLoja').value);
+    const novo = {}, nome = campo('nomeLoja').value.trim(), vendedora = campo('nomeVende').value.trim(), escrito = campo('zapLoja').value.trim(), zap = telefoneInteiro(escrito);
     let erro = null;
     if (!nome) erro = ['#nomeLoja', 'Escreva o nome da loja.'];
     else if (nome !== l.nome) novo.nome = nome;
     if (!vendedora) erro = ['#nomeVende', 'Escreva o seu nome.'];
     else if (vendedora !== l.vendedora) novo.vendedora = vendedora;
     if (!zap && l.aberta) erro = ['#zapLoja', 'Com a loja aberta, o WhatsApp não pode ficar vazio.'];
-    else if (zap && !/^[1-9]\d{9,10}$/.test(zap)) erro = ['#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.'];
+    // o que ja estava salvo nao e recusado; o novo tem de ser um telefone daqui
+    else if (escrito && zap !== l.whatsapp && !numeroBrasileiro(escrito)) erro = ['#zapLoja', 'Escreva o WhatsApp com DDD, como 11 98888-7777.'];
     else if (zap !== l.whatsapp) novo.whatsapp = zap;
     for (const k of ['sobreRetirada', 'sobreEntrega']) { const v = campo(k).value.trim(); if (v !== (l[k] || '')) novo[k] = v; }
-    if (erro) apontar(...erro);
-    else tela.querySelectorAll('.errado').forEach((x) => x.classList.remove('errado'));
+    // o recado empurraria o que ela esta tocando: espera o toque acabar
+    if (erro) depoisDoToque(() => apontar(...erro));
+    else limparErrados(tela);
     if (Object.keys(novo).length) naFila(async () => { await mudarLoja(novo); if (!erro) avisar('Salvo.'); });
     return !!erro;
   }

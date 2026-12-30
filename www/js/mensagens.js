@@ -2,7 +2,7 @@
 // O aplicativo so abre a conversa com o texto; quem manda e ela.
 import { primeiroNome } from './clientes.js';
 import { dinheiro } from './nucleo.js';
-import { diaDe, passouDoPrazo, reservaVencida, totalPedido } from './pedidos.js';
+import { dataDoDia, diaDe, passouDoPrazo, reservaVencida, totalPedido } from './pedidos.js';
 
 const CURTA = 3; // ate aqui a lista cabe numa frase
 const peca = (q, i) => `${q} ${i.nome}`;
@@ -50,6 +50,7 @@ export function mensagemDoPedido(p, { pagamento = null, link = '', pagarNoLink =
     lista('Guardei para você:', vao),
     lista('Não deu para guardar:', fora),
     [dinheiroDo(p, pagamento), ate].filter(Boolean).join('\n'),
+    p.dia >= diaDe(agora) && `Combinado para ${p.dia === diaDe(agora) ? 'hoje' : dataDoDia(p.dia).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })}. ${p.entrega === 'entregar' ? 'Eu entrego.' : 'É só vir buscar.'}`,
     link && `Seu pedido: ${link}${pagarNoLink && !pagamento && totalPedido(p) ? '\nO pagamento aparece no link.' : ''}`,
     // com dia marcado, perguntar de novo confunde
     !(p.dia >= diaDe(agora)) && 'Quando fica bom para você?',

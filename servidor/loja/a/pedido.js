@@ -1,6 +1,6 @@
 // Acompanhar o pedido, pagar e "Meus pedidos".
 import { I } from './icones.js';
-import { S, G, meusVisiveis, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, carregarLoja, quando, nomeLoja, desistir, SO_PECAS, pintar, rota, dizer, slug } from './base.js';
+import { S, G, meusVisiveis, V, api, esc, R, texto, inteiro, lista, ID_PEDIDO, peca, mini, volta, bilhete, botaoZap, temZap, tem, manterLugar, esqueleto, carregarLoja, quando, nomeLoja, desistir, SO_PECAS, pintar, rota, dizer, slug } from './base.js';
 import { qrSvg } from './qr.js';
 
 const pedidos = {};   // id -> { d, erro }
@@ -28,7 +28,7 @@ export function situacao(d) {
     recusado: ['Não deu desta vez', motivo, 'var(--cerejaClaro)'],
     cancelado: ['Pedido cancelado', motivo, 'var(--cerejaClaro)'],
   };
-  return Object.hasOwn(mapa, d.estado) ? mapa[d.estado] : ['Seu pedido', `Fale com a ${V()} para saber como está.`, 'var(--cinza)'];
+  return tem(mapa, d.estado) ? mapa[d.estado] : ['Seu pedido', `Fale com a ${V()} para saber como está.`, 'var(--cinza)'];
 }
 
 /* ---------- buscar e atualizar sozinho ---------- */
@@ -68,7 +68,20 @@ export function seguir(id) {
 export const voltouAVer = () => rodar();
 
 /* ---------- pagamento ---------- */
-const pg = (id) => (pagar[id] ||= { etapa: '', email: '', pix: null, erro: '', erroEmail: '', copiado: '' });
+// enganos comuns no final do e-mail; a troca so acontece se ela tocar no botao
+const TROCADOS = { 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.co': 'gmail.com', 'hotmial.com': 'hotmail.com', gmail: 'gmail.com', hotmail: 'hotmail.com', outlook: 'outlook.com', yahoo: 'yahoo.com', icloud: 'icloud.com' };
+export function conferirEmail(v) {
+  const e = v.trim(), [, nome = '', dom = ''] = /^([^\s@]+)@([^\s@]+)$/.exec(e) || [];
+  const d = dom.toLowerCase(), certo = dom && ((tem(TROCADOS, d) ? TROCADOS[d] : '') || (/\.con$/i.test(dom) ? dom.slice(0, -1) + 'm' : ''));
+  const erro = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? '' : dom && !dom.includes('.') ? 'Faltou o .com no final do e-mail.' : 'Escreva um e-mail. Exemplo: nome@exemplo.com';
+  return { erro, sugestao: certo ? `${nome}@${certo}` : '' };
+}
+export const botaoSugestao = (ref, s) => (s ? `<p class="dica sugestao" id="s-email"><button type="button" class="bt cheio" data-a="usarEmail" data-ref="${ref}">Usar ${esc(s)}</button></p>` : '');
+/** O que se sabe do e-mail depois que ela saiu do campo (ou escreveu). */
+export const emailDo = (ref) => pg(ref);
+/** Tentar de novo: esquece a resposta ruim, e a tela volta a procurar na mesma hora. */
+export const esquecer = (id) => { delete pedidos[id]; };
+const pg = (id) => (pagar[id] ||= { etapa: '', email: '', pix: null, erro: '', erroEmail: '', sugestao: '', copiado: '' });
 const FORMA = { pix: ' com Pix', cartao: ' com cartão' };
 
 const soPecas = (d) => (d.entrega === 'entregar' ? `<p class="dica">${SO_PECAS}</p>` : '');
@@ -105,7 +118,7 @@ function blocoPagamento(d) {
     ${campoCodigo(x.pix.copiaECola)}
     <p><b>Vale até ${esc(quando(x.pix.expira).toLowerCase())}.</b></p>
     ${bilhete('<b>Esperando o pagamento…</b> Esta tela muda sozinha quando o pagamento chegar.', 'amarelo', I.relogio)}<button type="button" class="bt txt cheio" data-a="voltarPagar" data-ref="${ref}">Escolher outro jeito</button></div>${direto}</section>`;
-  if (x.etapa === 'email' || x.etapa === 'gerando') return `${cabeca}${aviso}<form data-form="pix" data-ref="${ref}" novalidate><div class="cp"><label for="email">Seu e-mail</label><input class="cx" id="email" type="email" autocomplete="email" inputmode="email" maxlength="120" value="${esc(x.email)}"${x.erroEmail ? ' aria-invalid="true" aria-describedby="e-email d-email"' : ' aria-describedby="d-email"'}>${x.erroEmail ? `<p class="erro" id="e-email">${x.erroEmail}</p>` : ''}<p class="dica" id="d-email">O Mercado Pago exige um e-mail para gerar o Pix.</p></div>
+  if (x.etapa === 'email' || x.etapa === 'gerando') return `${cabeca}${aviso}<form data-form="pix" data-ref="${ref}" novalidate><div class="cp"><label for="email">Seu e-mail</label><input class="cx" id="email" type="text" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" value="${esc(x.email)}"${x.erroEmail ? ' aria-invalid="true" aria-describedby="e-email d-email"' : ' aria-describedby="d-email"'}>${x.erroEmail ? `<p class="erro" id="e-email">${x.erroEmail}</p>` : ''}${x.etapa === 'gerando' ? '' : botaoSugestao(ref, x.sugestao)}<p class="dica" id="d-email">O Mercado Pago exige um e-mail para gerar o Pix.</p></div>
     <div class="pilha"><button type="submit" class="bt pri cheio" data-a="gerarPix" data-ref="${ref}"${x.etapa === 'gerando' ? ' aria-disabled="true"' : ''}>${x.etapa === 'gerando' ? 'Gerando…' : 'Gerar Pix'}</button>${x.etapa === 'gerando' ? '<p class="dica" role="status">Gerando o Pix. Pode levar alguns segundos.</p>' : ''}${x.etapa === 'gerando' ? '' : `<button type="button" class="bt txt cheio" data-a="voltarPagar" data-ref="${ref}">Escolher outro jeito</button>`}</div></form>${direto}</section>`;
   const abrindo = x.etapa === 'abrindo';
   // com a chave dela cadastrada o Mercado Pago nao faz mais Pix: sobra o cartao
@@ -174,7 +187,7 @@ export const acoesPagamento = {
     const x = pg(id);
     if (x.etapa === 'gerando') return;
     x.email = x.email.trim();
-    x.erroEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email) ? '' : 'Escreva um e-mail. Exemplo: nome@exemplo.com';
+    ({ erro: x.erroEmail, sugestao: x.sugestao } = conferirEmail(x.email));
     if (x.erroEmail) { x.etapa = 'email'; pintar(); document.querySelector('#email')?.focus(); return; }
     x.etapa = 'gerando'; x.erro = ''; pintar();
     try {
@@ -185,6 +198,12 @@ export const acoesPagamento = {
     } catch (e) { await falhou(id, e); }
     pintar();
     if (atual === id) rodar();
+  },
+  usarEmail(id) {
+    const x = pg(id);
+    if (!x.sugestao) return;
+    x.email = x.sugestao; x.erroEmail = x.sugestao = ''; pintar();
+    document.querySelector('#tela [type=submit][data-a=gerarPix]')?.focus({ preventScroll: true });
   },
   async pagarCartao(id) {
     const x = pg(id);
@@ -231,7 +250,8 @@ export function telaPedido(id) {
   const reg = ID_PEDIDO.test(id) ? pedidos[id] : { d: null, erro: 'pedido' };
   const titulo = 'Seu pedido · ' + nomeLoja();
   if (!reg?.d) {
-    if (!reg) return { titulo, h: `<div class="pg">${topo}<h1>Seu pedido</h1><p class="nada">Procurando o pedido…</p></div>` };
+    const cab = volta(meu ? 'pedidos' : 'inicio', meu ? 'Meus pedidos' : 'Loja');
+    if (!reg) return { titulo, esq: 'pedido', topo: cab, h: esqueleto('pedido').replace(/<div class="topo">.*?<\/div>/s, () => cab) };
     if (reg.erro === 'pedido') return { titulo, h: `<div class="pg">${topo}<div class="vazio"><h1>Não encontramos este pedido</h1><p>O link pode estar incompleto, ou o pedido é antigo e já foi apagado.</p><a class="bt pri" href="#inicio">Ir para a loja</a></div></div>` };
     return { titulo, h: `<div class="pg">${topo}<div class="vazio"><h1>${reg.erro === 'rede' ? 'Sem internet' : 'A loja não respondeu'}</h1><p>${reg.erro === 'rede' ? 'Quando a internet voltar, o pedido aparece aqui.' : 'Tente de novo daqui a pouco.'}</p><button type="button" class="bt pri" data-a="rever" data-ref="${id}">Tentar de novo</button></div></div>` };
   }
@@ -259,6 +279,6 @@ export function telaMeus() {
 }
 export async function buscarMeus(n = 10) {
   await Promise.all(meusVisiveis().slice(0, n).map((m) => buscar(m.id)));
-  if (['pedidos', 'inicio', 'conta'].includes(rota()[0])) pintar();
+  if (['pedidos', 'inicio', 'conta'].includes(rota()[0])) manterLugar(pintar);
 }
 export const ativo = () => { const m = G.meus[0], d = m && pedidos[m.id]?.d; return d && ['novo', 'aprovado'].includes(d.estado) ? d : null; };

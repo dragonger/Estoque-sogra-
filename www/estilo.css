@@ -191,6 +191,9 @@ button:disabled{opacity:.35;cursor:default}
 .bt,.tipo,.volta,.ferr,.passo button,.item,.rg,.sacola-bar,.aviso{transition:transform .15s cubic-bezier(.16,1,.3,1),opacity .15s}
 .bt:active,.tipo:active,.volta:active,.ferr:active,.passo button:active,.sacola-bar:active,.aviso:active{transform:scale(.95)}
 .item:active,.rg:active{transform:scale(.98)}
+/* o botao apertado encolhe: sem esta folga, o toque rente a borda cai fora dele e se perde */
+.bt,.tipo,.volta,.ferr,.passo button,.item,.rg,.sacola-bar,.aviso{position:relative}
+:is(.bt,.tipo,.volta,.ferr,.passo button,.item,.rg,.sacola-bar,.aviso):active::after{content:"";position:absolute;inset:-3%}
 .bt.perigo{background:var(--cerejaClaro);color:var(--cereja)}
 label.bt{cursor:pointer}
 label.bt:focus-within{outline:3px solid var(--tinta);outline-offset:2px}
@@ -294,6 +297,9 @@ textarea.caixa.obs{font-size:1.0625rem}
 #folha{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;justify-content:center;background:rgba(14,11,12,.62)}
 #folha>div{width:100%;max-width:430px;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;background:#fff;border-radius:26px 26px 0 0;padding:4px 16px calc(16px + env(safe-area-inset-bottom));outline:0}
 #folha h2{margin:16px 0 8px}
+#folha h3{margin:18px 0 0;font-size:1rem}
+.novidades{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:14px}
+.novidades b,.novidades span{display:block}
 #folha .pilha,.pilha{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 #folha .caixa{margin-bottom:4px}
 
@@ -514,3 +520,17 @@ h1+p{margin-top:6px}
 .pix h3{font-size:1.125rem;font-weight:800;line-height:1.2;margin:20px 0 4px}
 .chave-pix{overflow-wrap:anywhere}
 .caixa[aria-invalid=true]{border-color:var(--cereja)}
+
+/* recado embaixo do campo: erro em vermelho, dica em amarelo */
+.recado{margin-top:8px;font-size:.9375rem;font-weight:700;line-height:1.3}
+.recado.erro{color:var(--cereja)}
+.recado.dica{padding:8px 12px;border-radius:12px;background:var(--aviso);font-weight:600}
+.duas>.recado{grid-column:1/-1;margin-top:0}
+.duas>.recado.erro{margin-top:2px}
+/* Mais opcoes do cadastro */
+.mais-op{margin-top:16px;border-top:2px solid var(--linha);border-bottom:2px solid var(--linha);padding-bottom:4px}
+.mais-op[open]{padding-bottom:14px}
+.mais-op summary{justify-content:space-between;padding:8px 0}
+.mais-op summary .info{display:block;min-width:0}
+.mais-op summary small{display:block;font-weight:500}
+.mais-op[open] summary small{display:none}
