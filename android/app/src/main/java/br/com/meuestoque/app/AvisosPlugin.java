@@ -14,6 +14,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.IOException;
 import org.json.JSONArray;
 import org.json.JSONException;
 
@@ -25,6 +26,7 @@ public class AvisosPlugin extends Plugin {
     @Override
     public void load() {
         AvisosReceptor.criarCanal(getContext());
+        PedidosServico.criarCanal(getContext());
     }
 
     @PluginMethod
@@ -36,6 +38,25 @@ public class AvisosPlugin extends Plugin {
         }
         AvisosReceptor.programar(getContext(), lista);
         call.resolve();
+    }
+
+    // Sem url, slug e chave ({}): para de vigiar e apaga o que guardou.
+    @PluginMethod
+    public void vigiarLoja(PluginCall call) {
+        String url = call.getString("url"), slug = call.getString("slug"), chave = call.getString("chave");
+        if (!PedidosLogica.lojaValida(url, slug, chave)) {
+            PedidosServico.desligar(getContext());
+            if (url == null && slug == null && chave == null) call.resolve();
+            else call.reject("loja");
+            return;
+        }
+        try {
+            // optLong: o getLong do Capacitor recusa numero pequeno (chega como Integer)
+            PedidosServico.vigiar(getContext(), url, slug, chave, call.getData().optLong("cursor"));
+            call.resolve();
+        } catch (IOException | JSONException e) {
+            call.reject("loja");
+        }
     }
 
     private boolean precisaPedir() {

@@ -2,6 +2,7 @@
 // Um pedido pode ter mais de um pagamento (pagou em dobro): todos ficam registrados e vao para o app.
 import { exigir, json, corpoJson, sorteio } from './comum.js';
 import * as mp from './mercadopago.js';
+import { copiaECola } from './pix.js';
 
 const CONFERIR_A_CADA = 5000;            // ms entre consultas por pedido, quando a cliente fica olhando a pagina
 const POR_PEDIDO = 10;                   // cobrancas novas por pedido em 24 h
@@ -22,14 +23,23 @@ const lerPedido = (bd, id) => bd.prepare('SELECT * FROM pedidos WHERE id = ?').b
 const vivas = (bd, pedido) => todas(bd.prepare("SELECT * FROM cobrancas WHERE pedido = ? AND estado = 'aberta'").bind(pedido));
 const encerrar = (bd, id) => bd.prepare("UPDATE cobrancas SET estado = 'encerrada', analise = 0, copia = NULL, qr = NULL, url = NULL WHERE id = ?").bind(id).run();
 const emAnalise = async (bd, pedido, id = null) => !!await bd.prepare("SELECT 1 AS s FROM cobrancas WHERE pedido = ?1 AND estado = 'aberta' AND analise = 1 AND (?2 IS NULL OR id = ?2)").bind(pedido, id).first();
-const jaPago = async (bd, pedido) => !!await bd.prepare("SELECT 1 AS s FROM pagamentos WHERE pedido = ? AND cobre = 1 AND estado IN ('pago', 'contestado')").bind(pedido).first();
+// conta tambem o Pix direto que a vendedora confirmou: nao se cobra de novo
+const jaPago = async (bd, pedido) => !!await bd.prepare(`SELECT 1 AS s FROM pagamentos WHERE pedido = ?1 AND cobre = 1 AND estado IN ('pago', 'contestado')
+  UNION ALL SELECT 1 FROM pedidos WHERE id = ?1 AND pago_direto > 0`).bind(pedido).first();
 
 /** O que a cliente ve. Pagamento menor que a cobranca nao conta como pago, mas vai para o app. */
 export async function situacao(env, p, loja, agora) {
-  const bd = env.BD, pg = (await todas(bd.prepare('SELECT * FROM pagamentos WHERE pedido = ? ORDER BY seq').bind(p.id))).filter((x) => x.cobre);
+  const bd = env.BD, todos = await todas(bd.prepare('SELECT * FROM pagamentos WHERE pedido = ? ORDER BY seq').bind(p.id)), pg = todos.filter((x) => x.cobre);
   const abertas = (await vivas(bd, p.id)).filter((c) => c.analise || c.expira > agora.toISOString());
-  const base = { ligado: podePagar(env, loja) }, de = (estado) => { const l = pg.filter((x) => x.estado === estado); return l.length && { ...base, estado, forma: l.at(-1).forma, valor: l.reduce((s, x) => s + x.valor, 0) }; };
-  return de('pago') || de('contestado') || (abertas.length && { ...base, estado: 'esperando', forma: abertas.at(-1).forma, valor: abertas.at(-1).valor, ...(abertas.some((c) => c.analise) ? { forma: 'cartao', analise: true } : {}) })
+  // o copia e cola leva a chave: so para pedido aprovado e sem dinheiro nenhum a caminho ou recebido
+  const total = totalDe(p), deve = loja.pix && p.estado === 'aprovado' && total > 0 && !p.pago_direto
+    && !todos.some((x) => x.estado === 'pago' || x.estado === 'contestado') && !await emAnalise(bd, p.id);
+  const pix = deve ? JSON.parse(loja.pix) : null;
+  const base = { ligado: podePagar(env, loja), direto: pix && { copiaECola: copiaECola(pix, total, p.numero), valor: total, nome: pix.nome } };
+  const soma = (l) => l.reduce((s, x) => s + x.valor, 0), de = (estado) => { const l = pg.filter((x) => x.estado === estado); return l.length && { ...base, estado, forma: l.at(-1).forma, valor: soma(l) }; };
+  const porFora = p.pago_direto && { ...base, estado: 'pago', forma: 'pix', valor: p.pago_direto + soma(pg.filter((x) => x.estado === 'pago')) };
+  return (porFora ? de('contestado') || porFora : de('pago') || de('contestado'))
+    || (abertas.length && { ...base, estado: 'esperando', forma: abertas.at(-1).forma, valor: abertas.at(-1).valor, ...(abertas.some((c) => c.analise) ? { forma: 'cartao', analise: true } : {}) })
     || de('devolvido') || { ...base, estado: 'nenhum', forma: null, valor: 0 };
 }
 
@@ -87,7 +97,7 @@ async function fechar(env, c, agora) {
 /** Depois que a vendedora mexe no pedido: cobranca de outro valor, ou de pedido que nao esta mais aprovado, e fechada. */
 export async function acertarCobrancas(env, pedidoId, agora) {
   if (!configurado(env)) return;
-  const p = await lerPedido(env.BD, pedidoId), vale = p.estado === 'aprovado' ? totalDe(p) : -1;
+  const p = await lerPedido(env.BD, pedidoId), vale = p.estado === 'aprovado' && !p.pago_direto ? totalDe(p) : -1;
   for (const c of await vivas(env.BD, pedidoId)) if (c.valor !== vale) await fechar(env, c, agora);
 }
 
@@ -101,7 +111,8 @@ export async function cobrar(env, req, pedidoId, forma, agora) {
   exigir(podePagar(env, loja), 503, 'pagamento');
   const total = totalDe(p), livre = async () => exigir(!await jaPago(bd, p.id), 409, 'pago');
   await livre();
-  exigir(p.estado === 'aprovado' && total > 0, 409, 'estado');
+  // com a chave da vendedora cadastrada, o Pix e o direto: o do Mercado Pago nao nasce mais
+  exigir(p.estado === 'aprovado' && total > 0 && !(forma === 'pix' && loja.pix), 409, 'estado');
   // o Mercado Pago exige o e-mail no Pix; ele segue para la e nao fica guardado aqui
   const email = typeof corpo.email === 'string' ? corpo.email.trim() : '';
   if (forma === 'pix') exigir(email.length <= 128 && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(email), 400, 'email');
@@ -153,12 +164,17 @@ export async function cobrar(env, req, pedidoId, forma, agora) {
   return resposta(c);
 }
 
+/** Pix do Mercado Pago que sobrou depois que a vendedora cadastrou a chave. */
+const trocadaPeloDireto = async (bd, c) => c.forma === 'pix' && !!await bd.prepare('SELECT 1 AS s FROM lojas WHERE slug = ? AND pix IS NOT NULL').bind(c.loja).first();
+
 /** Se o aviso se perdeu, a propria cliente olhando a pagina resolve. No maximo uma consulta a cada poucos segundos. */
 export async function conferirPedido(env, pedidoId, agora) {
   if (!configurado(env)) return;
-  const l = await todas(env.BD.prepare("UPDATE cobrancas SET conferida = ? WHERE pedido = ? AND estado = 'aberta' AND conferida < ? RETURNING *")
+  // Pix aberto com a chave cadastrada e fechado ja na primeira olhada; se nao der, volta ao ritmo normal
+  const l = await todas(env.BD.prepare(`UPDATE cobrancas SET conferida = ?1 WHERE pedido = ?2 AND estado = 'aberta' AND (conferida < ?3
+    OR (conferida = criada AND forma = 'pix' AND EXISTS (SELECT 1 FROM lojas WHERE slug = cobrancas.loja AND pix IS NOT NULL))) RETURNING *`)
     .bind(agora.toISOString(), pedidoId, new Date(agora - CONFERIR_A_CADA).toISOString()));
-  for (const c of l) await tentar(() => conferir(env, c, agora));
+  for (const c of l) if (await trocadaPeloDireto(env.BD, c)) await fechar(env, c, agora); else await tentar(() => conferir(env, c, agora));
 }
 
 /** Rotina: confere as abertas e as dos ultimos 3 dias, e tenta de novo fechar as que perderam a validade. */
@@ -170,7 +186,7 @@ export async function vigiar(env, agora = new Date()) {
   for (const c of await todas(bd.prepare("SELECT * FROM cobrancas WHERE estado = 'aberta' OR (criada > ? AND recurso IS NOT NULL) ORDER BY conferida LIMIT 6").bind(ha(3 * 864e5)))) {
     await bd.prepare('UPDATE cobrancas SET conferida = ? WHERE id = ?').bind(agora.toISOString(), c.id).run();
     const p = c.estado === 'aberta' ? await lerPedido(bd, c.pedido) : null;
-    if (c.estado === 'aberta' && (p?.estado !== 'aprovado' || totalDe(p) !== c.valor)) await fechar(env, c, agora);
+    if (c.estado === 'aberta' && (p?.estado !== 'aprovado' || p.pago_direto || totalDe(p) !== c.valor || await trocadaPeloDireto(bd, c))) await fechar(env, c, agora);
     else await tentar(() => conferir(env, c, agora));
   }
 }

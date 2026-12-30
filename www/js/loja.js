@@ -1,7 +1,8 @@
 // Regras da loja online. Sem tela, sem banco e sem rede: tudo aqui e testado em testes/loja.test.js.
 // A API esta em servidor/CONTRATO.md.
 import { diasAteVencer, estoque, novoId, precoKit, tipoDesenho } from './nucleo.js';
-import { acharCliente, reservas, totalPedido } from './pedidos.js';
+import { acharCliente, pixComEla, reservas, totalPedido } from './pedidos.js';
+import { pixDaVitrine } from './pix.js';
 
 // o servidor troca caractere de controle por espaco e recusa a vitrine inteira se sobrar vazio: aqui e igual
 const cortar = (t, max) => String(t ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max).trim();
@@ -90,7 +91,7 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
   }
   return {
     nome: cortar(loja.nome, 60) || 'Minha loja', vendedora: cortar(loja.vendedora, 40) || 'Vendedora', whatsapp: loja.whatsapp || '',
-    aberta, pagarOnline: !!(loja.pagarOnline && loja.podePagar), sobreRetirada: cortar(loja.sobreRetirada, 80), sobreEntrega: cortar(loja.sobreEntrega, 80), itens: itens.slice(0, 3000), livre,
+    aberta, pagarOnline: !!(loja.pagarOnline && loja.podePagar), sobreRetirada: cortar(loja.sobreRetirada, 80), sobreEntrega: cortar(loja.sobreEntrega, 80), pix: pixDaVitrine(loja.pix), itens: itens.slice(0, 3000), livre,
   };
 }
 
@@ -118,6 +119,7 @@ export function pedidoDaLoja(remoto, { clientes, pedidos }, agora = new Date()) 
   // recusado e cancelado voltam assim; o resto volta como novo (quem reserva e o app)
   const estado = remoto.estado === 'recusado' || remoto.estado === 'cancelado' ? remoto.estado : 'novo';
   const antes = remoto.estado === 'aprovado' || remoto.estado === 'entregue' ? remoto.estado : null;
+  const pix = pixDoPedido(remoto, agora);
   return {
     id: novoId(), codigo: pedidos.reduce((m, p) => Math.max(m, p.codigo), 0) + 1, rev: 1, estado,
     criado: typeof remoto.criado === 'string' && !Number.isNaN(Date.parse(remoto.criado)) ? new Date(remoto.criado).toISOString() : agora.toISOString(),
@@ -125,15 +127,18 @@ export function pedidoDaLoja(remoto, { clientes, pedidos }, agora = new Date()) 
     obs: typeof remoto.obs === 'string' ? cortar(remoto.obs, 300) : '', entrega: remoto.entrega === 'entregar' ? 'entregar' : 'retirar',
     itens, fechado: null, reservaAte: null, motivo: null, operacaoId: null,
     loja: { id: remoto.id, numero: remoto.numero, itens: remoto.itens.length, ...(antes ? { antes } : {}) },
+    ...(pix ? { pixRecebido: pix } : {}),
   };
 }
+/** O Pix direto que o servidor lembra deste pedido (celular recuperado), ou null. */
+export const pixDoPedido = (remoto, agora = new Date()) => (inteiroEntre(remoto?.pagoDireto, 1, 1e9) ? { valor: remoto.pagoDireto, quando: agora.toISOString() } : null);
 
 /** O motivo que ela anotou fica so aqui: a cliente veria, e pode ser "A pessoa desistiu".
  * Corpo de PUT /v1/minha/pedidos/:id. "aprovadas" segue a ordem dos itens como o servidor mandou. */
 export function resumo(pedido) {
   const aprovadas = Array.from({ length: pedido.loja.itens }, () => (pedido.estado === 'novo' ? null : 0));
   for (const i of pedido.itens) aprovadas[i.pos] = i.qtdAprovada;
-  return { estado: pedido.estado, motivo: '', reservaAte: pedido.reservaAte, aprovadas };
+  return { estado: pedido.estado, motivo: '', reservaAte: pedido.reservaAte, aprovadas, pagoDireto: pixComEla(pedido) };
 }
 
 // ---------- pagamentos ----------
@@ -156,9 +161,12 @@ export function juntarPagos(pagos, novos) {
   return r;
 }
 
-/** O que a tela mostra de um pedido: null se ninguem pagou. */
-export function pagamentoDo(pagamentos, pedido) {
-  if (!pagamentos?.length) return null;
+/** O que a tela mostra de um pedido: null se ninguem pagou.
+ * O Pix direto (pedido.pixRecebido) entra como pagamento; direto e mp dizem por onde devolver o que sobrou com ela. */
+export function pagamentoDo(doMP, pedido) {
+  const pix = pedido.pixRecebido;
+  const pagamentos = [...(doMP || []), ...(pix ? [{ forma: 'pix', direto: true, estado: pixComEla(pedido) > 0 ? 'pago' : 'devolvido', valor: pix.valor, devolvido: pix.devolvido || 0 }] : [])];
+  if (!pagamentos.length) return null;
   const pagos = pagamentos.filter((p) => p.estado === 'pago');
   const contestado = pagamentos.find((p) => p.estado === 'contestado');
   const liquido = pagos.reduce((s, p) => s + Math.max(0, p.valor - p.devolvido), 0);
@@ -171,6 +179,9 @@ export function pagamentoDo(pagamentos, pedido) {
     devolvidoEmParte: estado === 'pago' ? pagos.reduce((s, p) => s + p.devolvido, 0) : 0,
     dobro: pagos.length > 1,
     diferenca: estado === 'pago' && !cancelado ? liquido - total : 0,
-    aDevolver: cancelado && estado === 'pago',
+    // cartao contestado nao segura a devolucao do Pix que esta com ela
+    aDevolver: cancelado && (estado === 'pago' || pixComEla(pedido) > 0),
+    ...(estado === 'devolvido' && pagamentos.every((p) => p.direto) ? { soDireto: true } : {}),
+    ...(pixComEla(pedido) > 0 ? { direto: true, ...(pagos.some((p) => !p.direto) ? { mp: true } : {}) } : {}),
   };
 }

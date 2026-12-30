@@ -176,6 +176,19 @@ public class LeitorActivity extends AppCompatActivity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    // O leitor cobre a tela principal: o app continua na frente.
+    @Override
+    protected void onStart() {
+        super.onStart();
+        PedidosServico.apareceu();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        PedidosServico.sumiu();
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();

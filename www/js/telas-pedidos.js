@@ -70,7 +70,7 @@ export function ligarPedidos(c) {
   const botaoZap = (p) => {
     if (!P.chaveTelefone(p.telefone)) return '';
     const l = dados.config.loja, s = dados.config.lojaSync, link = loja().linkDoPedido(p), pagamento = loja().pagamento(p), pergunta = perguntaSeQuer(p, pagamento);
-    const texto = mensagemDoPedido(p, { pagamento, link, pagarNoLink: !!(l?.pagarOnline && l.podePagar) });
+    const texto = mensagemDoPedido(p, { pagamento, link, pagarNoLink: !!(l?.pix || (l?.pagarOnline && l.podePagar)) });
     const nome = p.estado === 'novo' ? 'Chamar no WhatsApp' : pergunta ? 'Perguntar se ainda quer' : 'Mandar a resposta';
     // pedido que a loja ja apagou, ou codigo recusado: o link nao vai chegar, entao nao promete
     const espera = l && p.loja && p.estado !== 'novo' && !pergunta && !link && !s?.recusada && !s?.apagados?.[p.id] && !pedidoJaApagado(p);
@@ -112,7 +112,7 @@ export function ligarPedidos(c) {
     const foraH = fora.length ? h`<h2>Ficou de fora</h2>${fora.map((i) => linhaIt({ ...i, preco: null }, i.qtd - i.qtdAprovada))}` : '';
     if (p.estado === 'aprovado') {
       return caixa(h`${comFalta(p, faltaNoEstoque()) ? bilhete(I.sino, 'Falta peça no estoque.', 'Alguma saiu depois da reserva. Corrija a quantidade do produto ou cancele esta reserva.', 'ruim') : ''}
-        ${prazo(p)}${botaoZap(p)}${queDia(p)}${itens}${foraH}`);
+        ${prazo(p)}${loja().botaoRecebi(p)}${botaoZap(p)}${queDia(p)}${itens}${foraH}`);
     }
     const frase = { entregue: 'Entregue. Já está nas suas vendas.', recusado: 'Você recusou este pedido.', cancelado: 'Você cancelou a reserva.' }[p.estado];
     return caixa(h`<div class="bilhete"><div><b>${frase}</b>${p.motivo ? h`<br>${p.motivo}` : ''}</div></div>${p.estado === 'entregue' ? '' : botaoZap(p)}${itens}${foraH}${p.estado === 'entregue' ? h`<button class="bt cheio depois" data-a="desfazerEntrega" data-id="${id}">Desfazer entrega</button>` : ''}`);
@@ -244,16 +244,34 @@ export function ligarPedidos(c) {
       if (v) salvar(() => P.recusar(pedido(d.id), v === '-' ? '' : v, ctx()), () => { aba = 'novos'; desenhar(); avisar('Pedido recusado.'); });
     },
     async cancelarPedido(d) {
-      const dev = loja().devolver(pedido(d.id));
-      if (await perguntar('Cancelar a reserva?', dev ? `${dev} As peças ficam livres para vender de novo.` : 'As peças ficam livres para vender de novo.', 'Sim, cancelar', 'Não, manter', 'perigo'))
+      const p = pedido(d.id), dev = loja().devolver(p), livres = 'As peças ficam livres para vender de novo.';
+      // a cliente pode ter pago na chave sem ela ter marcado ainda
+      const talvez = !dev && loja().podeTerPix(p);
+      const texto = talvez ? `Antes, veja no aplicativo do banco se a ${primeiro(p)} já pagou por Pix. Se pagou, volte e toque em “Recebi o Pix”: assim o aplicativo lembra você de devolver. ${livres}` : dev ? `${dev} ${livres}` : livres;
+      if (await perguntar('Cancelar a reserva?', texto, talvez ? 'Não pagou, cancelar' : 'Sim, cancelar', talvez ? 'Voltar' : 'Não, manter', 'perigo'))
         salvar(() => P.cancelar(pedido(d.id)), () => { desenhar(); avisar('Reserva cancelada. As peças estão livres.'); });
+    },
+    async recebiPix(d) {
+      const p = pedido(d.id);
+      if (!(await perguntar(`Entrou ${reais(P.totalPedido(p))} da ${primeiro(p)} no seu banco?`, `Pedido ${p.loja.numero}. Abra o aplicativo do banco e procure este Pix no extrato. Foto do comprovante não é prova.`, 'Sim, entrou', 'Ainda não'))) return;
+      salvar(() => P.receberPix(pedido(d.id)), () => { desenhar(true); avisar('Pix marcado como recebido.', 'Desfazer', () => A.desfazerPix(d)); });
+    },
+    desfazerPix: (d) => salvar(() => P.desfazerPix(pedido(d.id)), () => { desenhar(true); avisar('Pix desmarcado.'); }),
+    async marqueiErrado(d) {
+      const nome = primeiro(pedido(d.id));
+      if (await perguntar(`O Pix da ${nome} não entrou?`, `O pedido volta a ficar sem pagamento e a ${nome} vê o código para pagar. Isto não devolve dinheiro.`, 'Não entrou, desmarcar', 'Voltar')) A.desfazerPix(d);
+    },
+    async devolviPix(d) {
+      const p = pedido(d.id);
+      if (!(await perguntar(`Devolveu ${reais(P.pixComEla(p))} para ${primeiro(p)}?`, 'Devolva pelo Pix, no aplicativo do seu banco, e só depois confirme.', 'Sim, devolvi', 'Ainda não'))) return;
+      salvar(() => P.devolverPix(pedido(d.id)), () => { desenhar(true); avisar('Anotado: dinheiro devolvido.', 'Desfazer', () => salvar(() => P.devolverPix(pedido(d.id), true), () => desenhar(true))); });
     },
     renovarPedido: (d) => salvar(() => P.renovar(pedido(d.id)), () => { desenhar(true); avisar(`Guardado até ${diaMes(pedido(d.id).reservaAte)}.`); }),
     async entregarPedido(d) {
       const p = pedido(d.id);
-      const pg = loja().falta(p), jaPago = !pg ? '' : pg.falta ? ` Já foram pagos ${reais(pg.pago.valor)}: falta receber ${reais(pg.falta)}.` : ' Já foi pago pela loja.';
+      const pg = loja().falta(p), jaPago = !pg ? '' : pg.falta ? ` Já foram pagos ${reais(pg.pago.valor)}: falta receber ${reais(pg.falta)}.` : pg.pago.direto && !pg.pago.mp ? ' O Pix já está marcado como recebido.' : ' Já foi pago pela loja.';
       const receber = P.totalPedido(p) > 0 && (pg ? pg.falta > 0 : loja().pagamento(p)?.estado !== 'contestado');
-      if (!(await perguntar(`Entregou para ${primeiro(p)}?`, `Vai virar uma venda de ${reais(P.totalPedido(p))} e as peças saem do estoque.${jaPago}${receber ? ' Se for Pix, veja se o dinheiro entrou. Print não é prova.' : ''}`, 'Sim, entreguei', 'Ainda não'))) return;
+      if (!(await perguntar(`Entregou para ${primeiro(p)}?`, `Vai virar uma venda de ${reais(P.totalPedido(p))} e as peças saem do estoque.${jaPago}${receber ? ' Se for Pix, veja se o dinheiro entrou. Foto do comprovante não é prova.' : ''}`, 'Sim, entreguei', 'Ainda não'))) return;
       tentar(async () => {
         // antes das perguntas: se faltar peca, avisa ja
         let r = P.entregar(p, cliente(p.clienteId) || { id: null, nome: p.nome }, produto), clientes = [];
@@ -275,6 +293,7 @@ export function ligarPedidos(c) {
     comProblema: () => { const f = faltaNoEstoque(); return pedidos().filter((p) => comFalta(p, f)).length; },
     vencidas: () => P.vencidas(pedidos()).length,
     abrirReservados: () => { aba = 'reservados'; },
+    abrirNovos: () => { aba = 'novos'; },
     doCliente: (id) => { const l = pedidos().filter((p) => p.clienteId === id && ['novo', 'aprovado'].includes(p.estado)).sort(ordem); return l.length ? h`<h2>Pedidos em aberto</h2>${l.map((p) => cartao(p, faltaNoEstoque()))}` : ''; },
   };
 }

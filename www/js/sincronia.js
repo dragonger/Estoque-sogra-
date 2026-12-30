@@ -2,10 +2,33 @@
 // O app e a fonte da verdade: pedido ja gravado nunca e regravado daqui. O que ja foi enviado fica em config.lojaSync.
 import { dados, gravar, foto, epoca, aoGravar } from './banco.js';
 import * as L from './loja.js';
+import { vigiarLoja } from './nativo.js';
+import { pixDaVitrine, pixDoServidor } from './pix.js';
 
 const ESPERA = 20000, ESPERA_FOTO = 45000, FOTO_MAX = 900000;
 const VAZIO = () => ({ cursor: 0, enviados: {}, vitrine: '', cursorPagos: 0, pagos: {} });
 export const estadoSync = () => ({ ...VAZIO(), ...dados.config.lojaSync });
+
+// quem grava config.loja le e grava na mesma vez: a memoria so muda depois do banco, e duas juntas se apagariam
+let escrita = Promise.resolve();
+function naEscrita(f) { const r = escrita.then(f); escrita = r.catch(() => {}); return r; }
+export const mudarLoja = (mudanca) => naEscrita(async () => { const a = dados.config.loja; if (a) await gravar({ config: { loja: { ...a, ...mudanca } } }); });
+
+/** O que o Android precisa para avisar de pedido com o app fechado; {} desliga. */
+// escondido, o que chega ainda nao foi visto por ela: o cursor so anda com a tela a vista
+let visto = 0;
+export function estadoVigia() {
+  const l = dados.config.loja, s = estadoSync();
+  if (!globalThis.document?.hidden) visto = s.cursor;
+  return l?.aberta && !s.recusada ? { url: l.url, slug: l.slug, chave: l.chave, cursor: Math.min(visto, s.cursor) } : {};
+}
+let vigiado = null, vigiando = Promise.resolve();
+function vigiar() {
+  const estado = estadoVigia(), marca = JSON.stringify(estado);
+  if (marca === vigiado) return;
+  vigiado = marca;
+  vigiando = vigiando.then(async () => { if (!(await vigiarLoja(estado))) vigiado = null; });
+}
 
 /** como: null, 'enviando', 'ok', 'semRede' ou 'erro'. A chave recusada fica gravada em lojaSync.recusada. */
 export const situacao = { como: null, quando: null };
@@ -53,7 +76,7 @@ async function ciclo() {
   const pedir = async (caminho, o) => { try { return await chamar(loja, caminho, o); } finally { if (!vale()) throw new Falha(-1); } };
   dizer('enviando');
   try {
-    await buscarPedidos(pedir);
+    await buscarPedidos(pedir, vale);
     await enviarEstados(pedir);
     await buscarPagamentos(pedir);
     await publicar(pedir, vale);
@@ -67,29 +90,44 @@ async function ciclo() {
   }
 }
 
-async function buscarPedidos(pedir) {
+async function buscarPedidos(pedir, vale) {
   const chegaram = [];
   for (let pagina = 0; pagina < 100; pagina++) {
     const antes = estadoSync().cursor, r = await pedir(`/v1/minha/pedidos?depois=${antes}`);
     // daqui ate gravar nao ha espera: ninguem muda os pedidos no meio
     const porLoja = new Map([...dados.pedidos.values()].filter((p) => p.loja).map((p) => [p.loja.id, p]));
-    const novos = [], reenviar = {};
+    const novos = [], achados = [], reenviar = {};
     let cursor = antes;
     for (const x of Array.isArray(r.pedidos) ? r.pedidos : []) {
       if (Number.isInteger(x?.seq) && x.seq > cursor) cursor = x.seq;
       const meu = porLoja.get(x?.id);
       // conhecido so reaparece quando a leitura recomeca (backup recuperado, loja religada): vale o estado daqui
-      if (meu) { if (x.estado !== meu.estado) reenviar[meu.id] = 0; continue; }
+      if (meu) {
+        if (x.estado !== meu.estado) reenviar[meu.id] = 0;
+        // backup de antes do "Recebi o Pix": a loja lembra. null e marca desfeita aqui, e vale a daqui
+        const pix = meu.pixRecebido === undefined && L.pixDoPedido(x);
+        if (pix) achados.push({ ...meu, pixRecebido: pix });
+        continue;
+      }
       const p = L.pedidoDaLoja(x, { clientes: [...dados.clientes.values()], pedidos: [...dados.pedidos.values(), ...novos] });
       // ja veio recusado ou cancelado: o servidor sabe, nao ha o que enviar e o link vale
       if (p) { novos.push(p); porLoja.set(p.loja.id, p); if (p.estado !== 'novo') reenviar[p.id] = p.rev; }
     }
     if (cursor === antes && !novos.length) break;
-    await gravarSync((s) => ({ ...s, cursor, enviados: { ...s.enviados, ...reenviar } }), { pedidos: novos });
+    await gravarSync((s) => ({ ...s, cursor, enviados: { ...s.enviados, ...reenviar } }), { pedidos: [...novos, ...achados] });
+    if (achados.length) await reaplicarPix(achados, vale);
     chegaram.push(...novos.filter((p) => p.estado === 'novo'));
     if (!r.mais || cursor === antes) break;
   }
   if (chegaram.length) ouvintes.aoMudar({ chegaram });
+}
+
+// um toque dela enquanto gravava leva o pedido sem a marca: confere depois que as gravacoes dela assentaram
+async function reaplicarPix(achados, vale) {
+  await gravarSync((s) => s);
+  if (!vale()) throw new Falha(-1);
+  const sumiu = achados.map((a) => [dados.pedidos.get(a.id), a.pixRecebido]).filter(([p]) => p && p.pixRecebido === undefined);
+  if (sumiu.length) await gravar({ pedidos: sumiu.map(([p, pixRecebido]) => ({ ...p, pixRecebido, rev: p.rev + 1 })) });
 }
 
 async function enviarEstados(pedir) {
@@ -142,6 +180,8 @@ async function publicar(pedir, vale) {
   const marca = await resumoDe(corpo);
   if (marca === estadoSync().vitrine && estadoSync().noAr) return;
   const r = await pedir('/v1/minha/vitrine', { metodo: 'PUT', corpo });
+  // a chave que a loja confirmou
+  await gravarSync((s) => ({ ...s, pixNoAr: JSON.stringify(vitrine.pix) }));
   const faltam = new Set(Array.isArray(r.faltam) ? r.faltam : []);
   for (const { hash, bytes } of hashes.values()) {
     if (!faltam.delete(hash)) continue;
@@ -150,6 +190,9 @@ async function publicar(pedir, vale) {
   // so anota depois das fotos: se cair no meio, o proximo ciclo manda o resto
   await gravarSync((s) => ({ ...s, vitrine: marca, noAr: Object.fromEntries(vitrine.itens.filter((i) => i.t === 'p').map((i) => [i.id, i.preco])) }));
 }
+
+/** A loja ja esta com a chave Pix (ou sem ela) como esta aqui? */
+export const pixNaLoja = () => !!dados.config.loja && !estadoSync().recusada && estadoSync().pixNoAr === JSON.stringify(pixDaVitrine(dados.config.loja.pix));
 
 // ---------- links para mandar ----------
 /** Link que abre a peca na loja, ou '' se agora ela nao pode ser pedida por la com este preco. */
@@ -182,8 +225,13 @@ const agendar = (ms = 2000) => { if (!dados.config.loja) return; clearTimeout(re
 export function ligarSincronia(o) {
   ouvintes = o;
   // o que o proprio ciclo grava nao chama outro ciclo
-  aoGravar((g) => { if (!g.config?.lojaSync) agendar(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
+  aoGravar((g) => {
+    if (!g.config?.lojaSync) agendar();
+    // restaurar um backup avisa com {}
+    if (!Object.keys(g).length || (g.config && ('loja' in g.config || 'lojaSync' in g.config))) vigiar();
+  });
+  vigiar();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { vigiar(); sincronizar(); } });
   addEventListener('online', () => sincronizar());
   addEventListener('offline', () => { if (dados.config.loja) dizer('semRede'); });
   setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
@@ -200,17 +248,26 @@ export async function conectar(codigo) {
       : e.status === 0 ? 'Não consegui falar com a loja. Veja se a internet está ligada.' : 'A loja não respondeu direito. Tente mais tarde.');
   }
   await rodando;
-  const antiga = dados.config.lojaSync?.de === ligacao.url + '/' + ligacao.slug ? dados.config.lojaSync : null;
-  const loja = {
-    ...ligacao, nome: String(m.nome || 'Minha loja').slice(0, 60), vendedora: String(m.vendedora || '').slice(0, 40),
-    whatsapp: String(m.whatsapp || '').replace(/\D/g, '').slice(0, 11), aberta: false,
-    sobreRetirada: String(m.sobreRetirada || '').slice(0, 80), sobreEntrega: String(m.sobreEntrega || '').slice(0, 80), pagarOnline: false, podePagar: m.pagamento === true,
-    ocultos: antiga?.ocultos || [],
-  };
-  // recomeca do zero: os pedidos repetidos sao reconhecidos pelo numero do servidor
-  await gravar({ config: { loja, lojaSync: { ...VAZIO(), pagos: antiga?.pagos || {}, de: ligacao.url + '/' + ligacao.slug } } });
+  const mesma = await naEscrita(async () => {
+    const de = ligacao.url + '/' + ligacao.slug, atual = dados.config.loja;
+    // codigo novo da mesma loja: os ajustes deste celular ficam como estavam
+    const mesma = !!atual && atual.url === ligacao.url && atual.slug === ligacao.slug;
+    const antiga = dados.config.lojaSync?.de === de || mesma ? dados.config.lojaSync : null;
+    const podePagar = m.pagamento === true;
+    // pix null e chave que ela tirou: nao volta
+    const loja = mesma ? { ...atual, ...ligacao, podePagar, pix: atual.pix !== undefined ? atual.pix : pixDoServidor(m.pix) } : {
+      ...ligacao, nome: String(m.nome || 'Minha loja').slice(0, 60), vendedora: String(m.vendedora || '').slice(0, 40),
+      whatsapp: String(m.whatsapp || '').replace(/\D/g, '').slice(0, 11), aberta: false,
+      sobreRetirada: String(m.sobreRetirada || '').slice(0, 80), sobreEntrega: String(m.sobreEntrega || '').slice(0, 80), pagarOnline: false, podePagar,
+      ocultos: antiga?.ocultos || [], pix: pixDoServidor(m.pix),
+    };
+    // recomeca do zero: os pedidos repetidos sao reconhecidos pelo numero do servidor
+    await gravar({ config: { loja, lojaSync: { ...VAZIO(), pagos: antiga?.pagos || {}, de } } });
+    return mesma;
+  });
   situacao.como = null; situacao.quando = null;
   sincronizar();
+  return { mesma };
 }
 
 /** Ve se o servidor aceita Pix e cartao (muda quando o Mercado Pago e configurado). */
@@ -220,7 +277,7 @@ export async function conferirLoja() {
   try {
     const podePagar = (await chamar(loja, '/v1/minha')).pagamento === true, agora = dados.config.loja;
     if (!agora || agora.chave !== loja.chave || !!agora.podePagar === podePagar) return false;
-    await gravar({ config: { loja: { ...agora, podePagar } } });
+    await mudarLoja({ podePagar });
     return true;
   } catch { return false; }
 }
@@ -236,8 +293,10 @@ export async function fecharNoServidor() {
   } catch { return false; }
 }
 export async function desligar() {
-  const s = estadoSync(), loja = dados.config.loja;
-  // guarda os pagamentos ja vistos e as pecas escondidas, para se ela ligar de novo
-  await gravar({ config: { loja: null, lojaSync: { ...VAZIO(), pagos: s.pagos, de: s.de, ocultos: loja?.ocultos || [] } } });
+  await naEscrita(async () => {
+    const s = estadoSync(), loja = dados.config.loja;
+    // guarda os pagamentos ja vistos e as pecas escondidas, para se ela ligar de novo
+    await gravar({ config: { loja: null, lojaSync: { ...VAZIO(), pagos: s.pagos, de: s.de, ocultos: loja?.ocultos || [] } } });
+  });
   situacao.como = null; situacao.quando = null;
 }

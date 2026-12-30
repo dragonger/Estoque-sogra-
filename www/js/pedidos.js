@@ -192,6 +192,30 @@ export function desfazerEntrega(pedido, operacao, produtoPorId) {
 
 export const totalPedido = (p) => p.itens.reduce((s, i) => s + (i.preco || 0) * (i.qtdAprovada ?? i.qtd), 0);
 
+// ---- Pix direto: o dinheiro cai na chave dela e quem confere e ela ----
+/** Quanto do Pix direto continua com ela. */
+export const pixComEla = (p) => (p.pixRecebido ? p.pixRecebido.valor - (p.pixRecebido.devolvido || 0) : 0);
+/** "Recebi o Pix": vale o total aprovado. */
+export function receberPix(pedido, agora = new Date()) {
+  exigir(pedido, 'aprovado', 'marcar o Pix');
+  if (pixComEla(pedido) > 0) throw new Error('O Pix deste pedido já está marcado.');
+  const valor = totalPedido(pedido);
+  if (!(valor > 0)) throw new Error('Este pedido está sem preço.');
+  return mudar(pedido, { pixRecebido: { valor, quando: agora.toISOString() } });
+}
+/** Marcou errado. Fica null (e nao sem o campo) para a loja nao trazer a marca de volta. */
+export function desfazerPix(pedido) {
+  if (!pedido.pixRecebido) throw new Error('Este pedido não tem Pix marcado.');
+  if (pedido.estado === 'entregue') throw new Error('Desfaça a entrega primeiro.');
+  return mudar(pedido, { pixRecebido: null });
+}
+/** "Ja devolvi", de um pedido que nao vai acontecer. Com desfazer, volta a marca. */
+export function devolverPix(pedido, desfazer = false) {
+  if (!['cancelado', 'recusado'].includes(pedido.estado) || !pedido.pixRecebido) throw new Error('Não há Pix para devolver neste pedido.');
+  const { valor, quando } = pedido.pixRecebido;
+  return mudar(pedido, { pixRecebido: { valor, quando, ...(desfazer ? {} : { devolvido: valor }) } });
+}
+
 // ---- cliente do pedido: mesmo DDD e mesmos 8 ultimos digitos (com ou sem 55 e com ou sem o nono digito) ----
 /** So os digitos, com DDD e sem o 55 do pais. */
 export function telefoneInteiro(t) {
@@ -213,6 +237,8 @@ export function pedidosValidos(lista) {
   const itemOk = (i) => i && typeof i.nome === 'string' && inteiro(i.qtd) && (typeof i.produtoId === 'string' || typeof i.kitId === 'string');
   return Array.isArray(lista) && lista.every((p) => p && typeof p.id === 'string' && typeof p.nome === 'string' && Object.hasOwn(ESTADOS, p.estado)
     && (p.loja == null || (typeof p.loja.id === 'string' && Number.isInteger(p.loja.numero) && Number.isInteger(p.loja.itens) && p.loja.itens <= 60))
+    && (p.pixRecebido == null || (inteiro(p.pixRecebido.valor) && p.pixRecebido.valor <= 1e9 && !Number.isNaN(Date.parse(p.pixRecebido.quando))
+      && (p.pixRecebido.devolvido == null || (inteiro(p.pixRecebido.devolvido) && p.pixRecebido.devolvido <= p.pixRecebido.valor))))
     && (p.dia == null || diaValido(p.dia)) && (p.faltouEm == null || !Number.isNaN(Date.parse(p.faltouEm)))
     && (p.faltou == null || (Array.isArray(p.faltou) && p.faltou.every((f) => f && typeof f.produtoId === 'string' && inteiro(f.qtd))))
     && Number.isInteger(p.codigo) && Number.isInteger(p.rev) && !Number.isNaN(Date.parse(p.criado)) && Array.isArray(p.itens) && p.itens.every(itemOk)

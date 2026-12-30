@@ -246,6 +246,8 @@ main{display:block}
 .pix>p{margin-top:8px}
 .pix .bilhete{margin:12px 0 0}
 .qr{display:block;width:min(100%,240px);height:auto;aspect-ratio:1;margin:0 auto 12px;image-rendering:pixelated}
+.pix .avisar{margin-top:10px}
+.pix .como{margin-bottom:10px}
 .copiado{font-weight:700;color:var(--verde)}
 .copiado:empty{display:none}
 [aria-disabled=true].bt{opacity:.75;cursor:default}

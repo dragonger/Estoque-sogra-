@@ -1890,7 +1890,7 @@ const Mc = ligarMarcas({ T, A, I, h, cru, $, esc, dados, produtos, linha, plural
 ligarCampos();
 const Ct = ligarContas({
   T, A, I, h, cru, esc, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, diaCurto, folha, avisar, tentar, desenhar, vai, rota, pedirCliente, nativo,
-  fecharFolha: () => fecharFolha?.(null), atualizar: (rotas) => { desenharAbas(); atualizarTela(rotas); },
+  abrirNovos: () => Pd.abrirNovos(), fecharFolha: () => fecharFolha?.(null), atualizar: (rotas) => { desenharAbas(); atualizarTela(rotas); },
 });
 
 function atualizarTela(rotas = ['pedidos', 'pedido', 'loja']) {

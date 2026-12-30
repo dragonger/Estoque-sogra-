@@ -133,10 +133,22 @@ export async function exportar() {
   };
 }
 
+// o Pix marcado, desfeito ou devolvido neste celular vale mais que o do backup: senao mandaria devolver duas vezes
+function comPixDaqui(lista) {
+  const meus = [...dados.pedidos.values()].filter((p) => p.pixRecebido !== undefined);
+  const porId = new Map(meus.map((p) => [p.id, p])), porLoja = new Map(meus.filter((p) => p.loja).map((p) => [p.loja.id, p]));
+  return lista.map((x) => {
+    const meu = porId.get(x.id) || (x.loja && porLoja.get(x.loja.id));
+    if (!meu || JSON.stringify(meu.pixRecebido) === JSON.stringify(x.pixRecebido)) return x;
+    return { ...x, pixRecebido: meu.pixRecebido, rev: Math.max(x.rev, meu.rev) }; // rev alta: vai de novo para a loja
+  });
+}
+
 /** Troca tudo pelo que esta em b. backup: como fica o backup online, quando b veio dele. antes: para poder desfazer. */
 export async function restaurar(b, { backup, antes } = {}) {
   // backup antigo nao tem pedidos
   if (b.pedidos != null && !pedidosValidos(b.pedidos)) throw new Error('O arquivo de backup está danificado.');
+  const pedidosDoBackup = comPixDaqui(b.pedidos || []);
   epoca++;
   restaurando = true;
   try {
@@ -156,7 +168,7 @@ export async function restaurar(b, { backup, antes } = {}) {
       if (b.tipos) loja('config').put({ k: 'tipos', v: b.tipos });
       if (b.marcas) loja('config').put({ k: 'marcas', v: marcasDoBackup(b.marcas) });
       if (Array.isArray(b.tiposSeparados)) loja('config').put({ k: 'tiposSeparados', v: b.tiposSeparados.filter((x) => typeof x === 'string') });
-      (b.pedidos || []).forEach((x) => loja('pedidos').put(x));
+      pedidosDoBackup.forEach((x) => loja('pedidos').put(x));
       for (const [k, v] of Object.entries(b.fotos || {})) if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) loja('fotos').put({ k, v });
     });
     await carregar();

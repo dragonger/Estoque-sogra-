@@ -2,6 +2,7 @@
 //
 // O app publica a vitrine e busca os pedidos. Pedido novo nao reserva nada: quem decide e a vendedora, no app.
 import { Erro, exigir, json, sha, sorteio, objeto, corpo, corpoJson, tipoFoto, SEGURANCA, CORS } from './comum.js';
+import { lerPix } from './pix.js';
 import { temPagamento, podePagar, totalDe, situacao, cobrar, conferirPedido, acertarCobrancas, receberAviso, buscarPagamentos, vigiar } from './pagamento.js';
 
 const ESTADOS = ['novo', 'aprovado', 'entregue', 'recusado', 'cancelado'];
@@ -63,7 +64,7 @@ function lojaPublica(env, l) {
   const livre = JSON.parse(l.livre);
   // so diz a quantidade quando esta acabando
   const itens = !l.aberta ? [] : JSON.parse(l.itens).map((i) => ({ i, n: da(i, livre) })).filter((x) => x.n > 0).map(({ i, n }) => ({ ...i, resta: n <= 3 ? n : null }));
-  return { nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, aberta: !!l.aberta, pagamento: podePagar(env, l), sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, itens };
+  return { nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, aberta: !!l.aberta, pagamento: podePagar(env, l), pixDireto: !!l.pix, sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, itens };
 }
 
 // ---------- cliente ----------
@@ -124,7 +125,7 @@ async function acompanhar(env, id, agora) {
   const bd = env.BD, p = /^[0-9a-f]{32}$/.test(id) ? await bd.prepare('SELECT * FROM pedidos WHERE id = ?').bind(id).first() : null;
   exigir(p, 404, 'pedido');
   await conferirPedido(env, p.id, agora);
-  const loja = await bd.prepare('SELECT slug, pagar_online, sobre_retirada, sobre_entrega FROM lojas WHERE slug = ?').bind(p.loja).first();
+  const loja = await bd.prepare('SELECT slug, pagar_online, pix, sobre_retirada, sobre_entrega FROM lojas WHERE slug = ?').bind(p.loja).first();
   // quem tem o link nao ve nome nem telefone
   return json({ id: p.id, loja: p.loja, numero: p.numero, criado: p.criado, entrega: p.entrega, estado: p.estado, motivo: p.motivo, reservaAte: p.reserva_ate, itens: JSON.parse(p.itens),
     // so enquanto o pedido esta aberto: depois, o texto de hoje ja nao fala dele
@@ -146,8 +147,9 @@ async function publicar(bd, req, slug, agora) {
   for (const [id, n] of Object.entries(objeto(v.livre))) livre[texto(id, 60)] = inteiro(n, 0, 1e6);
   const whatsapp = String(v.whatsapp ?? '').replace(/\D/g, '');
   exigir(whatsapp === '' || /^[1-9]\d{9,10}$/.test(whatsapp), 400, 'telefone');
-  await bd.prepare('UPDATE lojas SET nome = ?, vendedora = ?, whatsapp = ?, aberta = ?, pagar_online = ?, sobre_retirada = ?, sobre_entrega = ?, itens = ?, livre = ?, atualizado = ? WHERE slug = ?')
-    .bind(texto(v.nome, 60), texto(v.vendedora, 40), whatsapp, aberta ? 1 : 0, v.pagarOnline === true ? 1 : 0, texto(v.sobreRetirada ?? '', 80, false), texto(v.sobreEntrega ?? '', 80, false), JSON.stringify(itens), JSON.stringify(livre), agora.toISOString(), slug).run();
+  const pix = lerPix(v.pix);
+  await bd.prepare('UPDATE lojas SET nome = ?, vendedora = ?, whatsapp = ?, aberta = ?, pagar_online = ?, sobre_retirada = ?, sobre_entrega = ?, itens = ?, livre = ?, pix = ?, atualizado = ? WHERE slug = ?')
+    .bind(texto(v.nome, 60), texto(v.vendedora, 40), whatsapp, aberta ? 1 : 0, v.pagarOnline === true ? 1 : 0, texto(v.sobreRetirada ?? '', 80, false), texto(v.sobreEntrega ?? '', 80, false), JSON.stringify(itens), JSON.stringify(livre), pix && JSON.stringify(pix), agora.toISOString(), slug).run();
   const usadas = new Set(itens.flatMap((i) => [i.foto, ...(i.itens || []).map((c) => c.foto)]).filter(Boolean));
   const { results } = await bd.prepare('SELECT hash FROM fotos WHERE loja = ?').bind(slug).all();
   const tem = new Set(results.map((r) => r.hash)), sobra = [...tem].filter((h) => !usadas.has(h));
@@ -164,7 +166,7 @@ async function guardarFoto(bd, req, slug, hash) {
 async function buscarPedidos(bd, slug, depois) {
   exigir(/^\d{1,15}$/.test(depois), 400, 'dados');
   const { results } = await bd.prepare('SELECT * FROM pedidos WHERE loja = ? AND seq > ? ORDER BY seq LIMIT 50').bind(slug, Number(depois)).all();
-  return json({ mais: results.length === 50, pedidos: results.map((p) => ({ seq: p.seq, id: p.id, numero: p.numero, criado: p.criado, nome: p.nome, telefone: p.telefone, entrega: p.entrega, obs: p.obs, estado: p.estado,
+  return json({ mais: results.length === 50, pedidos: results.map((p) => ({ seq: p.seq, id: p.id, numero: p.numero, criado: p.criado, nome: p.nome, telefone: p.telefone, entrega: p.entrega, obs: p.obs, estado: p.estado, pagoDireto: p.pago_direto,
     itens: JSON.parse(p.itens).map(({ t, id, nome, qtd, preco }) => ({ t, id, nome, qtd, preco })) })) });
 }
 async function mudarPedido(env, req, slug, id, agora) {
@@ -178,9 +180,10 @@ async function mudarPedido(env, req, slug, id, agora) {
   itens.forEach((i, k) => { i.aprovada = q[k] === null ? null : inteiro(q[k], 0, i.qtd); });
   const ate = m.reservaAte == null ? null : new Date(m.reservaAte);
   exigir(!ate || !Number.isNaN(+ate), 400, 'dados');
+  const direto = inteiro(m.pagoDireto ?? 0, 0, 1e9);
   // reenviar o mesmo estado nao renova o prazo para apagar os dados da cliente
-  await bd.prepare('UPDATE pedidos SET estado = ?, motivo = ?, reserva_ate = ?, itens = ?, mudou = CASE WHEN estado = ? AND reserva_ate IS ? THEN mudou ELSE ? END WHERE loja = ? AND id = ?')
-    .bind(m.estado, texto(m.motivo ?? '', 200, false) || null, ate?.toISOString() ?? null, JSON.stringify(itens), m.estado, ate?.toISOString() ?? null, agora.toISOString(), slug, id).run();
+  await bd.prepare('UPDATE pedidos SET estado = ?, motivo = ?, reserva_ate = ?, itens = ?, pago_direto = ?, mudou = CASE WHEN estado = ? AND reserva_ate IS ? THEN mudou ELSE ? END WHERE loja = ? AND id = ?')
+    .bind(m.estado, texto(m.motivo ?? '', 200, false) || null, ate?.toISOString() ?? null, JSON.stringify(itens), direto, m.estado, ate?.toISOString() ?? null, agora.toISOString(), slug, id).run();
   await acertarCobrancas(env, id, agora);
   return json({ ok: true });
 }
@@ -221,7 +224,7 @@ async function rotear(req, env) {
     if (a === 'avisos' && n === 3 && b === 'mercadopago' && m === 'POST') return await receberAviso(env, req, searchParams, agora);
     if (a === 'minha') {
       const l = await entrar(bd, req);
-      if (n === 2 && m === 'GET') return json({ slug: l.slug, nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, pagamento: temPagamento(env, l.slug) });
+      if (n === 2 && m === 'GET') return json({ slug: l.slug, nome: l.nome, vendedora: l.vendedora, whatsapp: l.whatsapp, sobreRetirada: l.sobre_retirada, sobreEntrega: l.sobre_entrega, pagamento: temPagamento(env, l.slug), pix: l.pix ? JSON.parse(l.pix) : null });
       if (n === 3 && b === 'vitrine' && m === 'PUT') return await publicar(bd, req, l.slug, agora);
       if (n === 4 && b === 'fotos' && m === 'PUT' && /^[0-9a-f]{64}$/.test(c)) return await guardarFoto(bd, req, l.slug, c);
       if (n === 3 && b === 'pedidos' && m === 'GET') return await buscarPedidos(bd, l.slug, searchParams.get('depois') || '0');

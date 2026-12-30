@@ -80,7 +80,7 @@ export const ROTEIRO = {
     ['ver', '#tela a.cheio', 'Ver como a cliente vê', 'Abre a loja igual aparece no celular dela.'],
     ['dados', ['#nomeLoja', '#zapLoja'], 'Nome e WhatsApp', 'É o que a cliente vê para saber de quem é a loja e falar com você.'],
     ['receber', ['#sobreRetirada', '#sobreEntrega'], 'Retirada e entrega', 'Explique como funciona. Por segurança, não escreva o endereço da sua casa.'],
-    ['pagar', '.chave:has(#pagarOnline)', 'Pix e cartão', 'Ligado, a cliente paga pela loja, mas só depois que você aprovar o pedido.'],
+    ['pagar', '.chave:has(#pagarOnline)', 'Pagamento pela loja', 'Ligado, a cliente paga pela loja, mas só depois que você aprovar o pedido.'],
     ['mostrar', '.chave:has([data-ver])', 'O que aparece', 'Desligue a chave para esconder um produto. O que acaba some sozinho.'],
   ],
   produtos: [

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS lojas (
   sobre_entrega TEXT NOT NULL DEFAULT '',
   itens TEXT NOT NULL DEFAULT '[]',
   livre TEXT NOT NULL DEFAULT '{}',    -- quantidades exatas: nunca saem para a cliente
+  pix TEXT,                            -- {chave,nome,cidade} do Pix direto: so sai para a dona e dentro do copia e cola
   atualizado TEXT,
   proximo INTEGER NOT NULL DEFAULT 1001,
   pag_seq INTEGER NOT NULL DEFAULT 0   -- sobe a cada mudanca em pagamentos
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS pedidos (
   estado TEXT NOT NULL DEFAULT 'novo',
   motivo TEXT,
   reserva_ate TEXT,
+  pago_direto INTEGER NOT NULL DEFAULT 0, -- centavos que a vendedora diz ter recebido fora do Mercado Pago
   mudou TEXT NOT NULL,
   UNIQUE (loja, chave)
 );

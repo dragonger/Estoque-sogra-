@@ -33,6 +33,19 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    // Com uma tela do app visivel, o aviso de pedido nao toca.
+    @Override
+    public void onStart() {
+        super.onStart();
+        PedidosServico.apareceu();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        PedidosServico.sumiu();
+    }
+
     // No Android 15+ o app ocupa a tela inteira e o Capacitor so desconta as barras do sistema: o teclado cobria o campo.
     // Isto toma o lugar do ajuste dele e desconta tambem o teclado. Antes do 15, o adjustResize do manifesto basta.
     private void abrirEspacoParaOTeclado() {

@@ -38,6 +38,9 @@ public class AvisosReceptor extends BroadcastReceiver {
             // celular desligado, app atualizado ou relogio mexido: so mostra o que e de hoje
             case Intent.ACTION_BOOT_COMPLETED:
             case Intent.ACTION_MY_PACKAGE_REPLACED:
+                PedidosServico.garantir(c);
+                atualizar(c, true);
+                break;
             case Intent.ACTION_TIME_CHANGED:
             case Intent.ACTION_TIMEZONE_CHANGED:
                 atualizar(c, true);

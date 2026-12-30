@@ -274,7 +274,7 @@ const PARTES = {
     await btn('Nova venda').click(); await ve('Falta peça para um pedido reservado'); await p.locator('[data-a=verReservados]').click(); await cart('Rosa').click(); await ve('Falta peça no estoque.'); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await ve('o pedido leva 1 e o estoque tem 0'); assert.equal((await peds())[0].estado, 'aprovado');
     await ir('historico'); await linha('Argola').click(); await naFolha('Desfazer esta').click(); await naFolha('Desfazer').click(); await ve('Movimentação desfeita');
     // entrega vira venda; desfazer volta a reservar
-    await aba('Pedidos'); await cart('Rosa').click(); await btn('Confirmar entrega').click(); assert((await texto('#folha')).includes('Se for Pix, veja se o dinheiro entrou. Print não é prova.')); await foto('10b-entregou'); await naFolha('Ainda não').click(); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); await foto('11-entregue'); let e = await estoque(); assert.deepEqual([e.a, e.b], [0, 8]); let u = await ultima(); assert.deepEqual([u.motivo, u.clienteNome, u.pedidoId], ['venda', 'Rosa <u>Dias</u>', ped.id]);
+    await aba('Pedidos'); await cart('Rosa').click(); await btn('Confirmar entrega').click(); assert((await texto('#folha')).includes('Se for Pix, veja se o dinheiro entrou. Foto do comprovante não é prova.')); await foto('10b-entregou'); await naFolha('Ainda não').click(); await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); await foto('11-entregue'); let e = await estoque(); assert.deepEqual([e.a, e.b], [0, 8]); let u = await ultima(); assert.deepEqual([u.motivo, u.clienteNome, u.pedidoId], ['venda', 'Rosa <u>Dias</u>', ped.id]);
     await btn('Desfazer entrega').click(); await naFolha('Desfazer').click(); await h1('Rosa'); e = await estoque(); assert.deepEqual([e.a, e.b], [1, 10]); assert.equal((await peds())[0].estado, 'aprovado');
     await btn('Confirmar entrega').click(); await naFolha('Sim, entreguei').click(); await naFolha('Sim, já pagou').click(); await h1('Entrega feita'); await btn('Voltar aos pedidos').click(); await cart('Rosa').waitFor(); await cart('Rosa').click(); await ve('Já está nas suas vendas'); await ir('historico'); await linha('Argola').click(); await naFolha('Desfazer esta').click(); assert((await texto('#folha')).includes('continuam guardadas para o pedido')); await naFolha('Desfazer').click(); await ve('Movimentação desfeita'); assert.equal((await peds())[0].estado, 'aprovado');
     // prazo vencido: avisa, nao cancela, da para renovar
@@ -494,7 +494,7 @@ const PARTES = {
     // pago: aparece no cartao e no pedido, e a entrega nao diz "Vai receber"
     await s.pagar(rosa, 'pix'); await sinc(); await ve('Pago com Pix: R$'); t = await texto('#base'); assert(t.includes('Já pago') && !t.includes('Vai receber'), t); z = await zap(); assert(z.includes('Já está pago.') && !z.includes('Total') && !z.includes('O pagamento aparece'), z); await foto('10-pago');
     await aba('Pedidos'); await seg('Reservados'); await ve('Pago com Pix'); await foto('11-reservados-pago'); await cart('Rosa').click();
-    await btn('Confirmar entrega').click(); t = await texto('#folha'); assert(t.includes('Já foi pago') && !t.includes('Vai receber') && !t.includes('Print'), t); await foto('12-entregar-pago'); await naFolha('Sim, entreguei').click(); await h1('Entrega feita'); await ate(() => noServidor(rosa).estado === 'entregue', 'entregue no servidor');
+    await btn('Confirmar entrega').click(); t = await texto('#folha'); assert(t.includes('Já foi pago') && !t.includes('Vai receber') && !t.includes('comprovante'), t); await foto('12-entregar-pago'); await naFolha('Sim, entreguei').click(); await h1('Entrega feita'); await ate(() => noServidor(rosa).estado === 'entregue', 'entregue no servidor');
     await s.devolver(rosa); await sinc(); await abrirPedido('Rosa Dias'); await ve('Pagamento devolvido'); await foto('13-devolvido');
 
     // cancelar pago avisa antes; o dinheiro continua em destaque
@@ -513,7 +513,7 @@ const PARTES = {
     const pagarAMenos = async (id, reaisPagos) => { assert.equal((await s.pedir(`/v1/acompanhar/${id}/cartao`, { metodo: 'POST', corpo: {} })).status, 200); await s.avisar('payment', s.mp.pagarCartao(s.cobranca(id, 'cartao').id, reaisPagos).id); };
     await pagarAMenos(bia, 10); await sinc(); await abrirPedido('Bia'); await ve('Pagou só R$'); t = (await texto()) + (await texto('#base')); assert(t.includes('Pagou só R$ 10,00 de R$ 19,90') && t.includes('Falta receber R$ 9,90') && !t.includes('Vai receber') && !t.includes('Já pago'), t); z = await zap(); assert(z.includes('Já recebi R$ 10,00. Falta R$ 9,90.') && !z.includes('O pagamento aparece'), z); await foto('19-pagou-menos');
     await aba('Pedidos'); await seg('Reservados'); await cart('Bia').getByText('Falta R$').waitFor(); assert.equal(await cart('Bia').getByText('Pago só em parte').count(), 0); await foto('19b-falta-no-cartao'); await cart('Bia').click();
-    await btn('Confirmar entrega').click(); t = await texto('#folha'); assert(t.includes('falta receber R$ 9,90') && t.includes('Print não é prova'), t); await naFolha('Ainda não').click();
+    await btn('Confirmar entrega').click(); t = await texto('#folha'); assert(t.includes('falta receber R$ 9,90') && t.includes('Foto do comprovante não é prova'), t); await naFolha('Ainda não').click();
     await s.pagar(bia, 'pix'); await sinc(); await ve('Pagou R$ 10,00 a mais, devolva no Mercado Pago.'); await ve('Foi pago mais de uma vez.'); z = await zap(); assert(!z.includes('R$') && z.includes('Quando fica bom para você?'), z); await foto('20-pagou-a-mais');
 
     // mudanca feita durante um envio nao se perde
@@ -549,6 +549,137 @@ const PARTES = {
     // desligar
     await ir('loja'); await btn('Desligar a loja deste celular').click(); await naFolha('Desligar').click(); await naFolha('Desligar assim mesmo').click(); await ve('Loja desligada.'); await ve('Loja online: ligar');
     const m = chamadas.length; await p.waitForTimeout(2500); await sinc(); assert.equal(chamadas.length, m); assert.equal((await loja('config')).find((v) => v.k === 'loja').v, null); assert.equal((await peds()).length, 5);
+  },
+
+  // Pix direto, codigo novo e o aviso de pedido com o app fechado
+  async pix(novo) {
+    const x = await novo(true);
+    const { p, ir, btn, naFolha, folha, ve, h1, loja, foto, aba, texto, apertado } = x;
+    const { ligarServidor, CHAVE, SLUG } = await import('./servidor-local.mjs');
+    const s = ligarServidor();
+    await p.route('https://loja.teste/**', async (rota) => {
+      const q = rota.request(), r = await s.fetch(new Request(q.url(), { method: q.method(), headers: await q.allHeaders(), body: q.postDataBuffer() ?? undefined }));
+      await rota.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+    });
+    // o Android de mentira guarda cada chamada de vigiarLoja
+    await p.addInitScript(() => {
+      window.__vigia = []; window.__pediu = 0;
+      window.Capacitor.Plugins.Avisos = { programar: async () => {}, vigiarLoja: async (v) => { window.__vigia.push(v); }, estado: async () => ({ liberado: localStorage.bloqueado !== '1' }),
+        pedir: async () => { window.__pediu++; return { liberado: localStorage.bloqueado !== '1' }; }, addListener: async (e, f) => { window.__tocar = f; }, rota: async () => ({ rota: null }) };
+    });
+    await p.emulateMedia({ reducedMotion: 'reduce' }); // folhas paradas nas capturas
+    await p.reload(); await p.waitForSelector('.grade');
+    const sinc = () => p.evaluate(() => import('./js/sincronia.js').then((m) => m.sincronizar()));
+    const ate = async (f, oque) => { for (let k = 0; k < 120; k++) { if (await f()) return; await p.waitForTimeout(50); } assert.fail('esperei demais: ' + oque); };
+    // a folha aberta em 390, em 320 e com letra grande
+    const folhaFoto = async (n) => {
+      for (const [nome, w, h, letra] of [['', 390, 844, ''], ['-320', 320, 640, ''], ['-320-letra', 320, 640, '30px']]) {
+        await p.setViewportSize({ width: w, height: h }); await p.evaluate((f) => { document.documentElement.style.fontSize = f; }, letra); await p.waitForTimeout(120);
+        assert.deepEqual(await x.cabe(n + nome), []); await foto(n + nome);
+      }
+      await p.evaluate(() => { document.documentElement.style.fontSize = ''; }); await p.setViewportSize({ width: 390, height: 844 });
+    };
+    const vigia = () => p.evaluate(() => window.__vigia.at(-1)), config = async () => (await loja('config')).find((v) => v.k === 'loja').v;
+    const linhaLoja = () => ({ ...s.sql.prepare('SELECT * FROM lojas').get() }), noServidor = (id) => ({ ...s.sql.prepare('SELECT estado, pago_direto FROM pedidos WHERE id = ?').get(id) });
+    const inteira = (n) => p.screenshot({ path: x.foto.pasta + n + '.png', fullPage: true });
+    const codigo = async (chave, botao) => { await p.fill('[name=codigo]', `https://loja.teste/#${SLUG}.${chave}`); await btn(botao).click(); };
+    let quantos = 0;
+    const pedir = async (nome) => {
+      const preco = JSON.parse(linhaLoja().itens).find((i) => i.id === 'b').preco;
+      const r = await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', ip: '9.9.9.' + quantos, corpo: { chave: String(++quantos).padStart(32, '0'), nome, telefone: '11 97777-000' + quantos, entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'b', qtd: 1, preco }] } });
+      assert.equal(r.status, 201, await r.clone().text());
+      return (await r.json()).id;
+    };
+    const abrirPedido = async (nome) => { const v = (await loja('pedidos')).find((y) => y.nome === nome); await ir('pedido/' + v.id); await h1(nome); };
+    const reservar = async (nome) => { await abrirPedido(nome); await btn('Reservar tudo').click(); await ve(`Reservado para ${nome}.`); };
+
+    // sem loja, o Android recebe "desliga"
+    assert.deepEqual(await vigia(), {});
+    await ir('loja'); await codigo(CHAVE, 'Ligar'); await ve('Loja ligada. Ela começa fechada.'); await ate(() => linhaLoja().atualizado, 'publicou');
+    assert.deepEqual(await vigia(), {}); assert.equal(await p.evaluate(() => window.__pediu), 0);
+    await p.fill('#zapLoja', '11 90000-1111'); await p.locator('#zapLoja').blur(); await ate(() => linhaLoja().whatsapp, 'whatsapp');
+    await p.locator('#abrirLoja').click(); await folhaFoto('00-abrir'); await naFolha('Abrir a loja').click(); await ate(() => linhaLoja().aberta === 1, 'abriu');
+    await ate(async () => (await vigia()).chave === CHAVE, 'vigiar'); assert.deepEqual(await vigia(), { url: 'https://loja.teste', slug: SLUG, chave: CHAVE, cursor: 0 });
+    await ate(() => p.evaluate(() => window.__pediu === 1), 'pediu aviso'); await ve('O aviso pode demorar uns 15 minutos ou mais.');
+    await p.locator('#abrirLoja').click(); await ate(async () => !(await vigia()).chave, 'fechada nao vigia'); assert.deepEqual(await vigia(), {});
+    // avisos bloqueados: a tela mostra o botao
+    await p.evaluate(() => { localStorage.bloqueado = '1'; });
+    await p.locator('#abrirLoja').click(); await naFolha('Abrir a loja').click(); await ve('Os avisos de pedido novo estão desligados'); await foto('01-sem-avisos');
+    await p.evaluate(() => { localStorage.bloqueado = '0'; }); await btn('Ligar avisos').click(); await ve('Avisos ligados.'); await ve('O aviso pode demorar uns 15 minutos ou mais.'); assert.equal(await p.getByText('Os avisos de pedido novo estão desligados').isVisible(), false);
+
+    // esconde uma peca e cadastra a chave Pix: errada nao passa
+    await p.locator('#ver-a').click(); await ate(() => !JSON.parse(linhaLoja().itens).some((i) => i.id === 'a'), 'escondeu');
+    const chip = (n) => p.locator('[data-pixtipo]', { hasText: n }), salvar = () => btn('Salvar a chave').click();
+    await salvar(); await ve('Escolha o tipo da chave.'); await chip('CPF').click(); await p.fill('#pixChave', '529.982.247-24'); await salvar(); await ve('Esse CPF não confere.'); await foto('02-pix-errado');
+    const campoErrado = () => p.evaluate(() => { const c = document.querySelector('#pixChave'); return [c.getAttribute('aria-invalid'), document.getElementById(c.getAttribute('aria-describedby'))?.textContent, document.activeElement === c, c.nextElementSibling?.id]; });
+    assert.deepEqual(await campoErrado(), ['true', 'Esse CPF não confere. Veja os 11 números.', true, 'erroPix']);
+    await chip('Chave aleatória').click(); assert.equal(await p.locator('#erroPix').count(), 0);
+    await chip('Celular').click(); assert.equal(await p.getAttribute('#pixChave', 'inputmode'), 'tel'); await p.fill('#pixChave', '11 98888-7777'); await p.fill('#pixNome', 'Joana Conceição dos Santos Araújo');
+    // a tela redesenha sozinha e nao apaga o que ela escreveu
+    await p.locator('#ver-f').click(); await ate(() => !JSON.parse(linhaLoja().itens).some((i) => i.id === 'f'), 'redesenhou');
+    assert.equal(await p.inputValue('#pixChave'), '11 98888-7777'); assert.equal(await chip('Celular').getAttribute('aria-pressed'), 'true');
+    // sair sem salvar avisa e o que ela escreveu continua la
+    await ve('Ainda não salvo.'); await aba('Pedidos'); await ve('A chave Pix não foi salva. Volte e toque em “Salvar a chave”.'); await foto('02b-nao-salva'); await ir('loja'); await ve('Ainda não salvo.'); assert.equal(await p.inputValue('#pixChave'), '11 98888-7777');
+    await salvar(); await ve('Escreva a sua cidade.'); await p.fill('#pixCidade', 'São Paulo'); await salvar();
+    await folha.getByText('O dinheiro vai para esta chave. Está certa?').waitFor(); let t = await x.texto('#folha'); assert(t.includes('(11) 98888-7777') && t.includes('Nome: Joana Conceicao\n') && t.includes('Sao Paulo'), t); await folhaFoto('03-pix-confirmar');
+    await naFolha('Voltar e corrigir').click(); assert.equal((await config()).pix, null); assert.equal(await p.inputValue('#pixChave'), '11 98888-7777');
+    await salvar(); await naFolha('Sim, está certa').click(); await ve('Chave Pix salva.');
+    const pix = { tipo: 'celular', chave: '+5511988887777', nome: 'Joana Conceicao', cidade: 'Sao Paulo' };
+    assert.deepEqual((await config()).pix, pix); await ate(() => linhaLoja().pix, 'pix no servidor'); assert.deepEqual(JSON.parse(linhaLoja().pix), { chave: pix.chave, nome: pix.nome, cidade: pix.cidade });
+    await ve('Chave salva:'); assert.equal(await p.getByText('Ainda não salvo.').isVisible(), false); await inteira('04-pix-salvo');
+    // sem internet nao diz que as clientes ja veem
+    await p.context().setOffline(true); await p.fill('#pixCidade', 'Santos'); await salvar(); await naFolha('Sim, está certa').click(); await ve('Chave salva neste celular. As clientes só veem a mudança quando a loja atualizar.'); await foto('04c-sem-rede');
+    await btn('Tirar a chave').click(); t = await x.texto('#folha'); assert(t.includes('Tirar a chave?') && t.includes('Quem já copiou o código ainda pode pagar.'), t); await folhaFoto('04d-tirar'); await naFolha('Tirar a chave').click(); await ve('Chave tirada deste celular. As clientes ainda podem ver o Pix até a loja atualizar.');
+    await p.context().setOffline(false); await chip('Celular').click(); await p.fill('#pixChave', '11 98888-7777'); await p.fill('#pixNome', pix.nome); await p.fill('#pixCidade', pix.cidade); await salvar(); await naFolha('Sim, está certa').click(); await ve('Chave Pix salva.'); await ate(() => JSON.parse(linhaLoja().pix || 'null')?.cidade === 'Sao Paulo', 'pix de volta');
+    // a pagina inteira no aperto: a captura do apertado so pega o topo
+    const estreito = async (n) => { await p.setViewportSize({ width: 320, height: 640 }); await p.waitForTimeout(300); assert.deepEqual(await x.cabe(n), []); await inteira(n); await p.setViewportSize({ width: 390, height: 844 }); };
+    await estreito('04-pix-salvo-320');
+
+    // pedido aprovado: "Recebi o Pix", desfazer e marcar de novo
+    const rosa = await pedir('Rosa'); await sinc(); await ate(async () => (await vigia()).cursor > 0, 'cursor');
+    await reservar('Rosa'); await ate(() => noServidor(rosa).estado === 'aprovado', 'aprovado');
+    await ate(async () => (await p.locator('a[href*="wa.me/55"]').getAttribute('href')).includes(encodeURIComponent('O pagamento aparece no link.')), 'mensagem com link');
+    await ve('Pix ainda não marcado.'); assert.equal(await p.locator('[data-a=recebiPix] svg').count(), 0); await foto('05-recebi');
+    await btn('Recebi o Pix').click(); t = await x.texto('#folha'); assert(t.includes('Entrou R$ 19,90 da Rosa no seu banco?') && t.includes('Pedido 1001.') && t.includes('Foto do comprovante não é prova.'), t); await folhaFoto('06-confirmar-recebi');
+    await naFolha('Ainda não').click(); assert.equal(noServidor(rosa).pago_direto, 0);
+    await btn('Recebi o Pix').click(); await naFolha('Sim, entrou').click(); await ve('Pago com Pix: R$'); await ate(() => noServidor(rosa).pago_direto === 1990, 'pago no servidor');
+    assert.equal(await btn('Recebi o Pix').count(), 0); await foto('07-pago');
+    await btn('Marquei errado: o Pix não entrou').click(); t = await x.texto('#folha'); assert(t.includes('O Pix da Rosa não entrou?') && t.includes('Isto não devolve dinheiro.'), t); await folhaFoto('07b-marquei-errado'); await naFolha('Voltar').click(); assert.equal(noServidor(rosa).pago_direto, 1990);
+    await btn('Marquei errado: o Pix não entrou').click(); await naFolha('Não entrou, desmarcar').click(); await ate(() => noServidor(rosa).pago_direto === 0, 'desfeito'); await btn('Recebi o Pix').click(); await naFolha('Sim, entrou').click(); await ate(() => noServidor(rosa).pago_direto === 1990, 'de novo');
+    await btn('Confirmar entrega').click(); t = await x.texto('#folha'); assert(t.includes('O Pix já está marcado como recebido.') && !t.includes('comprovante') && !t.includes('Vai receber'), t); await folhaFoto('08-entregar-pago'); await naFolha('Sim, entreguei').click(); await h1('Entrega feita'); await ate(() => noServidor(rosa).estado === 'entregue', 'entregue');
+
+    // cancelar um pago: devolver pelo banco, e "Ja devolvi" tira o aviso
+    const lia = await pedir('Lia'); await sinc(); await reservar('Lia');
+    await btn('Cancelar reserva').click(); t = await x.texto('#folha'); assert(t.includes('veja no aplicativo do banco se a Lia já pagou por Pix') && t.includes('Não pagou, cancelar'), t); await folhaFoto('08b-cancelar-sem-marca'); await naFolha('Voltar').click(); await ate(() => noServidor(lia).estado === 'aprovado', 'voltar nao cancela');
+    await btn('Recebi o Pix').click(); await naFolha('Sim, entrou').click(); await ate(() => noServidor(lia).pago_direto === 1990, 'lia pagou');
+    await btn('Cancelar reserva').click(); t = await x.texto('#folha'); assert(t.includes('pelo Pix, no aplicativo do seu banco') && !t.includes('Mercado Pago'), t); await folhaFoto('08c-cancelar-pago'); await naFolha('Sim, cancelar').click(); await ate(() => noServidor(lia).estado === 'cancelado', 'lia cancelada');
+    await ir('pedidos'); await ve('Dinheiro para devolver.'); await p.locator('button.bilhete').click(); await ve('O aplicativo não devolve sozinho.'); await foto('09-devolver'); await estreito('09-devolver-320');
+    await btn('Já devolvi').click(); await folhaFoto('09b-devolvi'); await naFolha('Sim, devolvi').click(); await ve('Você devolveu R$'); await ve('Não falta nada.'); await ate(() => noServidor(lia).pago_direto === 0, 'devolvido'); await foto('10-devolvido');
+    await ir('pedidos'); assert.equal(await p.getByText('Dinheiro para devolver.').count(), 0);
+
+    // aviso tocado abre Pedidos na aba Novos
+    await p.locator('.seg .tipo', { hasText: 'Entregues' }).click(); await ir('inicio'); await p.evaluate(() => window.__tocar({ rota: 'pedidos' })); await h1('Pedidos'); assert((await p.locator('.seg .tipo.on').innerText()).includes('Novos'));
+    await p.locator('.seg .tipo', { hasText: 'Reservados' }).click(); await p.evaluate(() => window.__tocar({ rota: 'pedidos' })); await ate(async () => (await p.locator('.seg .tipo.on').innerText()).includes('Novos'), 'aba Novos');
+
+    // chave trocada: para de vigiar e pede o codigo novo ali mesmo
+    const nova = 'cd'.repeat(32);
+    s.sql.prepare('UPDATE lojas SET chave_hash = ?').run(require('crypto').createHash('sha256').update(nova).digest('hex'));
+    await ir('loja'); await sinc(); await ve('A loja não aceita mais o código deste celular.'); await ate(async () => !(await vigia()).chave, 'recusada nao vigia'); await ve('Loja sem ligação'); assert.deepEqual([await p.locator('#abrirLoja').count(), await p.getByText('As clientes podem pedir').count()], [0, 0]); await foto('11-recusada');
+    await codigo('ee'.repeat(32), 'Ligar de novo'); await ve('A loja não aceitou esse código.'); assert.deepEqual([(await config()).aberta, (await config()).pix], [true, pix]);
+    await codigo(nova, 'Ligar de novo'); await ve('Loja ligada de novo.'); await ate(async () => (await vigia()).chave === nova, 'vigia de novo');
+    assert.equal(await p.locator('#abrirLoja').isChecked(), true); assert.deepEqual([(await config()).ocultos, (await config()).pix], [['a', 'f'], pix]); assert.equal(await p.locator('#ver-a').isChecked(), false);
+
+    await apertado(['loja', 'pedido/' + (await loja('pedidos')).find((v) => v.nome === 'Lia').id]);
+    s.sql.prepare('UPDATE lojas SET chave_hash = ?').run('outra'); await ir('loja'); await sinc(); await ve('A loja não aceita mais o código'); await apertado(['loja']);
+    s.sql.prepare('UPDATE lojas SET chave_hash = ?').run(require('crypto').createHash('sha256').update(nova).digest('hex'));
+    await ir('loja'); await codigo(nova, 'Ligar de novo'); await ve('Loja ligada de novo.');
+    // um pedido reservado e nao pago, para ver o botao no aperto
+    await pedir('Duda'); await sinc(); await reservar('Duda'); await apertado(['pedido/' + (await loja('pedidos')).find((v) => v.nome === 'Duda').id]);
+
+    // tirar a chave
+    await ir('loja'); await btn('Tirar a chave').click(); await naFolha('Tirar a chave').click(); await ve('Chave Pix tirada.'); await ate(() => !linhaLoja().pix, 'sem pix'); assert.equal((await config()).pix, null);
+    // desligar: o Android apaga o que guardou
+    await btn('Desligar a loja deste celular').click(); await naFolha('Desligar').click(); await ve('Loja desligada.'); await ate(async () => !(await vigia()).chave, 'desligada');
   },
 
   // o teclado encolhe a tela: o campo escolhido fica inteiro entre o topo e a barra de baixo

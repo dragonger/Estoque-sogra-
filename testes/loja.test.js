@@ -117,7 +117,7 @@ test('vitrine: detalhes, modelo e textos de retirada e entrega so vao quando exi
 
 test('o motivo anotado nunca vai para o servidor', () => {
   const r = L.resumo({ estado: 'recusado', motivo: 'A pessoa desistiu', reservaAte: null, itens: [], loja: { itens: 1 } });
-  assert.deepEqual(r, { estado: 'recusado', motivo: '', reservaAte: null, aprovadas: [0] });
+  assert.deepEqual(r, { estado: 'recusado', motivo: '', reservaAte: null, aprovadas: [0], pagoDireto: 0 });
 });
 
 test('peca estragada (backup mexido) fica fora, ou sem modelo, e nao derruba a vitrine inteira', () => {

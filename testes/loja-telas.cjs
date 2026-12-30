@@ -797,6 +797,174 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     }
   });
 
+  const PIX = { chave: '12345678909', nome: 'Joana da Silva', cidade: 'Sao Paulo' };
+  const comPix = async (op, muda = {}) => { const s = await cena(op); await s.publicar({ pix: PIX, ...muda }); s.direto = async (id) => (await (await s.pedir('/v1/acompanhar/' + id)).json()).pagamento.direto; return s; };
+  /** O desenho na tela tem de ser o QR do mesmo codigo que ela copia. */
+  const conferirQr = async (page, codigo) => {
+    const { qrSvg } = await import(pathToFileURL(path.join(__dirname, '../servidor/loja/a/qr.js')).href);
+    assert.equal(await page.locator('svg.qr path').last().getAttribute('d'), qrSvg(codigo, '').match(/fill="#000" d="([^"]*)"/)[1]);
+    const c = await page.locator('svg.qr').boundingBox();
+    assert.ok(Math.abs(c.width - c.height) < 1 && c.width >= 200, `QR ${c.width}x${c.height}`);
+  };
+
+  teste('Pix direto: QR, copia e cola, aviso no WhatsApp e pago quando ela marca', async () => {
+    const s = await comPix(), { page } = s;
+    await s.abrir(); await ve(page, 'Por Pix, cartão ou direto com ela, na entrega.');
+    const p = await pedir(s);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id);
+    await bt(page, 'Pagar com cartão').waitFor();
+    assert.equal(await page.locator('svg.qr').count(), 0);
+    await alvos(page, 'Pix direto fechado');
+    await s.foto('80-direto-fechado');
+    await bt(page, 'Pagar com Pix').click();
+    const d = await s.direto(p.id), codigo = await page.getByLabel('Código Pix copia e cola').inputValue();
+    assert.deepEqual([d.valor, d.nome, codigo], [8990, 'Joana da Silva', d.copiaECola]);
+    await conferirQr(page, codigo);
+    assert.equal(await page.locator('#email').count(), 0);
+    await ve(page, 'No banco, deve aparecer o nome Joana da Silva. Ele pode aparecer mais completo. Se for de outra pessoa, não pague e fale com a Joana.');
+    await ve(page, 'Neste celular: copie o código, abra o aplicativo do banco e cole em Pix copia e cola.');
+    await ve(page, 'Já pagou? Não pague de novo. A Joana confere no banco e marca como pago. Pode demorar um pouco. Esta tela muda quando ela marcar.');
+    await ve(page, 'Se preferir, não faça o Pix e pague na entrega.');
+    assert.ok(!(await page.locator('#tela').innerText()).includes('pagar direto para a Joana'));
+    // o nome e o jeito de pagar vem antes do botao de copiar
+    assert.deepEqual(await page.locator('.pix > :is(.nome-banco, .como, [data-a=copiar])').evaluateAll((l) => l.map((e) => e.className)), ['nome-banco', 'como', 'bt pri cheio']);
+    const zap = new URL(await link(page, 'Já paguei, avisar a Joana').getAttribute('href'));
+    assert.equal(zap.origin + zap.pathname, 'https://wa.me/5511900001234');
+    assert.match(zap.searchParams.get('text'), new RegExp(`pedido ${p.numero} por Pix: R\\$\\s89,90`));
+    await bt(page, 'Copiar código Pix').click();
+    await ve(page, 'Código copiado');
+    assert.equal(await page.locator('#recado').innerText(), 'Código copiado. Agora abra o aplicativo do banco.');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), codigo);
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('negado')); document.execCommand = () => false; });
+    await bt(page, 'Copiar código Pix').click();
+    await ve(page, 'Não deu para copiar. Segure o dedo no código.');
+    await semSobra(page, 'Pix direto'); await alvos(page, 'Pix direto');
+    await s.foto('81-direto-qr');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await s.foto('82-direto-fim');
+    // a atualizacao sozinha nao fecha o Pix, e o valor novo troca o codigo
+    await s.decidir(p.id, 'aprovado', [0]);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await page.clock.runFor(45000);
+    assert.equal(await page.getByLabel('Código Pix copia e cola').inputValue(), codigo);
+    await bt(page, 'Escolher outro jeito').click();
+    await bt(page, 'Pagar com cartão').waitFor();
+    await ve(page, 'Já fez o Pix? Não pague de novo: espere a Joana confirmar.');
+    // o cartao fora do ar nao esconde o Pix
+    s.mp.fora = true;
+    await bt(page, 'Pagar com cartão').click();
+    await ve(page, 'O cartão não está funcionando agora');
+    await bt(page, 'Pagar com Pix').click();
+    await conferirQr(page, codigo);
+    s.mp.fora = false;
+    await s.decidir(p.id, 'aprovado', [1], { pagoDireto: 8990 });
+    await page.clock.runFor(21000);
+    await page.locator('.pagamento.pago').waitFor();
+    await ve(page, 'com Pix');
+    assert.equal(await page.locator('svg.qr').count() + await bt(page, /Pagar com/).count(), 0);
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = 0; });
+    await s.foto('83-direto-pago');
+    await s.ctx.close();
+  });
+
+  teste('Pix direto sem Mercado Pago, e sem WhatsApp', async () => {
+    const s = await comPix({}, { pagarOnline: false, whatsapp: '' }), { page } = s;
+    await s.abrir(); await ve(page, 'Por Pix ou direto com ela, na entrega.');
+    assert.ok(!(await page.locator('#tela').innerText()).includes('cartão'));
+    await bt(page, 'Pôr na sacola: Colar coração').click();
+    await s.abrir('dados'); await preencher(page);
+    await page.getByRole('radio', { name: /Quero receber/ }).check(); await ve(page, 'O pagamento pela internet é só das peças.');
+    await enviar(page).click(); await ve(page, 'Pedido enviado');
+    const p = (await s.pedidos()).at(-1);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id);
+    await bt(page, 'Pagar com Pix').click();
+    await conferirQr(page, (await s.direto(p.id)).copiaECola);
+    assert.equal(await page.getByRole('link', { name: /Já paguei/ }).count(), 0);
+    assert.equal(await bt(page, /cartão|outro jeito/).count(), 0);
+    await s.foto('84-direto-sem-mercado-pago');
+    // ela tirou a chave: volta ao pagamento na entrega
+    await s.publicar({ pix: null, pagarOnline: false });
+    await page.clock.runFor(21000);
+    await ve(page, 'Você paga direto para a Joana, na entrega.');
+    assert.equal(await page.locator('svg.qr').count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('Pix direto com cartao esperando, devolvido e pedido cancelado depois de pago', async () => {
+    const s = await comPix(), { page } = s;
+    const p = await pedir(s);
+    await s.decidir(p.id, 'aprovado', [1]);
+    assert.equal((await s.pedir(`/v1/acompanhar/${p.id}/cartao`, { metodo: 'POST', corpo: {} })).status, 200);
+    await s.abrir('pedido/' + p.id);
+    const AVISO = 'Há um cartão esperando. Se você já pagou com cartão, não pague de novo.';
+    await ve(page, AVISO);
+    await bt(page, 'Pagar com Pix').click();
+    await ve(page, AVISO); await page.locator('svg.qr').waitFor();
+    await s.foto('85-direto-cartao-esperando');
+    await s.pagar(p.id, 'cartao'); await s.devolver(p.id);
+    await page.clock.runFor(21000);
+    await ve(page, 'Dinheiro devolvido'); await conferirQr(page, (await s.direto(p.id)).copiaECola);
+    await semSobra(page, 'devolvido com Pix'); await alvos(page, 'devolvido com Pix');
+    await page.locator('#tela').evaluate((e) => { e.scrollTop = 0; });
+    await s.foto('86-direto-devolvido');
+    for (const [estado, letra, largura] of [['cancelado', 0, 390], ['recusado', 30, 320]]) {
+      const q = await comPix({ largura, letra }), r = await pedir(q);
+      await q.decidir(r.id, 'aprovado', [1]);
+      await q.decidir(r.id, estado, [0], { pagoDireto: 8990 });
+      await q.abrir('pedido/' + r.id);
+      await ve(q.page, 'Você pagou R$ 89,90.'); await ve(q.page, 'Este pedido não vai acontecer. A Joana precisa devolver o dinheiro. Fale com ela.');
+      assert.equal(await q.page.locator('.pagamento, svg.qr').count(), 0);
+      assert.ok(!(await q.page.locator('#tela').innerText()).includes('Não precisa pagar de novo'));
+      await semSobra(q.page, estado); await alvos(q.page, estado);
+      await q.page.locator('.bilhete').first().scrollIntoViewIfNeeded(); await q.foto(`87-${estado}-pago`);
+      await q.ctx.close();
+    }
+    await s.ctx.close();
+  });
+
+  teste('chave cadastrada com a pagina no formulario do Mercado Pago; sem QR nao sobra Pix do Mercado Pago', async () => {
+    const s = await cena(), { page } = s;
+    const p = await pedir(s);
+    await s.decidir(p.id, 'aprovado', [1]);
+    await s.abrir('pedido/' + p.id);
+    await bt(page, 'Pagar com Pix').click();
+    await page.getByLabel('Seu e-mail').fill('cliente@exemplo.com');
+    await s.publicar({ pix: PIX });
+    await bt(page, 'Gerar Pix').click();
+    await page.getByRole('button', { name: 'Pagar com Pix' }).waitFor();
+    assert.equal(await page.locator('#email').count(), 0);
+    // pagou menos pelo cartao: o servidor nao manda o copia e cola, e o Pix do Mercado Pago nao volta
+    assert.equal((await s.pedir(`/v1/acompanhar/${p.id}/cartao`, { metodo: 'POST', corpo: {} })).status, 200);
+    await s.avisar('payment', s.mp.pagarCartao(s.cobranca(p.id, 'cartao').id, 1).id);
+    await s.abrir('pedido/' + p.id);
+    await ve(page, 'Para pagar por Pix, fale com a Joana.');
+    assert.equal(await bt(page, 'Pagar com Pix').count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('Pix direto em 320 px, com letra normal e grande', async () => {
+    for (const letra of [0, 30]) {
+      const s = await comPix({ largura: 320, altura: letra ? 700 : 640, letra }), { page } = s, n = letra ? 'grande' : '320';
+      const p = await pedir(s);
+      await s.decidir(p.id, 'aprovado', [1]);
+      await s.abrir('pedido/' + p.id);
+      const ver = async (onde, nome) => { await semSobra(page, `${n} ${onde}`); await alvos(page, `${n} ${onde}`); await s.foto(`9${letra ? 1 : 0}-${n}-${nome}`); };
+      await bt(page, 'Pagar com Pix').waitFor();
+      await page.locator('.pagamento').scrollIntoViewIfNeeded(); await ver('fechado', 'fechado');
+      await bt(page, 'Pagar com Pix').click();
+      await conferirQr(page, (await s.direto(p.id)).copiaECola);
+      await ver('qr', 'qr');
+      await link(page, 'Já paguei, avisar a Joana').scrollIntoViewIfNeeded(); await ver('avisar', 'avisar');
+      await page.locator('#tela').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await ver('fim', 'fim');
+      await s.decidir(p.id, 'aprovado', [1], { pagoDireto: 8990 });
+      await page.clock.runFor(21000);
+      await page.locator('.pagamento.pago').scrollIntoViewIfNeeded(); await ver('pago', 'pago');
+      await s.ctx.close();
+    }
+  });
+
   teste('imagem e icone do link', async () => {
     const s = await cena(), html = await (await s.pedir('/' + SLUG)).text();
     const meta = (p) => new RegExp(`<meta (?:property|name)="${p}" content="([^"]*)"`).exec(html)?.[1];

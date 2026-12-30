@@ -1,6 +1,6 @@
 # Pôr a loja online no ar
 
-A loja roda na Cloudflare (Worker + banco D1). O pagamento usa o Mercado Pago. A especificação está em [CONTRATO.md](CONTRATO.md).
+A loja roda na Cloudflare (Worker + banco D1). O Pix direto na chave da vendedora **não precisa do Mercado Pago**; ele só é usado para o cartão (e para o Pix com baixa automática). A especificação está em [CONTRATO.md](CONTRATO.md).
 
 Rode um comando por vez, dentro da pasta `servidor/`.
 
@@ -15,8 +15,13 @@ Rode um comando por vez, dentro da pasta `servidor/`.
 
 A loja começa fechada. Ela abre em Pedidos, Minha loja.
 
-## 2. Pix e cartão (se quiser)
-A loja funciona sem isto. Use a conta do Mercado Pago de quem vai receber o dinheiro, e confira nela as taxas.
+## 2. Pix direto na chave da vendedora
+Não precisa do Mercado Pago, nem de segredo nenhum. No app, em Minha loja, Pagamento, cadastre a chave em "Pix direto para você". A cliente com pedido aprovado vê o QR e o copia e cola com o valor certo. O dinheiro vai direto para essa chave: a vendedora confere no banco e toca "Recebi o Pix". Print não é prova.
+
+A chave não vai no backup. Quem tem um pedido aprovado consegue vê-la (ela vai dentro do código Pix).
+
+## 3. Cartão e Pix pelo Mercado Pago (se quiser)
+A loja funciona sem isto. Com a chave do passo 2 cadastrada, a página oferece o Pix direto e, pelo Mercado Pago, só o cartão. Use a conta do Mercado Pago de quem vai receber o dinheiro, e confira nela as taxas.
 
 1. Cadastre uma chave Pix na conta.
 2. Crie uma aplicação em https://www.mercadopago.com.br/developers/panel/app
@@ -36,5 +41,16 @@ Ainda não foi visto funcionando com o Mercado Pago de verdade:
 - Trocar de cartão para Pix deve fechar o link do cartão.
 - Uma devolução feita no Mercado Pago deve aparecer no app.
 
-## Se a chave vazar
-Crie outra loja com `criar-loja.mjs`, desligue a antiga no app e ligue com o código novo. O link muda.
+## Se a chave vazar, o celular quebrar ou for trocado
+Aqui "chave" é o código de ligação da loja, não a chave Pix. Crie um código novo para a mesma loja: o link das clientes, os pedidos e a vitrine ficam como estão, e o código velho para de valer na hora.
+
+Faça num computador com o `wrangler` ligado à conta, dentro da pasta `servidor/`.
+
+1. Veja o fim do link da loja, como `joana-a1b2c3`.
+2. Se sobraram `criar-loja.sql` ou `codigo-de-ligacao.txt` de antes, apague.
+3. `node criar-loja.mjs https://ENDERECO --nova-chave joana-a1b2c3`
+4. `npx wrangler d1 execute loja-meu-estoque --remote --file criar-loja.sql`
+5. No app, em Minha loja, cole o conteúdo de `codigo-de-ligacao.txt` em "Código novo" e toque "Ligar de novo". Num celular novo, é o mesmo caminho do passo 7 da seção 1.
+6. Apague `criar-loja.sql` e `codigo-de-ligacao.txt`.
+
+Se o app continuar recusando o código, confira se o fim do link no passo 3 estava escrito certo: com o nome errado, o passo 4 não muda nada.

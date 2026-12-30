@@ -35,16 +35,16 @@ test('dinheiro vira texto e volta sem perder centavo', () => {
 });
 test('Pix: cobra o aprovado, calculado aqui, e fica pago so depois da consulta', async () => {
   const s = await cena();
-  assert.deepEqual(await s.pg(s.id), { ligado: true, estado: 'nenhum', forma: null, valor: 0 });
+  assert.deepEqual(await s.pg(s.id), { ligado: true, direto: null, estado: 'nenhum', forma: null, valor: 0 });
   const p = await s.pix(s.id, { ...EMAIL, valor: 1, total: 1 });
   assert.deepEqual([p.status, p.valor, (await s.ver(s.id)).total], [200, 3980, 3980]);
   assert.ok(p.copiaECola && Buffer.from(p.qr, 'base64').subarray(1, 4).toString() === 'PNG' && Date.parse(p.expira) > Date.now());
   assert.equal(s.order().total_amount, '39.80');
-  assert.deepEqual(await s.pg(s.id), { ligado: true, estado: 'esperando', forma: 'pix', valor: 3980 });
+  assert.deepEqual(await s.pg(s.id), { ligado: true, direto: null, estado: 'esperando', forma: 'pix', valor: 3980 });
   assert.equal((await s.avisar('order', s.order().id)).status, 200); // aviso sem pagamento nao prova nada
   assert.equal((await s.pg(s.id)).estado, 'esperando');
   assert.equal((await s.pagar(s.id, 'pix')).status, 200);
-  assert.deepEqual(await s.pg(s.id), { ligado: true, estado: 'pago', forma: 'pix', valor: 3980 });
+  assert.deepEqual(await s.pg(s.id), { ligado: true, direto: null, estado: 'pago', forma: 'pix', valor: 3980 });
   const [l] = await s.lista();
   assert.deepEqual([l.pedido, l.forma, l.estado, l.valor, l.devolvido], [s.id, 'pix', 'pago', 3980, 0]);
   assert.deepEqual([(await s.pix(s.id)).erro, (await s.cartao(s.id)).erro], ['pago', 'pago']);
@@ -93,7 +93,7 @@ test('cartao: link sem boleto nem Pix, volta para o pedido, reutiliza', async ()
   assert.deepEqual([a.status, a.url, s.mp.preferencias.size], [200, b.url, 1]);
   assert.deepEqual([c.items[0].unit_price, c.back_urls.success, c.expires, c.notification_url], [39.8, `https://loja.teste/${SLUG}#pedido/${s.id}`, true, undefined]);
   await s.pagar(s.id, 'cartao');
-  assert.deepEqual(await s.pg(s.id), { ligado: true, estado: 'pago', forma: 'cartao', valor: 3980 });
+  assert.deepEqual(await s.pg(s.id), { ligado: true, direto: null, estado: 'pago', forma: 'cartao', valor: 3980 });
 });
 test('cartao recusado deixa tentar de novo; em analise continua esperando', async (t) => {
   const passar = relogio(t), s = await cena(); await s.cartao(s.id);
@@ -255,7 +255,7 @@ test('cartao em analise nao deixa cobrar de novo, nem depois de mudar o pedido',
   const q = s.mp.pagarCartao(s.cobranca(s.id, 'cartao').id, 39.8, { status: 'in_process', date_approved: null });
   // nem o aviso chegou: quem descobre e a consulta feita na hora de cobrar
   assert.deepEqual([(await s.pix(s.id)).erro, (await s.cartao(s.id)).erro, criou(s)], ['analise', 'analise', 0]);
-  assert.deepEqual(await s.pg(s.id), { ligado: true, estado: 'esperando', forma: 'cartao', valor: 3980, analise: true });
+  assert.deepEqual(await s.pg(s.id), { ligado: true, direto: null, estado: 'esperando', forma: 'cartao', valor: 3980, analise: true });
   await s.mudar(s.id, 'aprovado', [1]);
   assert.equal((await s.pix(s.id)).erro, 'analise');
   Object.assign(q, { status: 'rejected', date_last_updated: s.mp.agora() });

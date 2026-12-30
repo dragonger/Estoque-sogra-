@@ -250,7 +250,7 @@ export function ligarContas(d) {
 
   A.ligarAvisos = async () => {
     localStorage.pediuAvisos = '1';
-    if (await nativo.pedirAvisos?.()) { programar(); atualizar(['receber']); avisar('Avisos ligados.'); } else avisar('Para ligar: Configurações › Aplicativos › Meu Estoque › Notificações.');
+    if (await nativo.pedirAvisos?.()) { programar(); atualizar(['receber', 'loja']); avisar('Avisos ligados.'); } else avisar('Para ligar: Configurações › Aplicativos › Meu Estoque › Notificações.');
   };
   A.devolverCredito = async ({ id }) => {
     const c = cliente(id), saldo = c ? conta(c).saldo : 0;
@@ -327,7 +327,7 @@ export function ligarContas(d) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     // voltando das configuracoes, a mensagem de bloqueio some
-    if (rota() === 'receber') atualizar(['receber']);
+    if (rota() === 'receber' || rota() === 'loja') atualizar([rota()]);
     if (C.diaISO() === dia) return;
     dia = C.diaISO();
     programar();
@@ -338,8 +338,10 @@ export function ligarContas(d) {
   function iniciar() {
     programar();
     nativo.aoTocarAviso?.((r) => {
-      if (!/^(receber|cliente\/[^/?#]+)$/.test(r)) return;
+      if (!/^(receber|pedidos|cliente\/[^/?#]+)$/.test(r)) return;
       d.fecharFolha();
+      // o aviso de pedido novo abre na aba Novos, mesmo que ela ja esteja em Pedidos
+      if (r === 'pedidos') { d.abrirNovos(); if (rota() === r) return desenhar(true); }
       vai(r);
     });
   }

@@ -509,3 +509,6 @@ h1+p{margin-top:6px}
 .gira{width:44px;height:44px;border-radius:50%;border:5px solid var(--cinza);border-top-color:var(--cereja);animation:gira .9s linear infinite}
 @keyframes gira{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.gira{animation:none}}
+.pix h3{font-size:1.125rem;font-weight:800;line-height:1.2;margin:20px 0 4px}
+.chave-pix{overflow-wrap:anywhere}
+.caixa[aria-invalid=true]{border-color:var(--cereja)}

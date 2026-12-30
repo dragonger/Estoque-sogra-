@@ -1,6 +1,7 @@
 // O app e o servidor de verdade conversando, com um IndexedDB minimo na memoria.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { ligarServidor, SLUG, CHAVE } from './servidor-local.mjs';
 
 const lojas = {}; let fila = Promise.resolve(), demora = 1;
@@ -95,4 +96,121 @@ test('links: pedido so depois de confirmado, peca so se da para pedir com este p
   await Y.desligar(); assert.equal(Y.linkDoPedido(meu(id)), '');
   await Y.conectar(codigo); await Y.sincronizar();
   assert.deepEqual([d.config.loja.sobreRetirada, d.config.loja.sobreEntrega, d.config.loja.aberta], ['No Centro', 'Com taxa', false]);
+});
+
+test('codigo novo, Pix direto marcado durante um envio, celular recuperado e o que o Android recebe', async () => {
+  const s = ligarServidor(), d = B.dados, codigo = (chave) => `https://loja.teste/#${SLUG}.${chave}`; let filtro = null;
+  globalThis.fetch = async (u, o) => { await filtro?.(u, o); return s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body })); };
+  if (d.config.loja) await Y.desligar();
+  await B.restaurar({ produtos: [{ id: 'a', nome: 'Perfume', preco: 1000, lotes: [{ qtd: 9, validade: null }] }], clientes: [], operacoes: [], fotos: {}, kits: [], pedidos: [] });
+  assert.deepEqual(Y.estadoVigia(), {});
+  await Y.conectar(codigo(CHAVE)); await Y.sincronizar();
+  assert.deepEqual(Y.estadoVigia(), {}); // fechada
+  const pix = { tipo: 'celular', chave: '+5511988887777', nome: 'Joana', cidade: 'Santos' };
+  await Promise.all([Y.mudarLoja({ aberta: true }), Y.mudarLoja({ whatsapp: '11900001234' }), Y.mudarLoja({ ocultos: ['z'] }), Y.mudarLoja({ pix })]);
+  assert.deepEqual([d.config.loja.aberta, d.config.loja.whatsapp, d.config.loja.ocultos, d.config.loja.pix], [true, '11900001234', ['z'], pix]);
+  await Y.sincronizar();
+  const id = (await (await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: '9'.repeat(32), nome: 'Ana', telefone: '11900001111', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } })).json()).id;
+  await Y.sincronizar();
+  const meu = () => [...d.pedidos.values()].find((p) => p.loja.id === id);
+  assert.deepEqual(Y.estadoVigia(), { url: 'https://loja.teste', slug: SLUG, chave: CHAVE, cursor: d.config.lojaSync.cursor });
+  assert(d.config.lojaSync.cursor > 0);
+
+  // marcar o Pix enquanto o "aprovado" esta a caminho: vai no envio seguinte
+  await B.gravar({ pedidos: [P.aprovar(meu(), { pedidos: [...d.pedidos.values()], produtoPorId: (i) => d.produtos.get(i), kitPorId: () => null })] });
+  const enviados = []; let marcou = false;
+  filtro = async (u, o) => { if (o.method !== 'PUT' || !u.includes(id)) return; enviados.push(JSON.parse(o.body).pagoDireto); if (!marcou) { marcou = true; await B.gravar({ pedidos: [P.receberPix(meu())] }); } };
+  await Y.sincronizar(); await Y.sincronizar(); filtro = null;
+  assert.deepEqual(enviados, [0, 1000]);
+
+  // escondido o cursor fica onde ela viu; volta a andar com a tela a vista
+  const visto = Y.estadoVigia().cursor;
+  globalThis.document = { hidden: true };
+  await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: '7'.repeat(32), nome: 'Bia', telefone: '11900002222', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } });
+  await Y.sincronizar();
+  assert(d.config.lojaSync.cursor > visto); assert.equal(Y.estadoVigia().cursor, visto);
+  delete globalThis.document;
+  assert.equal(Y.estadoVigia().cursor, d.config.lojaSync.cursor);
+
+  // a chave so conta como publicada quando a loja confirma
+  assert.equal(Y.pixNaLoja(), true);
+  await Y.mudarLoja({ pix: null }); assert.equal(Y.pixNaLoja(), false);
+  filtro = () => { throw new TypeError('rede'); }; await Y.sincronizar(); filtro = null; assert.equal(Y.pixNaLoja(), false);
+  await Y.sincronizar(); assert.equal(Y.pixNaLoja(), true);
+  await Y.mudarLoja({ pix }); await Y.sincronizar(); assert.equal(Y.pixNaLoja(), true);
+
+  // chave trocada: para de vigiar; codigo errado nao perde nada; codigo novo mantem os ajustes
+  const nova = 'cd'.repeat(32);
+  s.sql.prepare('UPDATE lojas SET chave_hash = ?').run(createHash('sha256').update(nova).digest('hex'));
+  await Y.sincronizar(); assert.equal(d.config.lojaSync.recusada, true); assert.deepEqual(Y.estadoVigia(), {});
+  const antes = structuredClone([d.config.loja, d.config.lojaSync]);
+  await assert.rejects(Y.conectar(codigo('ee'.repeat(32))), /não aceitou/); assert.deepEqual([d.config.loja, d.config.lojaSync], antes);
+  assert.deepEqual(await Y.conectar(codigo(nova)), { mesma: true }); await Y.sincronizar();
+  assert.deepEqual([d.config.loja.chave, d.config.loja.aberta, d.config.loja.ocultos, d.config.loja.pix, d.config.loja.whatsapp, d.config.lojaSync.recusada], [nova, true, ['z'], pix, '11900001234', undefined]);
+  assert.equal(meu().pixRecebido.valor, 1000);
+  // desligar e ligar de novo: a chave volta da loja, com o tipo descoberto
+  await Y.desligar(); await Y.conectar(codigo(nova)); assert.deepEqual(d.config.loja.pix, pix);
+  // chave tirada com o codigo recusado nao volta ao religar
+  await Y.sincronizar(); s.sql.prepare('UPDATE lojas SET chave_hash = ?').run(createHash('sha256').update(CHAVE).digest('hex')); await Y.sincronizar();
+  assert.equal(d.config.lojaSync.recusada, true); await Y.mudarLoja({ pix: null });
+  await Y.conectar(codigo(CHAVE)); await Y.sincronizar(); assert.equal(d.config.loja.pix, null); assert.equal(s.sql.prepare('SELECT pix FROM lojas').get().pix, null);
+});
+
+test('celular recuperado: a loja lembra o Pix, menos quando a marca foi desfeita aqui', async () => {
+  const s = ligarServidor(), d = B.dados; let responder = null;
+  // o servidor de verdade, mais o pagoDireto que o teste escolhe
+  globalThis.fetch = async (u, o) => {
+    const r = await s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body }));
+    if (!responder || !/minha\/pedidos\?|minha$/.test(u)) return r;
+    return new Response(JSON.stringify(responder(u, await r.json())), { status: r.status });
+  };
+  if (d.config.loja) await Y.desligar();
+  await B.restaurar({ produtos: [{ id: 'a', nome: 'Perfume', preco: 1000, lotes: [{ qtd: 9, validade: null }] }], clientes: [], operacoes: [], fotos: {}, kits: [], pedidos: [] });
+  await B.gravar({ config: { lojaSync: null } });
+  responder = (u, v) => (u.endsWith('/minha') ? { ...v, pix: { chave: '52998224725', nome: 'Joana', cidade: 'Santos' } } : { ...v, pedidos: v.pedidos.map((p) => ({ ...p, pagoDireto: 1000 })) });
+  await Y.conectar(`https://loja.teste/#${SLUG}.${CHAVE}`);
+  assert.equal(d.config.loja.pix.tipo, 'cpf');
+  await Y.mudarLoja({ aberta: true }); await Y.sincronizar();
+  await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: '8'.repeat(32), nome: 'Ana', telefone: '11900001111', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } });
+  await Y.sincronizar();
+  const um = () => [...d.pedidos.values()][0], reler = async () => { await B.gravar({ config: { lojaSync: { ...d.config.lojaSync, cursor: 0 } } }); await Y.sincronizar(); };
+  assert.equal(um().pixRecebido.valor, 1000);
+  const { pixRecebido, ...semMarca } = um();
+  await B.gravar({ pedidos: [semMarca] }); await reler(); assert.equal(um().pixRecebido.valor, 1000);
+  await B.gravar({ pedidos: [{ ...um(), pixRecebido: null }] }); await reler(); assert.equal(um().pixRecebido, null);
+  assert.equal(d.pedidos.size, 1);
+});
+
+test('toque enquanto a marca do servidor era gravada, e backup antigo depois de devolver', async () => {
+  const s = ligarServidor(), d = B.dados; let depoisDe = null;
+  globalThis.fetch = async (u, o) => { const r = await s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body })); depoisDe?.(u); return r; };
+  if (d.config.loja) await Y.desligar();
+  await B.restaurar({ produtos: [{ id: 'a', nome: 'Perfume', preco: 1000, lotes: [{ qtd: 9, validade: null }] }], clientes: [], operacoes: [], fotos: {}, kits: [], pedidos: [] });
+  await B.gravar({ config: { lojaSync: null } });
+  await Y.conectar(`https://loja.teste/#${SLUG}.${CHAVE}`); await Y.mudarLoja({ aberta: true }); await Y.sincronizar();
+  await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: '6'.repeat(32), nome: 'Ana', telefone: '11900001111', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } });
+  await Y.sincronizar();
+  const um = () => [...d.pedidos.values()][0], la = () => s.sql.prepare('SELECT pago_direto AS p FROM pedidos').get().p;
+  const gravarUm = async (f) => { await B.gravar({ pedidos: [f(um())] }); await Y.sincronizar(); };
+  await gravarUm((p) => P.aprovar(p, { pedidos: [p], produtoPorId: (i) => d.produtos.get(i), kitPorId: () => null }));
+  const antesDoPix = structuredClone(await B.exportar());
+  await gravarUm(P.receberPix); assert.equal(la(), 1000);
+
+  // recupera o backup de antes do Pix, e ela toca em "guardar mais" enquanto a marca volta da loja
+  d.pedidos.clear(); await B.restaurar(antesDoPix);
+  let toque; demora = 30;
+  depoisDe = (u) => { if (/pedidos\?/.test(u) && !toque) toque = new Promise((ok) => setTimeout(() => B.gravar({ pedidos: [P.renovar(um())] }).then(ok), 10)); };
+  await Y.sincronizar(); await toque; depoisDe = null; demora = 1; await Y.sincronizar();
+  assert.deepEqual([um().pixRecebido?.valor, la()], [1000, 1000]);
+
+  // devolveu e depois recuperou um backup de antes: nao manda devolver de novo
+  await gravarUm((p) => P.cancelar(p)); const antesDeDevolver = structuredClone(await B.exportar());
+  await gravarUm((p) => P.devolverPix(p)); assert.equal(la(), 0);
+  await B.restaurar(antesDeDevolver); await Y.sincronizar();
+  assert.deepEqual([um().pixRecebido.devolvido, Lj.pagamentoDo(null, um()).aDevolver, la()], [1000, false, 0]);
+  // pelo numero da loja tambem, quando o pedido daqui tem outro id; e a marca desfeita (null) fica
+  const copia = structuredClone(await B.exportar());
+  await B.gravar({ pedidos: [{ ...um(), pixRecebido: null }] });
+  await B.restaurar({ ...copia, pedidos: copia.pedidos.map((p) => ({ ...p, id: 'outro' })) });
+  assert.equal(um().id, 'outro'); assert.equal(um().pixRecebido, null);
 });

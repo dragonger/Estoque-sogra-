@@ -111,7 +111,7 @@ export async function carregarLoja() {
     const v = await api(`/v1/lojas/${encodeURIComponent(slug)}`);
     const modelo = (i) => { const id = texto(i.modelo?.id), nome = texto(i.modelo?.nome); return i.t !== 'k' && id && nome && texto(i.opcao) ? { modelo: { id, nome }, opcao: i.opcao } : {}; };
     const item = (i) => ({ t: i.t === 'k' ? 'k' : 'p', id: texto(i.id), nome: texto(i.nome), marca: texto(i.marca), tipo: texto(i.tipo), desenho: texto(i.desenho), foto: texto(i.foto), qtd: inteiro(i.qtd, 1), preco: inteiro(i.preco), resta: [1, 2, 3].includes(i.resta) ? i.resta : null, itens: lista(i.itens).map(item), detalhes: texto(i.detalhes).trim(), ...modelo(i) });
-    S.loja = { nome: texto(v.nome), vendedora: texto(v.vendedora), whatsapp: texto(v.whatsapp).replace(/\D/g, ''), aberta: v.aberta === true, pagamento: v.pagamento === true, sobreRetirada: texto(v.sobreRetirada).trim(), sobreEntrega: texto(v.sobreEntrega).trim(), itens: lista(v.itens).map(item) };
+    S.loja = { nome: texto(v.nome), vendedora: texto(v.vendedora), whatsapp: texto(v.whatsapp).replace(/\D/g, ''), aberta: v.aberta === true, pagamento: v.pagamento === true, pixDireto: v.pixDireto === true, sobreRetirada: texto(v.sobreRetirada).trim(), sobreEntrega: texto(v.sobreEntrega).trim(), itens: lista(v.itens).map(item) };
     S.erroLoja = ''; S.falta = {}; S.lidoEm = Date.now();
     return true;
   } catch (e) { S.erroLoja = e.codigo; return false; }

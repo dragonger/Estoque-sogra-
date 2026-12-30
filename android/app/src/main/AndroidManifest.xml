@@ -50,6 +50,11 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- Aviso de pedido da loja: consulta periodica pelo JobScheduler -->
+        <service
+            android:name=".PedidosServico"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 
     <!-- Permissions -->

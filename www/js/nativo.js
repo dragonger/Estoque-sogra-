@@ -79,6 +79,11 @@ export async function programarLembretes(lista) {
   try { await P().Avisos?.programar({ lista }); } catch { /* sem lembrete, mas a tela segue */ }
 }
 
+// liga, atualiza ou ({}) desliga a consulta de pedidos com o app fechado. false = nao deu, tentar de novo
+export async function vigiarLoja(estado) {
+  try { await P().Avisos?.vigiarLoja?.(estado); return true; } catch { return false; }
+}
+
 // true ou false; null quando nao ha plugin (navegador)
 export async function avisosLiberados() {
   if (!P().Avisos) return null;
