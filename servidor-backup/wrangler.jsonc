@@ -2,7 +2,7 @@
   "name": "meu-estoque-backup",
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
-  "d1_databases": [{ "binding": "BD", "database_name": "meu-estoque-backup" }],
+  "d1_databases": [{ "binding": "BD", "database_name": "meu-estoque-backup", "database_id": "4e85da40-b932-4fe0-80e8-69390f3dbf31" }],
   // uma vez por dia: apaga o que passou de 30 dias
   "triggers": { "crons": ["41 6 * * *"] }
 }
