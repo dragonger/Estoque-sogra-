@@ -11,7 +11,7 @@ const pago = (valor, extra = {}) => ({ estado: 'pago', valor, diferenca: 0, dobr
 
 test('reservado: o que ficou, o que nao deu, total e prazo', () => {
   assert.equal(msg(ped({ itens: [it('Batom', 3, 2), it('Argola', 1, 0), it('Creme', 1, 1, 500)] })),
-    'Oi, Rosa! Seu pedido está separado.\n\nGuardei para você:\n- 2 Batom\n- 1 Creme\n\nNão deu para guardar:\n- 1 Batom\n- 1 Argola\n\nTotal: R$ 25,00.\nEstá guardado até 01/01.\n\nQuando fica bom para você?');
+    'Oi, Rosa! Consegui separar só uma parte do seu pedido.\n\nGuardei para você:\n- 2 Batom\n- 1 Creme\n\nNão deu para guardar:\n- 1 Batom\n- 1 Argola\n\nTotal: R$ 25,00.\nEstá guardado até 01/01.\n\nAssim serve? Se sim, quando fica bom para você?');
   assert(!msg(ped()).includes('Não deu'));
   assert(!msg(ped({ itens: [it('Batom', 1, 1, null)] })).includes('Total'));
   assert(msg(ped({ itens: [it('Batom', 1, 1), it('Creme', 1, 1, null)] })).includes('Total: R$ 10,00, fora o que ainda está sem preço.'));
@@ -64,6 +64,16 @@ test('reserva vencida: pergunta se ainda quer, menos para quem pagou ou marcou d
     const t = msg(p, { pagamento: g });
     assert(!t.includes('Ainda quer?') && !t.includes('guardado até'), t);
   }
+});
+
+test('em parte: ja pago ou com dia marcado nao pergunta; pedido inteiro continua como era', () => {
+  const parte = { itens: [it('Batom', 2, 1)] }, abre = 'Oi, Rosa! Consegui separar só uma parte do seu pedido.';
+  assert(msg(ped(parte), { pagamento: { estado: 'devolvido', valor: 1000 } }).endsWith('Assim serve? Se sim, quando fica bom para você?'));
+  for (const t of [msg(ped(parte), { pagamento: pago(1000) }), msg(ped({ ...parte, dia: '2026-12-28' }))])
+    assert(t.startsWith(abre) && !t.includes('Assim serve') && !t.includes('Quando fica bom') && !t.includes('quando fica bom'), t);
+  assert(msg(ped({ ...parte, dia: '2026-12-24' })).endsWith('Assim serve? Se sim, quando fica bom para você?'));
+  const inteiro = msg(ped());
+  assert(inteiro.startsWith('Oi, Rosa! Seu pedido está separado.') && inteiro.endsWith('\n\nQuando fica bom para você?') && !inteiro.includes('Assim serve'), inteiro);
 });
 
 // na 1.17 a mensagem passou a dizer o dia combinado

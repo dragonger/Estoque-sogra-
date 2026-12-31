@@ -19,7 +19,7 @@ O app é a fonte da verdade do estoque e dos pedidos. O servidor é a fonte da v
   - item `{ t:'p', id, nome, marca, tipo, desenho, foto, preco, resta }`; kit tem `t:'k'` e `itens:[{ id, nome, marca, tipo, desenho, foto, qtd }]`
   - `sobreRetirada` e `sobreEntrega`: até 80 letras, ou "". Nenhuma taxa entra no total nem no Pix.
   - o item `p` pode trazer `detalhes` (até 200 letras) e `modelo: { id, nome }` com `opcao` (até 40): cores e tamanhos do mesmo modelo. Cada opção é um item, com `id`, preço e estoque próprios; a página junta num cartão só. O pedido é sempre pelo `id` da opção.
-  - `itens` já vem na ordem de mostrar: kits, depois o último cadastrado primeiro.
+  - `itens` já vem na ordem de mostrar: kits, depois as peças com foto, depois as sem foto; em cada grupo, o mais novo primeiro. O cartão de um modelo usa a primeira opção da lista.
   - `resta`: 1, 2, 3 ou null (tem mais). `foto`: hash ou null. Item sem estoque não vem. Fechada: `itens` vazio.
 - `GET /v1/lojas/:slug/fotos/:hash` → imagem
 - `POST /v1/lojas/:slug/pedidos` `{ chave, nome, telefone, entrega:'retirar'|'entregar', obs, itens:[{ t, id, qtd, preco }] }` → 201 (ou 200 se repetido) `{ id, numero }`

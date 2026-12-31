@@ -78,8 +78,10 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
   const cabe = (x) => typeof x.id === 'string' && x.id && x.id.length <= 60 && cortar(x.id, 60) === x.id && cortar(x.nome, 120);
   const usar = (p) => { livre[p.id] = Math.min(c.livre.get(p.id), 1e6); };
   if (aberta) {
-    // kits na frente; depois o ultimo cadastrado primeiro, e peca sem data no fim
-    const recentes = { ...dados, produtos: [...dados.produtos].sort((a, b) => String(b.criado || '').localeCompare(String(a.criado || ''))) };
+    // o mais novo primeiro e peca sem data no fim; o id desempata (kit nao tem data, e o id cresce com o tempo).
+    // Sem desempate a ordem mudaria ao reabrir o aplicativo e a vitrine seria reenviada a toa
+    const depois = (a, b) => String(b.criado || '').localeCompare(String(a.criado || '')) || String(b.id).localeCompare(String(a.id));
+    const recentes = { ...dados, produtos: [...dados.produtos].sort(depois), kits: [...dados.kits].sort(depois) };
     for (const { t, x, preco, motivo: fora } of prateleira(recentes, hoje)) {
       if (fora || ocultos.has(x.id) || !cabe(x) || !inteiroEntre(preco, 1, 1e9)) continue;
       if (t === 'p') { usar(x); itens.push({ t, ...peca(x), preco, ...extras(x) }); continue; }
@@ -89,6 +91,10 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
       itens.push({ t, ...peca({ ...x, categoria: 'Kits' }, { nome: x.nome }), preco, itens: partes.map((i) => ({ ...peca(i.p), qtd: i.qtd })) });
     }
   }
+  // kits, pecas com foto, pecas sem foto; dentro de cada grupo fica a ordem de cima.
+  // A pagina mostra um cartao por modelo com a primeira cor da lista: assim e uma que tem foto
+  const grupo = (i) => (i.t === 'k' ? 0 : i.foto ? 1 : 2);
+  itens.sort((a, b) => grupo(a) - grupo(b));
   return {
     nome: cortar(loja.nome, 60) || 'Minha loja', vendedora: cortar(loja.vendedora, 40) || 'Vendedora', whatsapp: loja.whatsapp || '',
     aberta, pagarOnline: !!(loja.pagarOnline && loja.podePagar), sobreRetirada: cortar(loja.sobreRetirada, 80), sobreEntrega: cortar(loja.sobreEntrega, 80), pix: pixDaVitrine(loja.pix), itens: itens.slice(0, 3000), livre,

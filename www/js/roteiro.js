@@ -65,7 +65,7 @@ export const ROTEIRO = {
     ['reservar', '[data-a=aprovarPedido]', 'Reservar tudo', 'Separa as peças para ela. O estoque só baixa quando você confirmar a entrega.'],
     ['parte', '#base [data-ir^="escolher/"]', 'Reservar só uma parte', 'Se não tem tudo, escolha aqui o que vai separar.'],
     ['recusar', '[data-a=recusarPedido]', 'Recusar', 'Use quando não der para atender. O motivo fica anotado só para você.'],
-    ['dia', ['[data-a=marcarDia]', '[data-a=outroDia]'], 'Dia combinado', 'Marque o dia da entrega para não esquecer. Só você vê.'],
+    ['dia', ['[data-a=marcarDia]', '[data-a=outroDia]'], 'Dia combinado', 'Marque o dia da entrega para não esquecer. Se o pedido tem telefone, o dia vai na mensagem do WhatsApp.'],
     ['prazo', '[data-a=renovarPedido]', 'Guardar por mais tempo', 'O prazo passou ou vai passar antes do dia combinado. Toque para aumentar.'],
     ['entregar', '[data-a=entregarPedido]', 'Confirmar entrega', 'Toque só quando entregar. O app pergunta se ela já pagou, e aí vira venda e as peças saem do estoque.'],
     ['cancelar', '[data-a=cancelarPedido]', 'Cancelar reserva', 'Se ela desistir, as peças ficam livres para vender de novo.'],
@@ -77,7 +77,7 @@ export const ROTEIRO = {
   ],
   loja: [
     ['abrir', '.chave.grande', 'Abrir e fechar', 'Aberta, as clientes podem pedir. Fechada, ninguém consegue pedir.'],
-    ['link', ['.link', '.link + .bts'], 'Link para mandar', 'É o endereço da sua loja. Copie ou mande direto no WhatsApp.'],
+    ['link', ['.link', '.link ~ .bts'], 'Link para mandar', 'É o endereço da sua loja. Copie ou mande direto no WhatsApp.'],
     ['ver', '#tela a.cheio', 'Ver como a cliente vê', 'Abre a loja igual aparece no celular dela.'],
     ['dados', ['#nomeLoja', '#zapLoja'], 'Nome e WhatsApp', 'É o que a cliente vê para saber de quem é a loja e falar com você.'],
     ['receber', ['#sobreRetirada', '#sobreEntrega'], 'Retirada e entrega', 'Explique como funciona. Por segurança, não escreva o endereço da sua casa.'],

@@ -98,18 +98,30 @@ test('pagamentos: pago, devolvido, contestado, valor diferente, pago em dobro e 
   assert.deepEqual(L.juntarPagos({}, [null, { pedido: '__', estado: 'x' }, pg({ valor: -1 }), pg({ pedido: 5 })]), {});
 });
 
-test('vitrine: kits na frente, ultimo cadastrado primeiro e sem data no fim', () => {
+test('vitrine: kits na frente, ultimo cadastrado primeiro, sem data no fim e o id desempata', () => {
   const d = cena([prod('velho', 1, { criado: '2026-01-02T10:00:00.000Z' }), prod('semData', 1), prod('novo', 1, { criado: '2026-12-20T10:00:00.000Z' }), prod('semData2', 1)],
     [{ id: 'k', nome: 'Kit', preco: 100, itens: [{ produtoId: 'velho', qtd: 1 }] }]);
-  assert.deepEqual(ids(L.montarVitrine(LOJA, d, new Map(), HOJE)), ['k', 'novo', 'velho', 'semData', 'semData2']);
+  assert.deepEqual(ids(L.montarVitrine(LOJA, d, new Map(), HOJE)), ['k', 'novo', 'velho', 'semData2', 'semData']);
   assert.deepEqual(d.produtos.map((p) => p.id), ['velho', 'semData', 'novo', 'semData2']); // nao mexe no que recebeu
+});
+
+test('vitrine: kits, pecas com foto, pecas sem foto; mais nova primeiro em cada grupo e a mesma ordem venha como vier', () => {
+  const em = (dia) => ({ criado: `2026-12-${dia}T10:00:00.000Z` }), modelo = { modelo: { id: 'm', nome: 'Argola' } };
+  const produtos = [prod('nuaNova', 1, { ...em('20'), ...modelo, opcao: 'Ouro' }), prod('fotoVelha', 1, { ...em('01'), ...modelo, opcao: 'Prata' }), prod('fotoNova', 1, em('10')), prod('nuaVelha', 1, em('02'))];
+  const kits = ['k1', 'k2'].map((id) => ({ id, nome: 'Kit ' + id, preco: 100, itens: [{ produtoId: 'nuaNova', qtd: 1 }] }));
+  const fotos = new Map([['fotoVelha', 'a'.repeat(64)], ['fotoNova', 'b'.repeat(64)]]);
+  const v = L.montarVitrine(LOJA, cena(produtos, kits), fotos, HOJE);
+  assert.deepEqual(ids(v), ['k2', 'k1', 'fotoNova', 'fotoVelha', 'nuaNova', 'nuaVelha']);
+  assert.equal(v.itens.find((i) => i.modelo).id, 'fotoVelha'); // a cor do cartao tem foto
+  // o corpo enviado e identico: a sincronia compara o resumo dele para nao reenviar
+  assert.equal(JSON.stringify(L.montarVitrine(LOJA, cena([...produtos].reverse(), [...kits].reverse()), fotos, HOJE)), JSON.stringify(v));
 });
 
 test('vitrine: detalhes, modelo e textos de retirada e entrega so vao quando existem', () => {
   const v = L.montarVitrine({ ...LOJA, sobreRetirada: ' No Centro ', sobreEntrega: 'e'.repeat(90) }, cena([
     prod('a', 1, { detalhes: 'd'.repeat(250), modelo: { id: 'm', nome: 'Argola' }, opcao: 'Prata' }), prod('b', 1, { modelo: { id: 'm', nome: 'Argola' }, opcao: ' ' }), prod('c', 1, { detalhes: ' ' })]), new Map(), HOJE);
   assert.deepEqual([v.sobreRetirada, v.sobreEntrega.length], ['No Centro', 80]);
-  const [a, b, c] = v.itens;
+  const [c, b, a] = v.itens; // sem data, o id maior vem primeiro
   assert.deepEqual([a.detalhes.length, a.modelo, a.opcao], [200, { id: 'm', nome: 'Argola' }, 'Prata']);
   for (const x of [b, c]) for (const k of ['detalhes', 'modelo', 'opcao']) assert(!(k in x), k);
   assert.deepEqual([L.montarVitrine(LOJA, cena([])).sobreRetirada, L.montarVitrine(LOJA, cena([])).sobreEntrega], ['', '']);

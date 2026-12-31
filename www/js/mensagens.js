@@ -59,13 +59,13 @@ export function mensagemDoPedido(p, { pagamento = null, link = '', pagarNoLink =
   const fora = p.itens.filter((i) => i.qtdAprovada < i.qtd).map((i) => peca(i.qtd - i.qtdAprovada, i));
   const ate = passouDoPrazo(p, agora) ? '' : `Está guardado até ${new Date(p.reservaAte).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}.`;
   return juntar([
-    `${oi} Seu pedido está separado.`,
+    `${oi} ${fora.length ? 'Consegui separar só uma parte do seu pedido.' : 'Seu pedido está separado.'}`,
     lista('Guardei para você:', vao),
     lista('Não deu para guardar:', fora),
     [dinheiroDo(p, pagamento), ate].filter(Boolean).join('\n'),
     p.dia >= diaDe(agora) && `Combinado para ${p.dia === diaDe(agora) ? 'hoje' : dataDoDia(p.dia).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })}. ${p.entrega === 'entregar' ? 'Eu entrego.' : 'É só vir buscar.'}`,
     link && `Seu pedido: ${link}${pagarNoLink && !pagamento && totalPedido(p) ? '\nO pagamento aparece no link.' : ''}`,
-    // com dia marcado, perguntar de novo confunde
-    !(p.dia >= diaDe(agora)) && 'Quando fica bom para você?',
+    // com dia marcado, perguntar de novo confunde; em parte e ja pago, ela ja se comprometeu: sem pergunta
+    !(p.dia >= diaDe(agora)) && (!fora.length ? 'Quando fica bom para você?' : pagamento?.estado !== 'pago' && 'Assim serve? Se sim, quando fica bom para você?'),
   ]);
 }

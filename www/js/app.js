@@ -187,7 +187,7 @@ window.voltarApp = () => {
   if (Tu.aberto()) { Tu.pular(); return true; }
   if (fecharFolha) { fecharFolha(null); return true; }
   if (rota() === 'inicio') return false;
-  voltar();
+  sair(voltar);
   return true;
 };
 const TELAS_BASE = ['inicio', 'pedidos', 'produtos', 'clientes', 'vendas'];
@@ -257,6 +257,8 @@ try {
   rasc = { ...VAZIO(), ...g };
 } catch { /* rascunho estragado: comeca vazio */ }
 const guardarRasc = () => { if (!rasc.itens.length) delete rasc.guardar; localStorage.rascunho = JSON.stringify(rasc); };
+// abriu o app com a sacola vazia: a cliente escolhida antes nao fica presa nela
+if (!rasc.itens.length && (rasc.clienteId || rasc.clienteNovo)) { rasc.clienteId = rasc.clienteNovo = null; guardarRasc(); }
 // devolucao de cliente devolve o preco de venda; as outras entradas valem o custo
 const valorPadrao = (p) => (['venda', 'devolucao_cliente'].includes(rasc.motivo) ? p.preco : rasc.tipo === 'entrada' ? p.custo : null) ?? null;
 const valorKit = (k) => (['venda', 'devolucao_cliente'].includes(rasc.motivo) ? N.precoKit(k, produto) : null);
@@ -305,16 +307,25 @@ function mudarMotivo(m) {
   guardarRasc();
 }
 const vendaEmAndamento = () => rasc.motivo === 'venda' && !rasc.perguntarTipo;
+// ha algo pela metade: true = apagar e comecar outra. "Continuar" leva ao que esta aberto; fechar nao mexe em nada
+async function apagarAberto() {
+  const nome = vendaEmAndamento() ? 'venda' : rasc.tipo === 'entrada' ? 'entrada' : 'saída';
+  const v = await folha(h`<h2>Há uma ${nome} não terminada</h2><p>Você pode continuar de onde parou.</p><div class="pilha"><button class="bt pri" data-v="continuar">Continuar</button><button class="bt txt" data-v="apagar">Apagar e começar outra</button></div>`);
+  if (v === 'continuar') vai('movimento');
+  return v === 'apagar';
+}
+// cliente escolhida numa lista vazia que nao era venda nao passa para a venda nova
+const esquecerCliente = () => { rasc.clienteId = rasc.clienteNovo = null; };
 const contar = () => rasc.itens.reduce((s, i) => s + i.qtd, 0);
 const totalRasc = () => rasc.itens.reduce((s, i) => s + (i.valor || 0) * i.qtd, 0);
 const qtdDe = (campo, id) => rasc.itens.filter((i) => i[campo] === id).reduce((s, i) => s + i.qtd, 0);
 // a sacola e do Vender: se ha entrada ou saida pela metade, pergunta antes de trocar
 async function garantirVenda() {
   if (rasc.itens.length && !vendaEmAndamento()) {
-    if (!(await perguntar('Há uma movimentação não terminada', 'Quer descartar a anterior e começar esta?', 'Descartar e começar'))) return false;
+    if (!(await apagarAberto())) return false;
     rasc = VAZIO();
   }
-  if (!rasc.itens.length) { rasc.perguntarTipo = false; mudarMotivo('venda'); }
+  if (!rasc.itens.length) { if (!vendaEmAndamento()) esquecerCliente(); rasc.perguntarTipo = false; mudarMotivo('venda'); }
   return true;
 }
 function tirarUm(campo, id) {
@@ -495,7 +506,8 @@ function grade() {
   const antes = filtroV.kits ? ks : ks.slice(0, 1), resto = filtroV.kits ? [] : ks.slice(1);
   return h`<div class="grade">${antes.map(tileK)}${ps.slice(0, 8).map(tileP)}${resto.map(tileK)}${ps.slice(8).map(tileP)}${filtroV.kits ? h`<button class="bt novo-kit" data-a="novoKitVenda">${I.mais}Montar novo kit</button>` : ''}</div>`;
 }
-const sacolaBar = () => h`<button type="button" class="sacola-bar" data-ir="movimento"><span class="q"><small>${plural(contar(), 'item', 'itens')} na sacola</small><strong>${reais(totalRasc())}</strong></span><span class="ver">${I.sacola}Ver sacola</span></button>`;
+const paraQuem = () => cliente(rasc.clienteId)?.nome || rasc.clienteNovo?.nome || '';
+const sacolaBar = () => h`<button type="button" class="sacola-bar" data-ir="movimento"><span class="q">${paraQuem() ? h`<small>Venda para ${paraQuem()}</small>` : ''}<small>${plural(contar(), 'item', 'itens')} na sacola</small><strong>${reais(totalRasc())}</strong></span><span class="ver">${I.sacola}Ver sacola</span></button>`;
 const avisoPrazo = (n) => (n ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>${plural(n, 'reserva passou', 'reservas passaram')} do prazo</span><b>Ver</b></button>` : '');
 const recadoFalta = () => h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>`;
 T.inicio = () => {
@@ -520,7 +532,11 @@ T.inicio = () => {
     ${tipos(filtroV, 'tipoV')}
     <div id="res">${grade()}</div></div>`;
 };
-T.inicio.base = () => (vendaEmAndamento() && rasc.itens.length ? sacolaBar() : '');
+T.inicio.base = () => {
+  if (!vendaEmAndamento()) return '';
+  if (rasc.itens.length) return sacolaBar();
+  return paraQuem() ? h`<div class="faixa para-quem"><span>Venda para <b>${paraQuem()}</b></span><button type="button" class="bt" data-a="semCliente">Tirar</button></div>` : '';
+};
 T.inicio.depois = () => { $('#busca').oninput = (e) => { filtroV.t = e.target.value; $('#res').innerHTML = grade(); }; };
 
 // ---------- Resultado ----------
@@ -564,7 +580,7 @@ function blocoConta(p) {
     const quando = p.tipo === 'mes' ? 'em ' + data(ref, { month: 'long', year: 'numeric' }) : p.tipo === 'ano' ? 'em ' + ref.getFullYear() : 'até agora';
     return h`<p class="nota">Nenhuma venda ${quando}.</p>${Ct.noResultado()}${botoes}${usou}`;
   }
-  const nome = p.lucro < 0 ? 'Prejuízo' : 'Lucro líquido';
+  const nome = p.lucro < 0 ? 'Prejuízo' : 'Lucro';
   return h`<div class="lucro"><p>${nome}</p><strong>${reais(Math.abs(p.lucro))}</strong>${p.vendas ? h`<p>${plural(p.vendas, 'venda', 'vendas')}, em média ${reais(p.media)} cada.</p>` : ''}<p>${fraseComparacao(p)}</p></div>
   ${Ct.noResultado()}${botoes}
   <h2>A conta</h2><div class="conta">
@@ -624,9 +640,9 @@ function estoqueAgora() {
 function valorEstoque(r, antes = '') {
   const falta = new Set([...r.semCusto, ...r.semPreco]).size;
   return h`<div class="conta">${antes}
-    <div><span>Total de custo</span><b>${reais(r.custo)}</b></div>
-    <div><span>Total líquido</span><b>${reais(r.venda)}</b></div>
-    <div class="fim"><span>${r.lucro < 0 ? 'Prejuízo se vender tudo' : 'Lucro se vender tudo'}</span><b>${reais(Math.abs(r.lucro))}</b></div>
+    <div><span>Custou</span><b>${reais(r.custo)}</b></div>
+    <div><span>Se vender tudo, entra</span><b>${reais(r.venda)}</b></div>
+    <div class="fim"><span>${r.lucro < 0 ? 'Prejuízo' : 'Lucro'}</span><b>${reais(Math.abs(r.lucro))}</b></div>
   </div>${falta ? h`<button class="aviso" data-a="faltaValor">${I.sino}<span>${plural(falta, 'produto sem preço de custo ou de venda não entra', 'produtos sem preço de custo ou de venda não entram')} no lucro.</span><b>Ver</b></button>` : ''}`;
 }
 T.vendas = () => {
@@ -803,11 +819,17 @@ function devolverProduto(p) {
 async function usarRepetido(c, outros) {
   const v = await folha(h`<h2>Esse código já está cadastrado</h2><p>Código ${c}</p>${outros.map((p) => linhaProduto(p, `data-v="${esc(p.id)}"`))}<div class="pilha"><button class="bt pri" data-v="usar">Usar também neste produto</button><button class="bt" data-v="">Voltar</button></div>`);
   if (v === 'usar') return true;
-  if (v && !devolverProduto(produto(v))) troca('produto/' + v);
+  if (v) await sair(() => { if (!devolverProduto(produto(v))) troca('produto/' + v); });
   return false;
 }
 
 // ---------- cadastro ----------
+let mudou = null; // no cadastro aberto: true se ha algo que se perderia
+// Voltar, voltar do Android e abas passam por aqui
+async function sair(ir) {
+  if (mudou?.() && (await folha(h`<h2>Sair sem salvar?</h2><p>O que você preencheu ainda não foi salvo.</p><div class="pilha"><button class="bt pri" data-v="">Continuar preenchendo</button><button class="bt txt" data-v="sair">Sair sem salvar</button></div>`)) !== 'sair') return;
+  ir();
+}
 const campoF = (rotulo, atr, dica) => h`<div class="campo-f"><label>${rotulo}${dica ? h` <small>${dica}</small>` : ''}<input class="caixa" ${cru(atr)}></label></div>`;
 const at = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(' ');
 // se arrumam sozinhos enquanto ela digita (campos.js)
@@ -841,7 +863,8 @@ const resumoMais = ({ minimo, semRepor, apelidos, detalhes }) => [semRepor ? 'N�
 let maisAberto = null; // como ela deixou, para continuar assim se a tela se redesenhar
 function maisOpcoes(p) {
   const minimo = p.minimo ?? 1, apelidos = (p.apelidos || []).join(', '), detalhes = p.detalhes || '';
-  const aberto = maisAberto?.hash === location.hash ? maisAberto.aberto : minimo !== 1 || !!(p.semRepor || apelidos || detalhes);
+  // 0 em peca que nao se recompra e o padrao da peca unica: nao abre sozinho
+  const aberto = maisAberto?.hash === location.hash ? maisAberto.aberto : (minimo !== 1 && !(minimo === 0 && !Tp.seRecompra(p))) || !!(p.semRepor || apelidos || detalhes);
   return h`<details class="abre mais-op" id="maisOpcoes" ${cru(aberto ? 'open' : '')}><summary><span class="info">Mais opções<small id="resumoMais">${resumoMais({ minimo, semRepor: p.semRepor, apelidos, detalhes })}</small></span>${I.seta}</summary>
     ${campoF('Avisar quando sobrar', at({ name: 'minimo', type: 'number', inputmode: 'numeric', min: 0, step: 1, value: minimo }), '(0 = não avisar)')}
     <label class="marcar"><input type="checkbox" name="semRepor" ${cru(p.semRepor ? 'checked' : '')}><span class="info"><b class="t">Não vou repor</b><small>Para peça única: fica fora da lista de compras e dos avisos</small></span></label>
@@ -907,6 +930,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
       for (const x of f.querySelectorAll('[data-par]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }
       $('#parCor').hidden = !cor;
       $('#parOutro').hidden = cor;
+      acertarAviso();
     };
     for (const x of $('#parCor').querySelectorAll('input')) x.oninput = comoFica;
     // "Batom vermelho" + "Vermelho": tira a cor do nome do modelo, enquanto ela nao mexer nele
@@ -922,11 +946,13 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     const outras = Md.irmas(produtos(), atual);
     const sozinha = outras.length === 1 ? ` “${outras[0].nome}” ficaria sozinha e também sai.` : '';
     if (!(await perguntar('Separar deste modelo?', `“${atual.nome}” continua com o mesmo nome e o mesmo estoque, mas deixa de ser uma opção de “${atual.modelo.nome}”.${sozinha}`, 'Separar'))) return;
+    const limpo = retrato() === era; // a troca dos campos do nome nao conta como mudanca dela
     tentar(async () => {
       await gravar({ produtos: Md.separar(produtos(), produto(atual.id)) });
       atual = produto(atual.id);
       if (!f.isConnected) return;
       $('#nomes').innerHTML = campoNome(atual.nome);
+      if (limpo) era = retrato();
       avisar('Peça separada do modelo.');
     });
   };
@@ -943,12 +969,17 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     return { modelo: m, opcao: v.opcao, junto: ja ? Md.renomear(produtos(), m.id, m.nome).filter((x) => x.id !== atual?.id) : [Md.por(outra, m, v.opcaoOrig)] };
   };
   Mc.ligarCampos(f);
+  // cadastro novo: o aviso acompanha quantidade, tipo e nome ate ela digitar o numero. Do parecido fica o que so ela poria
+  let minimoDito = !!modelo && (modelo.minimo >= 2 || (modelo.minimo === 0 && Tp.seRecompra(modelo)));
+  const qtdNova = () => (f.elements.qtd ? parseInt(f.elements.qtd.value) || 0 : (voltaNovo != null ? novos.find((x) => x.codigo === voltaNovo) : rasc.itens[voltaItem])?.qtd || 0);
+  const acertarAviso = () => {
+    const e = f.elements;
+    if (!atual && !minimoDito) e.minimo.value = Tp.avisoPadrao(qtdNova(), { categoria: e.categoria.value, nome: cor ? modelo.nome : e.nome?.value || '' });
+    $('#resumoMais').textContent = resumoMais({ minimo: parseInt(e.minimo.value) || 0, semRepor: e.semRepor.checked, apelidos: e.apelidos.value.trim(), detalhes: e.detalhes.value.trim() });
+  };
   const mais = $('#maisOpcoes');
   mais.ontoggle = () => { if (mais.isConnected) maisAberto = { hash: location.hash, aberto: mais.open }; };
-  f.addEventListener('input', () => {
-    const e = f.elements;
-    $('#resumoMais').textContent = resumoMais({ minimo: parseInt(e.minimo.value) || 0, semRepor: e.semRepor.checked, apelidos: e.apelidos.value.trim(), detalhes: e.detalhes.value.trim() });
-  });
+  f.addEventListener('input', (e) => { if (e.target === f.elements.minimo) minimoDito = true; acertarAviso(); });
   // codigo lido que tem virgula dentro (QR Code) fica inteiro
   const inteiros = [...(atual?.codigos || []), rota() === 'novo' && id ? decodeURIComponent(id) : ''].filter((x) => x.includes(','));
   const lista = (t) => {
@@ -991,6 +1022,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
     const v = f.elements.categoria.value.trim();
     for (const b of f.querySelectorAll('[data-tipo]')) { const on = b.dataset.tipo === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     $('#quadro').style.setProperty('--c', corTipo(v));
+    acertarAviso();
   };
   f.elements.categoria.oninput = marcarTipo;
   $('#tiposF').onclick = async (e) => {
@@ -1024,6 +1056,11 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
   // sem permissao o Android so fecha o pedido, sem explicar
   $('#arqCamera').oncancel = async () => { if (!(await nativo.cameraLiberada())) avisar(CAMERA_BLOQUEADA); };
   $('#tirarFoto').onclick = () => { fotoNova = null; mostrarFoto(null); };
+  // o que ela perderia saindo agora (os campos de arquivo nao tem nome)
+  const retrato = () => JSON.stringify([...new FormData(f)]);
+  acertarAviso();
+  let era = retrato();
+  mudou = () => retrato() !== era || (fotoNova !== undefined && !(fotoNova === null && !atual?.temFoto));
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f));
@@ -1483,7 +1520,7 @@ T.avisos = () => {
   ${faltaPeca || prazo ? h`<h2>Pedidos</h2>${faltaPeca ? recadoFalta() : ''}${avisoPrazo(prazo)}` : ''}
   ${a.baixos.length ? h`<h2>Acabando</h2>${a.baixos.map((p) => item(p, N.estoque(p) ? `Só tem ${N.estoque(p)}` : 'Acabou', h`<button class="bt" data-a="entrarCom" data-id="${p.id}">Dar entrada</button>`))}` : ''}
   ${Ct.emAvisos()}
-  ${a.vencendo.length ? h`<h2>Validade</h2>${a.vencendo.map((v) => item(v.produto, `${v.dias < 0 ? 'Venceu em' : 'Vence em'} ${validadeNome(v.validade)}, ${pecas(v.qtd)}`, h`<button class="bt" data-a="venderProduto" data-id="${v.produto.id}">Vender</button>`))}` : ''}
+  ${a.vencendo.length ? h`<h2>Validade</h2>${a.vencendo.map((v) => item(v.produto, `${v.dias < 0 ? 'Venceu em' : 'Vence em'} ${validadeNome(v.validade)}, ${pecas(v.qtd)}`, v.dias < 0 ? h`<button class="bt" data-a="tirarSemVender" data-id="${v.produto.id}" data-q="${v.qtd}">Tirar</button>` : h`<button class="bt" data-a="venderProduto" data-id="${v.produto.id}">Vender</button>`))}` : ''}
   ${!a.vencendo.length && !a.baixos.length && !Ct.temParaCobrar() && !faltaPeca && !prazo ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
   ${Cp.quantos() ? h`<button class="bt cheio" style="margin-top:18px" data-ir="compras">${I.lista}Abrir a lista de compras</button>` : ''}
   ${lembrar ? h`<button class="aviso" data-ir="${lembrar.ir}">${I.sino}<span>${lembrar.texto}</span><b>Abrir</b></button>` : ''}</div>`;
@@ -1551,10 +1588,10 @@ async function tentar(f) {
 }
 async function comecar(p, motivo) {
   if (rasc.itens.length && rasc.motivo !== motivo) {
-    if (!(await perguntar('Há uma movimentação não terminada', 'Quer descartar a anterior e começar esta?', 'Descartar e começar'))) return;
+    if (!(await apagarAberto())) return;
     rasc = VAZIO();
   }
-  if (!rasc.itens.length) { rasc.perguntarTipo = false; mudarMotivo(motivo); }
+  if (!rasc.itens.length) { if (!vendaEmAndamento()) esquecerCliente(); rasc.perguntarTipo = false; mudarMotivo(motivo); }
   if (p) porEscolha(p);
   vai('movimento');
 }
@@ -1574,7 +1611,7 @@ async function lancarCodigo(c) {
   return p;
 }
 const A = {
-  voltar,
+  voltar: () => sair(voltar),
   ajuda: () => Tu.ajuda(),
   tutorialDeNovo: () => Tu.deNovo(),
   tutorialParar: () => { Tu.parar(); desenhar(true); avisar('Agora só explica quando você tocar no ?.'); },
@@ -1623,12 +1660,12 @@ const A = {
   novaEntrada: () => comecar(null, 'compra'),
   async tirarSemVender(d) {
     if (rasc.itens.length && !SEM_VENDA.includes(rasc.motivo)) {
-      if (!(await perguntar('Há uma movimentação não terminada', 'Quer descartar a anterior e começar esta?', 'Descartar e começar'))) return;
+      if (!(await apagarAberto())) return;
       rasc = VAZIO();
     }
     if (!rasc.itens.length) { rasc.perguntarTipo = false; mudarMotivo(''); }
     filtroS = '';
-    if (d.id && !qtdDe('produtoId', d.id)) porItem(produto(d.id));
+    if (d.id && !qtdDe('produtoId', d.id)) porItem(produto(d.id), Number(d.q) || 1);
     vai('movimento');
   },
   novoKitVenda: async () => { if (await garantirVenda()) montarKit(); },
@@ -1685,7 +1722,7 @@ const A = {
     tentar(async () => { await gravar({ apagarKits: [k.id] }); limparRasc(); avisar('Kit apagado.'); troca('produtos'); });
   },
   async venderPara(d) {
-    if (rasc.itens.length && !(await perguntar('Há uma movimentação não terminada', 'Quer descartar a anterior e começar esta?', 'Descartar e começar'))) return;
+    if (rasc.itens.length && !(await apagarAberto())) return;
     rasc = VAZIO(); rasc.clienteId = d.id; guardarRasc();
     filtroV.t = '';
     vai('inicio');
@@ -1732,6 +1769,7 @@ const A = {
     guardarRasc();
     desenhar(true);
   },
+  semCliente() { esquecerCliente(); guardarRasc(); desenhar(true); },
   async outraCliente() { if (await escolherCliente()) desenhar(true); },
   async cliente() {
     const cn = rasc.clienteNovo;
@@ -1850,9 +1888,7 @@ const A = {
     if (!frase) return avisar('Fale ou escreva o que aconteceu.');
     const r = entender(frase, [...produtos(), ...kits()], clientes());
     if (!r.itens.length) return avisar('Não entendi o produto. Tente: “2 cremes para a Maria”.');
-    if (rasc.itens.length) {
-      if (!(await perguntar('Há uma movimentação não terminada', 'Quer descartar a anterior e usar o que você falou agora?', 'Descartar e usar esta'))) return;
-    }
+    if (rasc.itens.length && !(await apagarAberto())) return;
     rasc = VAZIO();
     rasc.perguntarTipo = !r.tipo;
     mudarMotivo(r.motivo || 'venda');
@@ -2075,7 +2111,7 @@ let redesenho = null;
 const Mc = ligarMarcas({ T, A, I, h, cru, $, esc, dados, produtos, linha, plural, topo, folha, tentar, gravar, desenhar, avisar, vai, troca, voltar, rota, pedirNome: Ti.pedirNome, verProdutos: (m) => { Object.assign(filtroP, { t: '', c: '', kits: false, m }); vai('produtos'); } });
 ligarCampos();
 const Ct = ligarContas({
-  T, A, I, h, cru, esc, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, diaCurto, folha, avisar, tentar, desenhar, vai, rota, pedirCliente, nativo,
+  T, A, I, h, cru, esc, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, diaCurto, folha, avisar, tentar, desenhar, vai, sair, rota, pedirCliente, nativo,
   abrirNovos: () => Pd.abrirNovos(), fecharFolha: () => fecharFolha?.(null), atualizar: (rotas) => { desenharAbas(); atualizarTela(rotas); },
 });
 
@@ -2087,7 +2123,7 @@ function atualizarTela(rotas = ['pedidos', 'pedido', 'loja']) {
 }
 function chegou({ chegaram }) {
   desenharAbas();
-  if (chegaram) avisar(chegaram.length === 1 ? `Chegou pedido de ${chegaram[0].nome.split(/\s+/)[0]}.` : `Chegaram ${chegaram.length} pedidos.`, 'Ver', () => { fecharFolha?.(null); vai(chegaram.length === 1 ? 'pedido/' + chegaram[0].id : 'pedidos'); });
+  if (chegaram) avisar(chegaram.length === 1 ? `Chegou pedido de ${chegaram[0].nome.split(/\s+/)[0]}.` : `Chegaram ${chegaram.length} pedidos.`, 'Ver', () => { fecharFolha?.(null); sair(() => vai(chegaram.length === 1 ? 'pedido/' + chegaram[0].id : 'pedidos')); });
   atualizarTela();
 }
 
@@ -2154,6 +2190,7 @@ function desenhar(manter) {
   abaAtual = aba;
   desenharAbas();
   barra.hidden = semBarra;
+  mudou = null;
   f.depois?.(...ar);
   const tipo = transitar(r, hash);
   if (r === 'feito') avisoEl.classList.remove('ve');
@@ -2175,7 +2212,7 @@ document.addEventListener('click', (e) => {
     e.preventDefault();
     const k = aba.dataset.aba;
     if (rota() === k) return scrollTo({ top: 0, behavior: semAnimar.matches ? 'auto' : 'smooth' });
-    return TELAS_BASE.includes(rota()) ? troca(k) : vai(k);
+    return sair(() => (TELAS_BASE.includes(rota()) ? troca(k) : vai(k)));
   }
   const b = e.target.closest('[data-ir],[data-a]');
   if (!b || folhaEl.contains(b)) return;

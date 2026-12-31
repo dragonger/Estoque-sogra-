@@ -1,6 +1,6 @@
 // Tipos e marcas sao texto livre: aqui "creme", "Creme" e "Cremes" viram um so.
 // Sem tela e sem banco, testado em testes/tipos.test.js.
-import { semAcento } from './nucleo.js';
+import { semAcento, tipoDesenho } from './nucleo.js';
 
 export const TIPOS_PADRAO = ['Joias', 'Semijoias', 'Perfumes', 'Cremes', 'Maquiagem'];
 
@@ -89,6 +89,16 @@ export function conferirTipo(texto, existentes) {
 }
 
 export const renomearTipo = (produtos, de, para) => [...produtos].filter((p) => p.categoria === de).map((p) => ({ ...p, categoria: para }));
+
+// o que se gasta e se compra de novo. Tipo criado por ela: so se o tipo disser que e creme, perfume ou maquiagem.
+// O nome so conta com o tipo vazio: "bolsa creme" e cor
+const RECOMPRA = ['Cremes', 'Perfumes', 'Maquiagem'].map(chaveTipo), PECAS = ['Joias', 'Semijoias'].map(chaveTipo);
+export function seRecompra({ categoria, nome }) {
+  const c = chaveTipo(categoria || '');
+  return RECOMPRA.includes(c) || (!PECAS.includes(c) && ['creme', 'perfume', 'batom'].includes(tipoDesenho({ nome: c ? palavras(categoria).map(singular).join(' ') : nome, categoria: '' })));
+}
+/** Aviso de quando acabar no cadastro novo: peca unica que nao se recompra nasce sem aviso, para nao nascer "Acabando". */
+export const avisoPadrao = (qtd, p) => (qtd === 1 && !seRecompra(p) ? 0 : 1);
 
 // so os produtos que mudam, em copias
 export function juntarTipos(produtos, grupo) {

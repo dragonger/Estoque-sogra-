@@ -81,7 +81,7 @@ export function ligarPedidos(c) {
   const queDia = (p) => {
     const hoje = daquiA(0), amanha = daquiA(1), outro = p.dia && p.dia !== hoje && p.dia !== amanha, campo = outro || outroDia === p.id;
     const um = (dia, nome) => chipOk(p.dia === dia, `data-a="marcarDia" data-id="${esc(p.id)}" data-c="${dia}"`, nome);
-    return h`<h2>Que dia? <small>(se quiser)</small></h2><p><small>Fica só para você. A cliente não vê.</small></p>
+    return h`<h2>Que dia? <small>(se quiser)</small></h2><p><small>${numeroZap(p.telefone) ? 'Se marcar, o dia vai na mensagem do WhatsApp. Se já mandou, mande de novo.' : 'Fica anotado aqui.'}</small></p>
       <div class="chips depois">${um(hoje, 'Hoje')}${um(amanha, 'Amanhã')}${chipOk(outro, `data-a="outroDia" data-id="${esc(p.id)}"`, outro ? nomeDia(p.dia) : 'Outro dia')}</div>
       ${campo ? campoF('Escolha o dia', at({ id: 'diaPedido', type: 'date', min: hoje, max: daquiA(60), value: outro ? p.dia : '' })) : ''}
       ${p.dia ? h`<button type="button" class="bt txt" data-a="marcarDia" data-id="${p.id}">Apagar o dia</button>` : ''}`;

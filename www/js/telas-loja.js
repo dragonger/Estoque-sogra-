@@ -244,7 +244,9 @@ export function ligarLoja(c) {
       return h`<div class="pg">${volta}<h1>Minha loja</h1><p>Com a loja online, as clientes veem o que você tem e mandam o pedido pelo celular. Nada fica reservado sem você aprovar.</p>
         <form id="fl" autocomplete="off" novalidate>${campoCodigo('Código de ligação', 'Copie o código de quem montou a sua loja e cole aqui. Ele começa com https.')}</form></div>`;
     }
-    const link = L.linkDaLoja(l), msg = `Oi! Esta é a minha loja. Escolha o que quiser e me mande o pedido por aqui: ${link}`;
+    const link = L.linkDaLoja(l), msg = `Oi! Esta é a minha loja. Escolha o que quiser e me mande o pedido pela loja: ${link}`;
+    // o link segue mandavel: so avisa o que a cliente vai encontrar
+    const antes = S.estadoSync().recusada ? '' : !l.aberta ? 'A loja está fechada. Abra antes de mandar.' : L.montarVitrine(l, conjunto()).itens.length ? '' : 'Nenhuma peça aparece ainda.';
     return h`<div class="pg">${volta}<h1>Minha loja</h1>
       ${S.estadoSync().recusada ? h`<div class="bilhete ruim">${I.alerta}<div><b>A loja não aceita mais o código deste celular.</b> Peça um código novo para quem montou a sua loja e cole aqui. O link das clientes continua o mesmo.</div></div>
       <form id="fnovo" autocomplete="off" novalidate>${campoCodigo('Código novo', 'Ele começa com https.')}<button class="bt pri cheio depois">Ligar de novo</button></form>` : ''}
@@ -254,7 +256,8 @@ export function ligarLoja(c) {
       <p class="nota amarela" id="semAvisosLoja" hidden>Os avisos de pedido novo estão desligados neste celular. <button type="button" class="bt cheio depois" data-a="ligarAvisos">Ligar avisos</button></p>
       <p id="comAvisos" hidden><small>Com o aplicativo fechado, o celular avisa quando chegar pedido. O aviso pode demorar uns 15 minutos ou mais.</small></p>
       <h2>Link para mandar</h2><p class="link">${link}</p>
-      <div class="bts"><button type="button" class="bt" data-a="copiarLink">${I.copiar}Copiar</button><a class="bt" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${I.zap}Mandar no WhatsApp</a></div>
+      ${antes ? h`<p class="nota amarela" id="antesDeMandar">${antes}</p>` : ''}
+      <div class="bts ${antes ? 'depois' : ''}"><button type="button" class="bt" data-a="copiarLink">${I.copiar}Copiar</button><a class="bt" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${I.zap}Mandar no WhatsApp</a></div>
       <a class="bt cheio depois" target="_blank" rel="noopener" href="${link}">Ver como a cliente vê</a>
       <h2>Na loja aparece</h2>
       ${campoF('Nome da loja', at({ id: 'nomeLoja', maxlength: 60, value: l.nome }))}
@@ -316,7 +319,7 @@ export function ligarLoja(c) {
     if (aberta && salvarCampos()) { x.checked = false; return; }
     if (aberta && !loja().whatsapp) return semZap();
     const nuas = aberta ? L.semFoto(loja(), conjunto()).length : 0;
-    const recado = nuas ? ` ${nuas === 1 ? '1 peça vai aparecer' : `${nuas} peças vão aparecer`} sem foto, só com desenho.` : '';
+    const recado = nuas ? ` ${nuas === 1 ? '1 peça vai aparecer' : `${nuas} peças vão aparecer`} sem foto, só com desenho. ${nuas === 1 ? 'Ela fica' : 'Elas ficam'} depois das que têm foto.` : '';
     if (aberta && !(await perguntar('Abrir a loja?', 'Quem tiver o link vê as peças com preço e pode fazer pedido.' + recado, 'Abrir a loja', 'Agora não'))) { desenhar(true); return; }
     await naFila(async () => {
       if (aberta && !loja().whatsapp) return semZap();

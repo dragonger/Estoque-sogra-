@@ -11,6 +11,16 @@ test('tipos padrao tem chaves proprias', () => {
   assert.equal(new Set(T.TIPOS_PADRAO.map(T.chaveTipo)).size, 5);
 });
 
+test('avisoPadrao: peca unica nao avisa, salvo o que se recompra', () => {
+  for (const categoria of ['Joias', 'semi joias', 'Bolsas', '']) assert.equal(T.avisoPadrao(1, { categoria, nome: 'Anel' }), 0, categoria);
+  for (const categoria of ['Cremes', 'creme', 'Perfumes', 'MAQUIAGEM']) assert.equal(T.avisoPadrao(1, { categoria, nome: 'X' }), 1, categoria);
+  assert.equal(T.avisoPadrao(1, { categoria: '', nome: 'Perfume da Joana' }), 1);
+  assert.equal(T.avisoPadrao(1, { categoria: 'Joias', nome: 'Colar com perfume' }), 0);
+  assert.equal(T.avisoPadrao(1, { categoria: 'Bolsas', nome: 'Bolsa creme' }), 0);
+  for (const categoria of ['Esmaltes', 'Sabonetes', 'Hidratantes', 'Cremes de corpo']) assert.equal(T.avisoPadrao(1, { categoria, nome: 'Vermelho 12' }), 1, categoria);
+  for (const q of [0, 2, 9]) assert.equal(T.avisoPadrao(q, { categoria: 'Joias', nome: 'Anel' }), 1, String(q));
+});
+
 test('chaveTipo: maiuscula, acento, espaco, hifen e plural', () => {
   const casos = [
     ['Cremes', 'creme', ' CREME ', 'Crême'], ['batons', 'Batom', 'BATONS'], ['anéis', 'Anel', 'aneis'], ['colares', 'Colar'],

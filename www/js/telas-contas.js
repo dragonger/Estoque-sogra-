@@ -10,7 +10,7 @@ const ATRASO_LEMBRETES = 400;
 
 /** d: apoio de tela que vem de app.js. Acrescenta a tela "A receber" em T e as acoes em A. */
 export function ligarContas(d) {
-  const { T, A, I, h, cru, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, folha, avisar, tentar, desenhar, vai, rota, pedirCliente, nativo, atualizar } = d;
+  const { T, A, I, h, cru, $, dados, clientes, cliente, reais, inicial, linha, topo, at, DIN, folha, avisar, tentar, desenhar, vai, sair, rota, pedirCliente, nativo, atualizar } = d;
 
   const nomeDe = (c) => primeiroNome(c.nome);
   const conta = (c) => C.contaDe(c, dados.operacoes);
@@ -344,7 +344,7 @@ export function ligarContas(d) {
       d.fecharFolha();
       // o aviso de pedido novo abre na aba Novos, mesmo que ela ja esteja em Pedidos
       if (r === 'pedidos') { d.abrirNovos(); if (rota() === r) return desenhar(true); }
-      vai(r);
+      sair(() => vai(r));
     });
   }
 

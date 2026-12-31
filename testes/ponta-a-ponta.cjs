@@ -216,7 +216,7 @@ const PARTES = {
     await p.goto('about:blank'); await ir('loja'); await h1('Minha loja');
     await p.locator('#abrirLoja').click(); await ve('vão aparecer sem foto, só com desenho.'); const aviso = await folha.innerText(); const n = Number(aviso.match(/(\d+) peças vão/)[1]); await foto('a5-abrir'); assert.deepEqual(await cabe('abrir loja'), []); await naFolha('Agora não').click();
     const linhas = await p.locator('.chave:has([data-ver])').allInnerTexts(); assert.equal(linhas.filter((l) => l.includes('Sem foto')).length, n); assert(linhas.slice(0, n).every((l) => l.includes('Sem foto')), linhas.join('|')); assert.equal(n, 2); await p.locator('.chave:has([data-ver])').first().scrollIntoViewIfNeeded(); await foto('a5-lista'); await apertado(['loja']);
-    await por('produtos', [{ ...prodA, temFoto: true }]); await p.goto('about:blank'); await ir('loja'); await h1('Minha loja'); await p.locator('#abrirLoja').click(); await ve('1 peça vai aparecer sem foto, só com desenho.'); await naFolha('Agora não').click();
+    await por('produtos', [{ ...prodA, temFoto: true }]); await p.goto('about:blank'); await ir('loja'); await h1('Minha loja'); await p.locator('#abrirLoja').click(); await ve('1 peça vai aparecer sem foto, só com desenho. Ela fica depois das que têm foto.'); await naFolha('Agora não').click();
 
     // A6: pedido da loja reservado
     const ped = (id, extra) => ({ id, codigo: id.length, rev: 1, estado: 'novo', criado: ha(0), nome: id, telefone: '11977776666', clienteId: null, obs: '', entrega: 'retirar', itens: [{ produtoId: 'z', nome: 'Creme', qtd: 1, qtdAprovada: null, preco: 2000 }], fechado: null, reservaAte: null, motivo: null, operacaoId: null, ...extra });
@@ -252,7 +252,7 @@ const PARTES = {
 
     // Mais opcoes: fechado no produto novo, com o resumo; abre com o toque e continua aberto se a tela se redesenhar
     await ir('novo'); const mais = p.locator('#maisOpcoes'), aberto = () => mais.evaluate((d) => d.open), resumo = () => p.textContent('#resumoMais');
-    assert.deepEqual([await aberto(), await resumo(), await p.locator('[name=minimo]').isVisible(), await p.locator('[name=validade]').isVisible(), await p.locator('details details').count()], [false, 'Avisa quando sobrar 1', false, true, 0]);
+    assert.deepEqual([await aberto(), await resumo(), await p.locator('[name=minimo]').isVisible(), await p.locator('[name=validade]').isVisible(), await p.locator('details details').count()], [false, 'Não avisa quando acaba', false, true, 0]);
     await tres('1-fechado');
     // campo vazio nao acusa nada
     await p.focus('[name=nome]'); await p.focus('[name=validade]'); await p.focus('[name=preco]'); await sem('[name=nome]'); await sem('[name=validade]');
@@ -436,7 +436,7 @@ const PARTES = {
     await cod('7891000000012'); await btn('Escanear').click(); await folha.getByText('Esse código já está cadastrado').waitFor(); await naFolha('Voltar').click(); assert.equal(await codigos(), '111');
     await cod('7891000000012'); await btn('Escanear').click(); await naFolha('Usar também neste produto').click(); await espera('111, 7891000000012');
     await btn('Salvar produto').click(); await h1('Pulseira'); assert.equal((await nomes()).length, 2);
-    await ir('inicio'); await ir('novo'); await p.fill('[name=nome]', 'Pingente'); await p.fill('[name=codigos]', '111'); await btn('Salvar produto').click(); await folha.locator('.rg', { hasText: 'Pulseira' }).click(); await h1('Pulseira'); assert(!(await nomes()).includes('Pingente'));
+    await ir('inicio'); await ir('novo'); await p.fill('[name=nome]', 'Pingente'); await p.fill('[name=codigos]', '111'); await btn('Salvar produto').click(); await folha.locator('.rg', { hasText: 'Pulseira' }).click(); await naFolha('Sair sem salvar').click(); await h1('Pulseira'); assert(!(await nomes()).includes('Pingente'));
     // mesmo codigo em dois: pergunta qual
     await aba('Produtos'); await cod('7891000000012'); await btn('Buscar pelo código de barras').click(); await folha.locator('.rg', { hasText: 'Pulseira' }).click(); await h1('Pulseira');
     // foto pela camera e pela galeria
@@ -456,6 +456,71 @@ const PARTES = {
     await aba('Clientes'); await btn('Nova cliente').click(); await btn('Salvar').click(); await ve('Escreva o nome do cliente.'); await p.fill('[name=nome]', 'Ana Lima'); await btn('Salvar').click(); await h1('Ana Lima'); await btn('Editar cliente').click(); await p.fill('[name=telefone]', '11 98888-7777'); await btn('Salvar').click(); await ve('(11) 98888-7777');
     await btn('Nova venda para Ana').click(); await ve('A venda é para Ana Lima');
     await apertado(['inicio', 'novo', 'produtos', 'clientes', 'clienteEditar/novo', 'avisos', 'mais', 'ditar', 'historico', 'vendas']);
+  },
+
+  // 1.19: peca unica sem aviso, sair sem salvar, cliente a vista, "Continuar" em destaque, vencida com "Tirar"
+  async semsusto(novo) {
+    const x = await novo(true), { p, ir, btn, naFolha, folha, ve, h1, loja, por, aba, tile, foto, apertado } = x;
+    const minimo = () => p.inputValue('[name=minimo]'), aviso = async (nome) => (await loja('produtos')).find((v) => v.nome === nome).minimo;
+    // peca unica nao nasce "Acabando"; creme, perfume e maquiagem sim; o que ela digita vale
+    await ir('novo'); assert.equal(await minimo(), '0'); await p.fill('[name=qtd]', '2'); assert.equal(await minimo(), '1'); await p.fill('[name=qtd]', '0'); assert.equal(await minimo(), '1');
+    await p.fill('[name=qtd]', '1'); assert.equal(await minimo(), '0'); await p.locator('[data-tipo=Cremes]').click(); assert.equal(await minimo(), '1'); await p.locator('[data-tipo=Semijoias]').click(); assert.equal(await minimo(), '0');
+    await p.fill('[name=categoria]', 'perfume'); assert.equal(await minimo(), '1'); await p.fill('[name=categoria]', ''); await p.fill('[name=nome]', 'Batom nude'); assert.equal(await minimo(), '1'); await p.fill('[name=nome]', 'Anel Joana'); assert.equal(await minimo(), '0');
+    await btn('Salvar produto').click(); await h1('Anel Joana'); assert.equal(await aviso('Anel Joana'), 0); assert.equal(await p.locator('#tela .marca.ruim').count(), 0);
+    // parecido olha a quantidade nova
+    await btn('Cadastrar parecido').click(); await p.locator('[data-par=outro]').click(); await p.fill('[name=nome]', 'Anel liso'); await p.fill('[name=qtd]', '5'); assert.equal(await minimo(), '1');
+    await p.locator('#maisOpcoes > summary').click(); await p.fill('[name=minimo]', '3'); await p.fill('[name=qtd]', '1'); await p.locator('[data-tipo=Cremes]').click(); assert.equal(await minimo(), '3');
+    // sair sem salvar: so pergunta se mudou; vale no Voltar da tela, no do Android e nas abas
+    const sair = folha.getByText('Sair sem salvar?').first(), semPergunta = async () => { await p.waitForTimeout(150); assert(!(await folha.isVisible()), 'perguntou a toa'); };
+    await btn('Voltar').click(); await sair.waitFor(); await foto('1-sair'); await naFolha('Continuar preenchendo').click(); assert.equal(await p.inputValue('[name=nome]'), 'Anel liso');
+    await p.evaluate(() => window.voltarApp()); await sair.waitFor(); await p.evaluate(() => window.voltarApp()); await semPergunta(); await h1('Cadastrar parecido');
+    await aba('Vender'); await sair.waitFor(); await naFolha('Sair sem salvar').click(); await h1('Vender');
+    await aba('Produtos'); await btn('Produto').click(); await btn('Voltar').click(); await semPergunta(); await h1('Produtos');
+    await ir('editar/c'); await aba('Produtos'); await semPergunta(); await h1('Produtos');
+    for (const mexer of [() => p.locator('[data-tipo=Joias]').click(), () => p.fill('[name=codigos]', '100, 555'), () => p.setInputFiles('#arqFoto', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGO8I6T2n4GBgYGJAQrgDAAjtQGbOZ7E7QAAAABJRU5ErkJggg==', 'base64') }),
+      async () => { await p.locator('#marcaB').click(); await naFolha('Sem marca').click(); }]) {
+      await ir('editar/c'); await mexer(); await p.waitForTimeout(150); await aba('Vender'); await sair.waitFor(); await naFolha('Sair sem salvar').click(); await h1('Vender');
+    }
+    await ir('editar/c'); await p.fill('[name=preco]', '3000'); await btn('Salvar produto').click(); await ve('Alterações salvas.'); await semPergunta();
+    // cliente a vista, com Tirar na sacola vazia; reabrir esquece
+    await por('clientes', [{ id: 'j', nome: 'Joana', telefone: '', obs: '' }]); await p.reload(); await p.waitForSelector('#abas a');
+    const barra = p.locator('#base .para-quem'), paraJoana = async () => { await ir('cliente/j'); await btn('Nova venda para Joana').click(); await barra.getByText('Venda para Joana').waitFor(); };
+    await paraJoana(); await foto('2-cliente'); await barra.getByRole('button', { name: 'Tirar' }).click(); assert.equal(await barra.count(), 0);
+    await paraJoana(); await p.reload(); await p.waitForSelector('.grade'); assert.equal(await barra.count(), 0); assert.equal((await p.evaluate(() => JSON.parse(localStorage.rascunho))).clienteId, null);
+    await p.evaluate(() => { localStorage.rascunho = JSON.stringify({ v: 2, tipo: 'saida', motivo: 'venda', clienteId: null, clienteNovo: { nome: 'Joana', opcoes: [] }, itens: [] }); }); await p.reload(); await p.waitForSelector('.grade'); assert.equal(await barra.count(), 0);
+    await paraJoana(); await tile('Batom').click(); await p.locator('.sacola-bar', { hasText: 'Venda para Joana' }).waitFor(); await p.reload(); await p.locator('.sacola-bar', { hasText: 'Venda para Joana' }).waitFor();
+    // algo pela metade: Continuar em destaque; fechar e continuar nao apagam
+    const itens = () => p.evaluate(() => JSON.parse(localStorage.rascunho).itens.length), outra = async () => { await ir('cliente/j'); await btn('Nova venda para Joana').click(); await folha.getByText('Há uma venda não terminada').waitFor(); };
+    await outra(); assert.equal(await folha.locator('.bt.pri').textContent(), 'Continuar'); await foto('3-continuar'); await naFolha('Cancelar').click(); assert.equal(await itens(), 1);
+    await outra(); await naFolha('Continuar').click(); await h1('Está certo?'); assert.equal(await itens(), 1);
+    await ir('produto/c'); await btn('Dar entrada').click(); await naFolha('Apagar e começar outra').click(); await h1('Dar entrada');
+    await ir('inicio'); await tile('Creme').click(); await folha.getByText('Há uma entrada não terminada').waitFor(); await naFolha('Continuar').click(); await h1('Dar entrada');
+    // vencida mostra Tirar; a vencer continua com Vender
+    const breve = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 7);
+    await p.evaluate(() => { localStorage.removeItem('rascunho'); });
+    await por('produtos', (await loja('produtos')).map((v) => (v.id === 'c' ? { ...v, lotes: [{ validade: '2020-01', qtd: 2 }] } : v.id === 'b' ? { ...v, lotes: [{ validade: breve, qtd: 2 }] } : v))); await p.reload(); await p.waitForSelector('#abas a');
+    const it = (n) => p.locator('#tela .it', { hasText: n }).locator(':scope > .bt'); await ir('avisos');
+    assert.deepEqual([await it('Creme para mãos').textContent(), await it('Batom vermelho').textContent()], ['Tirar', 'Vender']);
+    await apertado(['avisos', 'novo']); await ir('avisos'); await it('Creme para mãos').click(); await h1('Tirar sem vender'); await btn('Tirar 2 peças').waitFor();
+    // codigo novo da entrada: o aviso olha quantas chegaram
+    for (const [q, m] of [[1, '0'], [3, '1']]) {
+      await p.evaluate((q) => { localStorage.removeItem('rascunho'); localStorage.novos = JSON.stringify([{ codigo: '900' + q, qtd: q }]); }, q); await p.reload(); await p.waitForSelector('#abas a');
+      await ir('produtos'); await p.locator('[data-a=novaEntrada].aviso').click(); await p.locator('.pede', { hasText: '900' + q }).getByRole('button', { name: 'Cadastrar' }).click(); assert.equal(await minimo(), m);
+    }
+    // cadastro aberto no meio da venda: continuar preenchendo nao perde a volta para a sacola
+    await p.evaluate(() => { localStorage.removeItem('rascunho'); localStorage.removeItem('novos'); }); await p.reload(); await p.waitForSelector('#abas a');
+    await ir('inicio'); await x.cod('777'); await btn('Escanear').click(); await naFolha('Cadastrar este produto').click(); await p.fill('[name=nome]', 'Brinco Joana'); await x.cod(null);
+    await btn('Voltar').click(); await sair.waitFor(); await naFolha('Continuar preenchendo').click(); await btn('Salvar produto').click(); await p.locator('.sacola-bar', { hasText: '1 item' }).waitFor(); assert.equal(await aviso('Brinco Joana'), 0);
+    // aviso do celular tocado e codigo que ja e de outro produto: tambem perguntam antes de largar o cadastro
+    await p.addInitScript(() => { window.Capacitor.Plugins.Avisos = { programar: async () => {}, vigiarLoja: async () => {}, estado: async () => ({ liberado: true }), pedir: async () => ({ liberado: true }), addListener: async (e, f) => { if (e === 'abrir') window.__tocar = f; }, rota: async () => ({ rota: null }) }; });
+    await p.evaluate(() => { localStorage.removeItem('rascunho'); }); await p.reload(); await p.waitForSelector('#abas a'); await p.waitForFunction(() => window.__tocar);
+    const tocar = (rota) => p.evaluate((rota) => window.__tocar({ rota }), rota);
+    await ir('novo'); await p.fill('[name=nome]', 'Colar novo'); await tocar('pedidos'); await sair.waitFor(); await naFolha('Continuar preenchendo').click(); assert.equal(await p.inputValue('[name=nome]'), 'Colar novo');
+    const repetido = async () => { await x.cod('100'); await btn('Escanear').click(); await folha.getByText('Esse código já está cadastrado').waitFor(); await folha.locator('.rg').first().click(); };
+    await repetido(); await sair.waitFor(); await naFolha('Continuar preenchendo').click(); assert.equal(await p.inputValue('[name=nome]'), 'Colar novo');
+    await repetido(); await sair.waitFor(); await naFolha('Sair sem salvar').click(); await h1('Creme para mãos');
+    await ir('novo'); await repetido(); await h1('Creme para mãos');
+    await ir('novo'); await tocar('receber'); await h1('A receber');
   },
 
   async venda(novo) {
@@ -490,7 +555,7 @@ const PARTES = {
     await ir('historico'); await foto('6-historico'); await linha('Batom vermelho').click(); await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.dataset.a), 'verOp'); await linha('Batom vermelho').click(); await naFolha('Desfazer esta').click(); await naFolha('Desfazer').click(); await ve('Movimentação desfeita');
     // resultado
     const batom = (await loja('produtos')).find((v) => v.id === 'b'), h = new Date();
-    await p.evaluate(() => 0); await ir('vendas'); await h1('Resultado'); let t = await texto(); for (const v of ['Lucro líquido', 'Mais vendidos', 'Quem mais comprou', 'Faltou o custo de']) assert(t.includes(v), v); await foto('7-resultado');
+    await p.evaluate(() => 0); await ir('vendas'); await h1('Resultado'); let t = await texto(); for (const v of ['Lucro', 'Mais vendidos', 'Quem mais comprou', 'Faltou o custo de']) assert(t.includes(v), v); await foto('7-resultado');
     await p.evaluate(([b, d]) => new Promise((o) => { const r = indexedDB.open('meu-estoque'); r.onsuccess = () => { const q = r.result.transaction('operacoes', 'readwrite'); q.objectStore('operacoes').put({ id: 'antiga', data: d, tipo: 'saida', motivo: 'venda', clienteId: null, clienteNome: null, itens: [{ produtoId: b.id, nome: b.nome, qtd: 5, valor: 1100, custo: 1000, lotes: [{ validade: null, qtd: 5 }] }] }); q.oncomplete = () => { r.result.close(); o(); }; }; }), [batom, new Date(h.getFullYear(), h.getMonth() - 1, 10, 12).toISOString()]);
     await p.reload(); await h1('Resultado'); await btn('Mês anterior').click(); t = await texto(); assert(t.includes('R$ 55,00') && t.includes('R$ 5,00'), t); await btn('Ano').click(); assert.equal(await p.locator('.colunas button').count(), 12); await btn('Tudo').click(); await btn('Lucro').click(); assert.equal(await p.evaluate(() => document.activeElement.dataset.c), 'lucro');
     // backup e recuperacao
@@ -538,6 +603,7 @@ const PARTES = {
     await btn(/^Reservar/).click(); await h1('Rosa <u>Dias</u>'); let [ped] = await peds(); assert.deepEqual([ped.estado, ped.entrega, ped.obs, ped.telefone], ['aprovado', 'entregar', 'Embrulhar', '(11) 98888-7777']); assert.equal((await estoque()).a, 1);
     assert((await p.getAttribute('a[href*="wa.me"]', 'href')).startsWith('https://wa.me/5511988887777?text=Oi%2C%20Rosa')); let z = await zap(); assert(z.includes('Guardei para você:\n- 1 Argola <b>x</b>\n- 2 Batom vermelho') && z.includes('Total: R$ 99,70.') && z.includes('Está guardado até') && !z.includes('http'), z); await btnZap('Mandar a resposta').waitFor(); assert.equal(await p.getByText('O link do pedido entra').count(), 0); await foto('4-reservado');
     // dia combinado: marca, escolhe outro, passa do prazo, guarda ate la e apaga
+    await ve('Se marcar, o dia vai na mensagem do WhatsApp. Se já mandou, mande de novo.'); assert.equal(await p.getByText('A cliente não vê').count(), 0);
     const rev = ped.rev; await btn('Amanhã').click(); await ve('Dia anotado.'); [ped] = await peds(); assert.deepEqual([ped.dia, ped.rev], [dia(1), rev]); assert(!(await zap()).includes('Quando fica bom')); await foto('4b-amanha');
     await btn('Outro dia').click(); await p.fill('#diaPedido', dia(-1)); await ve('Escolha de hoje em diante'); assert.equal((await peds())[0].dia, dia(1)); await p.fill('#diaPedido', dia(12)); await ve('O dia passa do prazo.'); await foto('4c-passa-do-prazo'); await btn(/^Guardar até/).click(); await ve('Guardado para Rosa'); assert.equal(await p.getByText('O dia passa do prazo.').count(), 0); assert.equal(await p.evaluate((v) => new Date(v).toLocaleDateString('sv'), (await peds())[0].reservaAte), dia(12));
     await btn('Apagar o dia').click(); await ve('Dia apagado.'); assert(!('dia' in (await peds())[0])); await btn('Hoje').click(); await ve('Dia anotado.');
@@ -550,7 +616,7 @@ const PARTES = {
     await btn('Vender').click(); await ve('nada livre, 1 reservado'); await btn('Outra').click(); await folha.locator('input').fill('Lia'); await folha.locator('.rg', { hasText: 'Cadastrar' }).click(); await btn('Escolher mais').click(); await tile('Creme').click(); await p.locator('.sacola-bar').click();
     await btn('Guardar para depois').click(); await ve('Não dá para reservar agora.'); await btn('Só anotar o pedido').click(); await h1('Lia'); await ve('Falta peça.'); await foto('8-novo-falta'); assert.equal((await peds())[1].estado, 'novo'); assert.equal(await p.locator('#abas .n').textContent(), '1 novos');
     // reservar so uma parte
-    await btn('Escolher o que reservar').click(); await h1('O que você vai guardar?'); assert(await p.locator('.marcar input').first().isDisabled()); await foto('9-escolher'); await p.locator('.marcar input').nth(1).uncheck(); await btn('Marque pelo menos um').click(); await ve('Marque pelo menos um item'); await p.locator('.marcar input').nth(1).check(); await btn('Reservar 1 item').click(); await ve('Ficou de fora'); await h1('Lia'); assert.deepEqual((await peds())[1].itens.map((i) => i.qtdAprovada), [0, 1]); assert.deepEqual((await peds())[1].faltou, [{ produtoId: 'a', qtd: 1 }]); assert((await peds())[1].faltouEm); assert.equal(await p.locator('#tela a[href*="wa.me"]').count(), 0); // sem telefone, sem botao
+    await btn('Escolher o que reservar').click(); await h1('O que você vai guardar?'); assert(await p.locator('.marcar input').first().isDisabled()); await foto('9-escolher'); await p.locator('.marcar input').nth(1).uncheck(); await btn('Marque pelo menos um').click(); await ve('Marque pelo menos um item'); await p.locator('.marcar input').nth(1).check(); await btn('Reservar 1 item').click(); await ve('Ficou de fora'); await h1('Lia'); assert.deepEqual((await peds())[1].itens.map((i) => i.qtdAprovada), [0, 1]); assert.deepEqual((await peds())[1].faltou, [{ produtoId: 'a', qtd: 1 }]); assert((await peds())[1].faltouEm); assert.equal(await p.locator('#tela a[href*="wa.me"]').count(), 0); await ve('Fica anotado aqui.'); // sem telefone, sem botao
     // quem tem dia marcado vem primeiro, mesmo tendo pedido depois
     await btn('Amanhã').click(); await ve('Dia anotado.'); await ir('pedidos'); await seg('Reservados'); assert.deepEqual(await p.locator('.cart .l1 b').allTextContents(), ['Rosa <u>Dias</u>', 'Lia']); await por('pedidos', [{ ...(await peds())[0], dia: dia(3) }]); await p.reload(); await seg('Reservados'); assert.deepEqual(await p.locator('.cart .l1 b').allTextContents(), ['Lia', 'Rosa <u>Dias</u>']);
     // vender no balcao uma peca guardada: avisa
@@ -733,13 +799,14 @@ const PARTES = {
     await codigo(`http://loja.teste/#${SLUG}.${CHAVE}`); await ve('Esse código não está certo.'); assert.deepEqual(chamadas, []);
     await codigo(`https://loja.teste/#${SLUG}.${'cd'.repeat(32)}`); await ve('A loja não aceitou esse código.'); await foto('03-codigo-errado');
     await codigo(`https://loja.teste/#${SLUG}.${CHAVE}`); await ve('Loja ligada. Ela começa fechada.'); await ate(() => linhaLoja().atualizado, 'primeira publicacao'); assert.deepEqual([linhaLoja().aberta, vitrine()], [0, []]);
-    await ve('Ninguém consegue pedir'); await ve('Loja atualizada hoje'); await inteira('04-loja-fechada');
+    await ve('Ninguém consegue pedir'); await ve('Loja atualizada hoje'); await ve('A loja está fechada. Abra antes de mandar.'); await inteira('04-loja-fechada');
 
     // sem WhatsApp nao abre
     await p.locator('#abrirLoja').click(); await ve('Antes de abrir, escreva o seu WhatsApp com DDD.'); assert.equal(await p.locator('#abrirLoja').isChecked(), false); assert.equal(await p.locator('#folha [role=dialog]').count(), 0); await foto('04b-sem-whatsapp'); await p.fill('#zapLoja', '11 90000-1111'); await p.locator('#zapLoja').blur(); await ate(() => linhaLoja().whatsapp === '11900001111', 'whatsapp');
     // abrir pede confirmacao
     await p.locator('#abrirLoja').click(); await folha.getByText('Quem tiver o link vê as peças com preço').waitFor(); await foto('05-abrir'); await naFolha('Agora não').click(); assert.equal(await p.locator('#abrirLoja').isChecked(), false);
     await p.locator('#abrirLoja').click(); await naFolha('Abrir a loja').click(); await ate(() => linhaLoja().aberta === 1 && vitrine().length, 'abrir');
+    const antesDeMandar = p.locator('#antesDeMandar'); await antesDeMandar.waitFor({ state: 'detached' }); assert.deepEqual(vitrine().map((i) => i.id).slice(0, 2), ['k', 'c']); // kit, depois a peca com foto
     assert.deepEqual(vitrine().map((i) => i.id).sort(), ['a', 'b', 'c', 'f', 'k']); assert.deepEqual(JSON.parse(linhaLoja().livre), { a: 1, b: 10, c: 10, f: 3 });
     await ate(() => s.sql.prepare('SELECT COUNT(*) AS n FROM fotos').get().n === 1, 'foto'); assert(vitrine().find((i) => i.id === 'c').foto);
     let t = await texto(); assert(t.includes('Não aparece: sem preço') && t.includes('5 de 6 aparecem agora'), t); await ve('Loja atualizada hoje'); await foto('06-loja-aberta'); await inteira('07-loja-inteira');
@@ -751,7 +818,7 @@ const PARTES = {
     const abre = p.locator('#abrirLoja'), pede = folha.locator('[role=dialog]');
     await p.fill('#zapLoja', '11 90000-1111'); await p.locator('#zapLoja').blur(); await p.fill('#sobreEntrega', 'Entrego perto'); await p.locator('#ver-a').click(); await ate(() => linhaLoja().sobre_entrega === 'Entrego perto' && !vitrine().some((i) => i.id === 'a'), 'campo e esconder'); assert.equal(await p.locator('#ver-a').isChecked(), false);
     await p.fill('#sobreEntrega', 'Entrego no Centro'); await p.locator('#ver-a').click(); await ate(() => linhaLoja().sobre_entrega === 'Entrego no Centro' && vitrine().some((i) => i.id === 'a'), 'campo e mostrar');
-    await p.fill('#sobreRetirada', 'Na praça'); await abre.click(); await ate(() => linhaLoja().aberta === 0 && linhaLoja().sobre_retirada === 'Na praça', 'campo e fechar'); assert.equal(await abre.isChecked(), false);
+    await p.fill('#sobreRetirada', 'Na praça'); await abre.click(); await ate(() => linhaLoja().aberta === 0 && linhaLoja().sobre_retirada === 'Na praça', 'campo e fechar'); assert.equal(await abre.isChecked(), false); await ve('A loja está fechada. Abra antes de mandar.');
     await p.fill('#zapLoja', ''); await abre.click(); await ve('Antes de abrir, escreva o seu WhatsApp com DDD.'); assert.deepEqual([await abre.isChecked(), await pede.count()], [false, 0]);
     await p.fill('#zapLoja', '119'); await abre.click(); await p.waitForTimeout(200); assert.deepEqual([await abre.isChecked(), await pede.count(), await p.inputValue('#zapLoja')], [false, 0, '119']);
     await p.fill('#zapLoja', '11900001111'); await abre.click(); await naFolha('Abrir a loja').click(); await ate(() => linhaLoja().aberta === 1 && linhaLoja().whatsapp === '11900001111', 'campo e abrir'); assert.equal(await abre.isChecked(), true);
@@ -759,13 +826,16 @@ const PARTES = {
     await p.fill('#zapLoja', '(11) 90000-1234'); await p.fill('#nomeVende', 'Joana'); await p.fill('#nomeLoja', 'Cantinho da Joana'); await p.locator('#nomeLoja').blur(); await ate(() => linhaLoja().nome === 'Cantinho da Joana' && linhaLoja().whatsapp === '11900001234', 'dados da loja');
     await p.context().grantPermissions(['clipboard-read', 'clipboard-write']); await btn('Copiar').click(); await ve('Link copiado.'); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://loja.teste/' + SLUG);
     await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('nao')); document.execCommand = () => false; }); await btn('Copiar').click(); await ve('Link marcado.');
-    assert((await p.getAttribute('a[href^="https://wa.me/?text="]', 'href')).includes(encodeURIComponent('https://loja.teste/' + SLUG)));
+    assert((await p.getAttribute('a[href^="https://wa.me/?text="]', 'href')).includes(encodeURIComponent('me mande o pedido pela loja: https://loja.teste/' + SLUG)));
+    // aberta sem nenhuma peca a mostra: avisa, e os botoes ficam
+    for (const id of ['a', 'b', 'c', 'f', 'k']) await p.locator('#ver-' + id).click();
+    await ve('Nenhuma peça aparece ainda.'); await btn('Copiar').waitFor(); await foto('07b-nada-aparece'); for (const id of ['a', 'b', 'c', 'f', 'k']) await p.locator('#ver-' + id).click(); await antesDeMandar.waitFor({ state: 'detached' }); await ate(() => vitrine().length === 5, 'mostrar tudo');
     await ve('Aceitar Pix e cartão'); await p.locator('#pagarOnline').click(); await ate(() => linhaLoja().pagar_online === 1, 'pagar online');
     assert.equal((await (await s.pedir('/v1/lojas/' + SLUG)).json()).pagamento, true);
 
     // o pedido chega uma vez so, sem atrapalhar quem esta digitando
     const rosa = await pedirNaLoja('Rosa Dias', [item('b', 2), item('a')]);
-    await p.focus('#nomeLoja'); await p.keyboard.type(' x'); await sinc(); await ve('Chegou pedido de Rosa.'); assert.equal(await p.inputValue('#nomeLoja'), 'Cantinho da Joana x'); assert.equal(await p.locator('#abas .n').textContent(), '1 novos'); await p.fill('#nomeLoja', 'Cantinho da Joana'); await p.locator('#nomeLoja').blur();
+    await p.focus('#nomeLoja'); await p.keyboard.press('End'); await p.keyboard.type(' x'); await sinc(); await ve('Chegou pedido de Rosa.'); assert.equal(await p.inputValue('#nomeLoja'), 'Cantinho da Joana x'); assert.equal(await p.locator('#abas .n').textContent(), '1 novos'); await p.fill('#nomeLoja', 'Cantinho da Joana'); await p.locator('#nomeLoja').blur();
     await sinc(); await sinc(); assert.equal((await peds()).length, 1);
     await aba('Pedidos'); await ve('Loja aberta'); await ve('Mandar link'); await ve('pela loja'); await foto('08-pedidos-novos');
     await cart('Rosa').click(); await ve('Pedido 1001 pela loja'); await foto('09-pedido-novo');
@@ -1108,12 +1178,12 @@ const PARTES = {
   async estoque(novo) {
     const { p, ir, btn, naFolha, folha, ve, h1, linha, por, foto, texto, apertado } = await novo(true);
     const linhas = async () => (await p.locator('#tela .conta>div').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
-    await ir('produtos'); assert.deepEqual(await linhas(), ['Total de custoR$ 270,00', 'Total líquidoR$ 667,90', 'Lucro se vender tudoR$ 338,00']); await foto('1-totais');
+    await ir('produtos'); assert.deepEqual(await linhas(), ['CustouR$ 270,00', 'Se vender tudo, entraR$ 667,90', 'LucroR$ 338,00']); await foto('1-totais');
     // a argola nao tem preco de custo: fica fora do lucro ate ela preencher
     await ve('1 produto sem preço de custo ou de venda não entra no lucro.'); await p.locator('[data-a=faltaValor]').click(); await folha.getByText('Falta preço').waitFor(); assert((await folha.textContent()).includes('Sem preço de custo')); await foto('2-falta');
     await folha.locator('.rg', { hasText: 'Argola' }).click(); await p.fill('[name=custo]', '20,00'); await btn('Salvar produto').click(); await h1('Produtos');
-    await ir('produtos'); assert.deepEqual(await linhas(), ['Total de custoR$ 290,00', 'Total líquidoR$ 667,90', 'Lucro se vender tudoR$ 377,90']); assert.equal(await p.locator('[data-a=faltaValor]').count(), 0);
-    await ir('vendas'); await ve('No estoque agora'); assert((await linhas()).includes('Lucro se vender tudoR$ 377,90'));
+    await ir('produtos'); assert.deepEqual(await linhas(), ['CustouR$ 290,00', 'Se vender tudo, entraR$ 667,90', 'LucroR$ 377,90']); assert.equal(await p.locator('[data-a=faltaValor]').count(), 0);
+    await ir('vendas'); await ve('No estoque agora'); assert((await linhas()).includes('LucroR$ 377,90'));
     await por('produtos', [{ id: 'm', nome: 'Caro', marca: '', categoria: 'Kits', preco: 1234567890, custo: 987654321, minimo: 0, codigos: [], apelidos: [], lotes: [{ validade: null, qtd: 3 }] }]); await p.reload();
     await apertado(['produtos', 'vendas']);
   },
@@ -1533,7 +1603,7 @@ const PARTES = {
     const linhas = p.locator('[data-a=custoCompra]'); assert.equal(await linhas.count(), 2); assert((await linhas.first().innerText()).includes('sai primeiro'));
     await tres('2-ficha', 1300);
     // total do estoque
-    await ir('produtos'); await naTela('Total de custo', 'R$ 265,00');
+    await ir('produtos'); await naTela('Custou', 'R$ 265,00');
     // a venda pega as 5 antigas e 2 das novas
     await ir('produto/c'); await btn('Vender').click(); await p.fill('.iq[data-k="0"]', '7'); await concluir();
     const venda = await x.ultima(); assert.deepEqual(venda.itens[0].lotes.map((l) => [l.qtd, l.custo]), [[5, 1000], [2, 1500]]);
