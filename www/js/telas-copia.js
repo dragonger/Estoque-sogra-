@@ -35,15 +35,20 @@ export function ligarTelaCopia(c) {
     const [cls, icone, forte] = estado();
     return h`<h2>Backup online</h2><button type="button" class="bilhete ${cls}" data-ir="copia">${icone}<span><b>${forte}</b></span>${I.seta}</button>`;
   };
-  /** A faixa amarela de Vender e de Avisos, ou null. */
+  /** A faixa amarela de Vender e de Avisos, ou null. serio: em Vender nao pode ficar escondida. */
   function lembrete() {
-    const b = C.copia(), idade = (d) => (d ? Math.floor((Date.now() - new Date(d)) / 864e5) : null);
+    const b = C.copia(), idade = (d) => {
+      const n = d ? Math.floor((Date.now() - new Date(d)) / 864e5) : NaN;
+      return n >= -1 ? Math.max(0, n) : null; // data estragada ou de relogio adiantado: como se nunca tivesse feito
+    };
     if (b) {
-      const n = idade(b.conferido || b.desde);
-      return b.parado ? { ir: 'copia', texto: 'O backup online parou' } : n >= 7 ? { ir: 'copia', texto: `Backup online sem enviar há ${n} dias` } : null;
+      const n = idade(b.conferido || b.desde), arquivo = idade(dados.config.ultimoBackup);
+      // arquivo recente tambem e backup: o online atrasado nao passa na frente
+      return b.parado ? { ir: 'copia', texto: 'O backup online parou', serio: true }
+        : n >= 7 ? { ir: 'copia', texto: `Backup online sem enviar há ${n} dias`, serio: n >= 14 && !(arquivo != null && arquivo < 14) } : null;
     }
     const n = idade(dados.config.ultimoBackup);
-    return dados.produtos.size && (n == null || n >= 7) ? { ir: 'mais', texto: n == null ? 'Faça o primeiro backup' : `Faça backup: já são ${n} dias` } : null;
+    return dados.produtos.size && (n == null || n >= 7) ? { ir: 'mais', texto: n == null ? 'Faça o primeiro backup' : `Faça backup: já são ${n} dias`, serio: n == null || n >= 14 } : null;
   }
 
   // ---------- a tela ----------

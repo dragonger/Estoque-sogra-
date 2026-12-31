@@ -45,6 +45,7 @@ export function ligarPedidos(c) {
     const selos = [
       p.estado === 'aprovado' && p.dia && h`<span class="selo">${nomeDia(p.dia)}</span>`,
       falta ? h`<span class="selo">Falta ${reais(falta)}</span>` : loja().selo(p),
+      p.estado === 'aprovado' && p.loja && p.avisar && numeroZap(p.telefone) && h`<span class="selo">Falta avisar</span>`,
       p.estado === 'novo' && P.daParaAtender(p, ctx()).some((n, k) => n < p.itens[k].qtd) && h`<span class="selo ruim">Falta peça para este pedido</span>`,
       comFalta(p, faltam) && h`<span class="selo ruim">Falta peça no estoque</span>`,
       vencida(p) && h`<span class="selo">Guardado desde ${diaMes(new Date(new Date(p.reservaAte) - P.DIAS_RESERVA * 864e5))}</span>`,
@@ -75,7 +76,7 @@ export function ligarPedidos(c) {
     const nome = p.estado === 'novo' ? 'Chamar no WhatsApp' : pergunta ? 'Perguntar se ainda quer' : 'Mandar a resposta';
     // pedido que a loja ja apagou, ou codigo recusado: o link nao vai chegar, entao nao promete
     const espera = l && p.loja && p.estado !== 'novo' && !pergunta && !link && !s?.recusada && !s?.apagados?.[p.id] && !pedidoJaApagado(p);
-    return h`<a class="bt cheio depois" target="_blank" rel="noopener" href="https://wa.me/${numeroZap(p.telefone)}?text=${encodeURIComponent(texto)}">${I.zap}${nome}</a>${espera ? h`<p class="depois"><small>O link do pedido entra na mensagem quando a loja atualizar.</small></p>` : ''}`;
+    return h`<a class="bt cheio depois" target="_blank" rel="noopener" ${cru(p.estado === 'aprovado' && p.avisar ? `data-a="avisou" data-id="${esc(p.id)}"` : '')} href="https://wa.me/${numeroZap(p.telefone)}?text=${encodeURIComponent(texto)}">${I.zap}${nome}</a>${espera ? h`<p class="depois"><small>O link do pedido entra na mensagem quando a loja atualizar.</small></p>` : ''}`;
   };
   const queDia = (p) => {
     const hoje = daquiA(0), amanha = daquiA(1), outro = p.dia && p.dia !== hoje && p.dia !== amanha, campo = outro || outroDia === p.id;
@@ -200,6 +201,7 @@ export function ligarPedidos(c) {
   const mudarDia = (id, dia) => salvar(() => P.marcarDia(pedido(id), dia), () => { outroDia = null; desenhar(true); avisar(dia ? 'Dia anotado.' : 'Dia apagado.'); });
   Object.assign(A, {
     marcarDia: (d) => mudarDia(d.id, d.c || null),
+    avisou: (d) => salvar(() => P.avisou(pedido(d.id)), () => desenhar(true)),
     outroDia(d) { outroDia = d.id; desenhar(true); tela.querySelector('#diaPedido')?.focus(); },
     abaPedidos: (d) => { aba = d.c; desenhar(true); },
     async anotarPedido() {

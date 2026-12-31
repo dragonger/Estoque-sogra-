@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mensagemDoPedido, perguntaSeQuer, textoAcesso } from '../www/js/mensagens.js';
+import { mensagemDoPedido, perguntaSeQuer, textoAcesso, textoResumo } from '../www/js/mensagens.js';
+import { restoDaCompra, venderNaConta } from '../www/js/contas.js';
 
 const HOJE = new Date(2026, 11, 25, 10), LINK = 'https://loja.teste/joana#pedido/ab';
 const it = (nome, qtd, qtdAprovada, preco = 1000) => ({ produtoId: nome, nome, qtd, qtdAprovada, preco });
@@ -87,4 +88,33 @@ test('com dia marcado a mensagem diz o dia', () => {
   assert(msg(ped({ dia: '2026-12-31', entrega: 'entregar' })).includes('Combinado para quinta-feira, 31/12. Eu entrego.'));
   assert(!msg(ped({ dia: '2026-12-24' })).includes('Combinado'));
   assert(!msg(ped()).includes('Combinado'));
+});
+
+// 1.18: resumo da venda para a cliente
+const venda = (itens, extra = {}) => ({ clienteNome: 'Rosa Dias', itens, ...extra });
+const v = (nome, qtd, valor, extra = {}) => ({ produtoId: nome, nome, qtd, valor, ...extra });
+const resumo = (op, deve) => textoResumo(op, deve).replace(/\u00a0/g, ' ');
+
+test('resumo: tudo pago, nada pago e parte paga', () => {
+  const op = venda([v('Creme', 2, 2590, { custo: 1300 }), v('Batom', 1, 1990, { custo: 800 })]);
+  assert.equal(resumo(op), 'Oi, Rosa!\n\nSua compra:\n- 2 Creme: R$ 51,80\n- 1 Batom: R$ 19,90\n\nTotal: R$ 71,70.\n\nObrigada!');
+  assert(resumo(op, 7170).includes('Total: R$ 71,70.\nFicou para pagar: R$ 71,70.'));
+  assert(resumo({ ...op, combinado: '2027-01-10' }, 2170).includes('Ficou para pagar: R$ 21,70, para 10/01.'));
+  assert(!/custo|lucro|13,00|deve/i.test(resumo(op, 2170)));
+});
+
+test('resumo: credito parcial e total usam o que sobrou desta compra, e divida antiga nao entra', () => {
+  const rosa = { id: 'r', nome: 'Rosa', conta: { pagamentos: [] } };
+  const deve = (saldoAntes) => {
+    const r = venderNaConta({ id: 'o', data: '2026-12-25T10:00:00Z', clienteId: 'r', itens: [] }, rosa, { total: 5000, combinado: '2027-01-10', saldo: saldoAntes }, HOJE);
+    return restoDaCompra(r.operacao.naConta, saldoAntes + r.operacao.naConta);
+  };
+  assert.deepEqual([deve(-2000), deve(-5000), deve(-9000), deve(0), deve(30000)], [3000, 0, 0, 5000, 5000]);
+  assert(!resumo(venda([v('Creme', 1, 5000)]), 0).includes('Ficou'));
+});
+
+test('resumo: kit, peca sem preco e brinde', () => {
+  const op = venda([v('Creme', 1, 3000, { kit: 0 }), v('Batom', 1, 4000, { kit: 0 }), v('Anel', 1, null), v('Amostra', 1, 0)], { kits: [{ nome: 'Presente', qtd: 1, valor: 7000 }] });
+  assert.equal(resumo(op), 'Oi, Rosa!\n\nSua compra:\n- 1 Kit Presente: R$ 70,00\n- 1 Anel\n- 1 Amostra: brinde\n\nTotal: R$ 70,00, fora o que está sem preço.\n\nObrigada!');
+  assert(!resumo(venda([v('Anel', 1, null)])).includes('Total'));
 });

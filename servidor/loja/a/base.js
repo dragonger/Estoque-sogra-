@@ -162,7 +162,7 @@ let tela, pe, rotas, ultimaRota = null, ultimoHtml = '', some, dito = 0, doInici
 const onde = (el) => el.closest?.('[data-onde]')?.dataset.onde || '';
 const chaveFoco = (el) => !el || el === document.body ? '' : (onde(el) ? `${onde(el)}|` : '') + chaveSimples(el);
 const chaveSimples = (el) => el.id ? `#${el.id}` : el.dataset?.a ? `a:${el.dataset.a}:${el.dataset.ref || ''}` : el.name ? `n:${el.name}:${el.value}` : el.getAttribute?.('href') ? `h:${el.getAttribute('href')}` : el.tagName === 'H1' ? 'h1' : '';
-const focaveis = () => [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app h1[tabindex], #app h2[tabindex]')];
+const focaveis = () => [...document.querySelectorAll('#app a, #app button, #app input, #app textarea, #app summary, #app h1[tabindex], #app h2[tabindex]')];
 const acharFoco = (k) => k && focaveis().find((el) => chaveFoco(el) === k);
 /** O que a pessoa tocou fica no mesmo lugar, mesmo que algo apareca ou suma acima. */
 export function semPular(el, fn) {

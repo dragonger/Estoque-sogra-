@@ -106,7 +106,7 @@ export const ROTEIRO = {
     ['parecido', '#tela [data-ir^="parecido/"]', 'Cadastrar parecido', 'Tem a mesma peça em outra cor ou tamanho? O app copia os dados e você muda só o necessário.'],
     ['foto', '.ver-foto', 'Foto grande', 'Abre a foto sem mostrar quanto custou. Dali você manda para a cliente.'],
     ['codigo', '[data-a=ligarCodigo]', 'Código de barras', 'Se a peça tem código, escaneie aqui para achar mais rápido depois.'],
-    ['vender', '#base .bts', 'Vender ou dar entrada', 'Vender põe esta peça na sacola. Dar entrada soma as que chegaram.'],
+    ['vender', '#base .bts:has([data-a=entrarCom])', 'Vender ou dar entrada', 'Vender põe esta peça na sacola. Dar entrada soma as que chegaram.'],
   ],
   foto: [
     ['mandar', '[data-a=mandarFoto]', 'Mandar para a cliente', 'Vai a foto com o nome e o preço. O custo e o seu estoque nunca aparecem.'],

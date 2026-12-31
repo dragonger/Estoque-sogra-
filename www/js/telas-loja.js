@@ -132,9 +132,12 @@ export function ligarLoja(c) {
     const itens = L.prateleira(conjunto()), ocultos = new Set(l.ocultos);
     if (!itens.length) return h`<p class="vazio">Cadastre um produto com preço para ele aparecer na loja.</p>`;
     const vis = itens.filter((i) => !i.motivo && !ocultos.has(i.x.id)).length;
+    // sem foto primeiro; a ordem nao olha a chave, para a linha nao pular quando ela toca
+    const nuas = new Set(L.semFoto(l, conjunto())), nua = (i) => i.t === 'p' && !i.motivo && !i.x.temFoto;
+    itens.sort((a, b) => nua(b) - nua(a));
     return h`<p><small>${vis} de ${itens.length} ${l.aberta ? 'aparecem agora' : 'vão aparecer quando a loja abrir'}. O que acaba some sozinho.</small></p>
       ${itens.map(({ t, x, preco, motivo }) => chave('ver-' + x.id, !ocultos.has(x.id), 'Mostrar na loja: ' + x.nome,
-    h`${t === 'k' ? miniK(x) : miniP(x)}<span class="info"><b class="t">${x.nome}</b><small>${preco == null ? '' : reais(preco)}${preco != null && motivo ? ' · ' : ''}${motivo ? h`<span class="zero forte">Não aparece: ${L.MOTIVOS_FORA[motivo]}</span>` : ocultos.has(x.id) ? ' · escondido' : ''}</small></span>`, `data-ver="${x.id}"`))}`;
+    h`${t === 'k' ? miniK(x) : miniP(x)}<span class="info"><b class="t">${x.nome}</b><small>${preco == null ? '' : reais(preco)}${preco != null && motivo ? ' · ' : ''}${motivo ? h`<span class="zero forte">Não aparece: ${L.MOTIVOS_FORA[motivo]}</span>` : ocultos.has(x.id) ? ' · escondido' : nuas.has(x.id) ? ' · Sem foto' : ''}</small></span>`, `data-ver="${x.id}"`))}`;
   }
   // o que ela escreveu e ainda nao salvou: a tela redesenha sozinha e sair da tela nao pode apagar
   let rascPix = null;
@@ -312,7 +315,9 @@ export function ligarLoja(c) {
     if (!loja() || !aqui()) return;
     if (aberta && salvarCampos()) { x.checked = false; return; }
     if (aberta && !loja().whatsapp) return semZap();
-    if (aberta && !(await perguntar('Abrir a loja?', 'Quem tiver o link vê as peças com preço e pode fazer pedido.', 'Abrir a loja', 'Agora não'))) { desenhar(true); return; }
+    const nuas = aberta ? L.semFoto(loja(), conjunto()).length : 0;
+    const recado = nuas ? ` ${nuas === 1 ? '1 peça vai aparecer' : `${nuas} peças vão aparecer`} sem foto, só com desenho.` : '';
+    if (aberta && !(await perguntar('Abrir a loja?', 'Quem tiver o link vê as peças com preço e pode fazer pedido.' + recado, 'Abrir a loja', 'Agora não'))) { desenhar(true); return; }
     await naFila(async () => {
       if (aberta && !loja().whatsapp) return semZap();
       await mudarLoja({ aberta });

@@ -143,6 +143,10 @@ input::placeholder,textarea::placeholder{color:var(--tinta2);opacity:1}
 .total{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 10px;font-weight:700}
 .total strong{font-size:min(2.25rem,10.5vw);font-weight:900;letter-spacing:-.035em;line-height:1.1}
 #pe .total{padding:0 4px;margin-bottom:8px}
+/* rodape dos dados: quantas pecas e quanto deu, sem tomar a tela */
+.resumo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;padding:0 4px;margin-bottom:6px;font-weight:700;font-size:min(1.0625rem,6vw);line-height:1.2}
+.resumo strong{font-size:min(1.5rem,8vw);font-weight:900;letter-spacing:-.028em;white-space:nowrap}
+.resumo~.bt{font-size:min(1.1875rem,7vw)}
 
 /* formulario */
 .cp{margin-top:18px}
@@ -256,6 +260,8 @@ main{display:block}
   .fachada h1,.fachada .esq-h1{font-size:min(2.375rem,14vw)}.largo .campo{flex-basis:38%}.largo .preco{font-size:1.375rem}
   .sacola-bar{padding-left:14px}.sacola-bar strong{font-size:1.375rem}.sacola-bar .ver{padding:8px 12px;gap:6px}
 }
+/* teclado aberto: o total fica e o botao encolhe */
+@media (max-height:420px){.resumo{margin-bottom:4px;font-size:min(1.0625rem,5vw)}.resumo strong{font-size:min(1.25rem,6vw)}.resumo~.bt{min-height:48px;padding:4px 10px;font-size:min(1.1875rem,5.5vw)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .vazio .ops{justify-content:center}
 

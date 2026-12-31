@@ -138,7 +138,7 @@ export function aprovar(pedido, ctx, quantidades = pedido.itens.map((i) => i.qtd
     : { produtoId: i.produtoId, qtd: i.qtdAprovada, valor: i.preco, validade: null })), ctx.kitPorId, ctx.produtoPorId);
   const falta = emFalta(fechado.itens, reservas(ctx.pedidos, pedido.id), ctx.produtoPorId);
   if (falta.length) throw new Error('Não tem o bastante livre: ' + falta.map((f) => `${f.produto.nome} (livre: ${f.livre})`).join(', ') + '.');
-  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: fimDaReserva(agora), ...anotarFalta(pedido, quantidades, ctx, agora) });
+  return mudar(pedido, { estado: 'aprovado', itens, fechado, reservaAte: fimDaReserva(agora), ...(pedido.loja ? { avisar: true } : {}), ...anotarFalta(pedido, quantidades, ctx, agora) });
 }
 
 /** Com ctx e o motivo PECA_ACABOU, anota tambem o que faltou. */
@@ -180,7 +180,7 @@ export function entregar(pedido, cliente, produtoPorId, agora = new Date()) {
     if (velho) throw new Error(`${i.nome} tem peça vencida em ${mesAno(velho.validade)}. Registre a perda antes de entregar.`);
   }
   const operacao = { ...r.operacao, pedidoId: pedido.id };
-  return { pedido: mudar(pedido, { estado: 'entregue', operacaoId: operacao.id, clienteId: cliente?.id ?? pedido.clienteId }), operacao, produtos: r.produtos };
+  return { pedido: mudar(pedido, { estado: 'entregue', ...(pedido.avisar ? { avisar: false } : {}), operacaoId: operacao.id, clienteId: cliente?.id ?? pedido.clienteId }), operacao, produtos: r.produtos };
 }
 
 /** Desfaz a venda e devolve o pedido para os reservados. */
@@ -189,6 +189,9 @@ export function desfazerEntrega(pedido, operacao, produtoPorId) {
   if (operacao.id !== pedido.operacaoId) throw new Error('Essa venda não é deste pedido.');
   return { ...desfazer(operacao, produtoPorId), pedido: mudar(pedido, { estado: 'aprovado', operacaoId: null }) };
 }
+
+/** Ela abriu a resposta no WhatsApp. Como o dia: e so dela, nao muda rev, entao nada vai para a loja. */
+export const avisou = (pedido) => ({ ...pedido, avisar: false });
 
 export const totalPedido = (p) => p.itens.reduce((s, i) => s + (i.preco || 0) * (i.qtdAprovada ?? i.qtd), 0);
 

@@ -10,6 +10,7 @@ import { ligarPedidos, pedidos } from './telas-pedidos.js';
 import { ligarLoja } from './telas-loja.js';
 import { ligarCompras } from './telas-compras.js';
 import { ligarClientes } from './telas-clientes.js';
+import { textoResumo } from './mensagens.js';
 import { achaTelefone, haMaisTempo, linkZap, numeroZap, textoOi } from './clientes.js';
 import { ligarFoto } from './telas-foto.js';
 import { ligarTeclado } from './teclado.js';
@@ -489,26 +490,33 @@ function grade() {
   const ks = filtroV.c ? [] : filtrar(kits(), filtroV.t, camposKit);
   if (!ps.length && !ks.length) {
     return dados.produtos.size ? h`<p class="vazio">Nenhum produto encontrado.</p>`
-      : h`<p class="vazio">Nenhum produto ainda. Cadastre o primeiro para começar a vender.</p><button class="bt pri cheio" data-ir="novo">Cadastrar produto</button>`;
+      : h`<p class="vazio">Nenhum produto ainda. Cadastre o primeiro para começar a vender.</p><button class="bt pri cheio" data-ir="novo">Cadastrar produto</button><button class="bt cheio depois" data-ir="mais">Já usava o app? Recuperar meus dados</button>`;
   }
   const antes = filtroV.kits ? ks : ks.slice(0, 1), resto = filtroV.kits ? [] : ks.slice(1);
   return h`<div class="grade">${antes.map(tileK)}${ps.slice(0, 8).map(tileP)}${resto.map(tileK)}${ps.slice(8).map(tileP)}${filtroV.kits ? h`<button class="bt novo-kit" data-a="novoKitVenda">${I.mais}Montar novo kit</button>` : ''}</div>`;
 }
 const sacolaBar = () => h`<button type="button" class="sacola-bar" data-ir="movimento"><span class="q"><small>${plural(contar(), 'item', 'itens')} na sacola</small><strong>${reais(totalRasc())}</strong></span><span class="ver">${I.sacola}Ver sacola</span></button>`;
 const avisoPrazo = (n) => (n ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>${plural(n, 'reserva passou', 'reservas passaram')} do prazo</span><b>Ver</b></button>` : '');
+const recadoFalta = () => h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>`;
 T.inicio = () => {
   const a = N.avisos(produtos()), atencao = new Set([...a.baixos.map((p) => p.id), ...a.vencendo.map((v) => v.produto.id)]).size;
   const lembrar = Cq.lembrete();
   const pendente = rasc.itens.length && !vendaEmAndamento();
   const recado = (ir, t, acao) => h`<button class="aviso" data-ir="${ir}">${I.sino}<span>${t}</span><b>${acao}</b></button>`;
+  // no maximo duas faixas; backup parado, inexistente ou de 14 dias tem lugar garantido
+  const backup = dados.produtos.size && lembrar && recado(lembrar.ir, lembrar.texto, 'Abrir');
+  const todas = [
+    pendente && h`<div class="faixa"><span>${rasc.tipo === 'entrada' ? 'Entrada' : 'Saída'} não terminada</span><button class="bt" data-ir="movimento">Continuar</button><button class="bt txt" data-a="descartar">Descartar</button></div>`,
+    lembrar?.serio && backup,
+    Pd.comProblema() ? recadoFalta() : avisoPrazo(Pd.vencidas()),
+    Ct.faixaVender(),
+    atencao ? recado('avisos', atencao === 1 ? '1 produto pede atenção' : `${atencao} produtos pedem atenção`, 'Ver') : !lembrar?.serio && backup,
+  ].filter(Boolean), faixas = todas.slice(0, 2);
   return h`<div class="pg">
     <h1>Vender</h1>
     <div class="busca-linha"><label class="busca">${I.lupa}<input id="busca" type="search" placeholder="Buscar" aria-label="Buscar produto ou kit" value="${filtroV.t}"></label><button class="ferr" data-ir="ditar">${I.mic}Falar</button><button class="ferr clara" data-a="escanearVenda">${I.scan}Escanear</button></div>
-    ${pendente ? h`<div class="faixa"><span>${rasc.tipo === 'entrada' ? 'Entrada' : 'Saída'} não terminada</span><button class="bt" data-ir="movimento">Continuar</button><button class="bt txt" data-a="descartar">Descartar</button></div>` : ''}
-    ${Pd.comProblema() ? h`<button class="aviso" data-a="verReservados">${I.sino}<span>Falta peça para um pedido reservado</span><b>Ver</b></button>` : avisoPrazo(Pd.vencidas?.())}
-    ${Ct.faixaVender()}
-    ${atencao ? recado('avisos', atencao === 1 ? '1 produto pede atenção' : `${atencao} produtos pedem atenção`, 'Ver')
-    : lembrar ? recado(lembrar.ir, lembrar.texto, 'Abrir') : ''}
+    ${faixas}
+    ${todas.length > 2 ? h`<button class="bt txt cheio" data-ir="avisos">Ver todos os avisos</button>` : ''}
     ${tipos(filtroV, 'tipoV')}
     <div id="res">${grade()}</div></div>`;
 };
@@ -733,7 +741,11 @@ T.produto = (id) => {
   ${ops.length ? h`<h2>Últimas movimentações</h2>${ops.map((o) => linhaOp(o))}` : ''}
   <button class="bt txt cheio depois" data-a="apagarProduto" data-id="${id}">Apagar produto</button></div>`;
 };
-T.produto.base = (id) => (produto(id) ? h`<div class="bts"><button class="bt" data-a="entrarCom" data-id="${id}">Dar entrada</button><button class="bt pri" data-a="venderProduto" data-id="${id}">Vender</button></div>` : '');
+// cadastro aberto por Produtos ou pelo Vender ainda vazio, e a peca que acabou de sair dele: a ficha chama o proximo
+let dosProdutos = false, outroPedido = false, recem = null;
+T.produto.base = (id) => (!produto(id) ? '' : id === recem
+  ? h`<div class="bts"><button class="bt" data-a="venderProduto" data-id="${id}">Vender</button><button class="bt pri" data-a="cadastrarOutro">Cadastrar outro</button></div>`
+  : h`<div class="bts"><button class="bt" data-a="entrarCom" data-id="${id}">Dar entrada</button><button class="bt pri" data-a="venderProduto" data-id="${id}">Vender</button></div>`);
 T.sumiu = () => h`<div class="pg">${topo('Não encontrado')}<p>Este registro foi apagado.</p></div>`;
 
 // destino do cadastro quando ele foi aberto no meio de uma movimentacao: indice do item
@@ -1070,7 +1082,7 @@ T.novo.depois = T.editar.depois = T.parecido.depois = (id) => {
       avisar(!atual ? 'Produto cadastrado.' : md?.junto.length ? `Alterações salvas. O nome mudou em ${md.junto.length + 1} peças.` : 'Alterações salvas.');
       if (devolverProduto(p)) return;
       if (atual) voltar();
-      else troca('produto/' + p.id);
+      else { if (!modelo && dosProdutos) recem = p.id; troca('produto/' + p.id); }
     });
   };
 };
@@ -1356,10 +1368,14 @@ T.feito = (id) => {
   const entrega = !!o.pedidoId;
   const linhas = N.linhasOperacao(o), ids = [...new Set(o.itens.map((i) => i.produtoId))];
   const n = linhas.reduce((s, l) => s + l.qtd, 0);
+  // aberta de novo depois de outra venda, o saldo ja e outro: sem resumo, para nao cobrar errado
+  const passou = o.naConta > 0 && dados.operacoes.some((x) => !x.desfeita && x.clienteId === o.clienteId && x.data > o.data);
+  // telefone da ficha; na entrega, serve o do pedido
+  const zap = passou ? null : [cliente(o.clienteId)?.telefone, dados.pedidos.get(o.pedidoId)?.telefone].find(numeroZap);
   const faisca = (d, cor) => `<path class="faisca" fill="${cor}" d="${d}"/>`;
   const bola = (x, y, r, cor) => `<circle class="faisca" cx="${x}" cy="${y}" r="${r}" fill="${cor}"/>`;
   return h`<div class="feito"><div class="cena">${cru(`<svg viewBox="-20 -18 160 150" aria-hidden="true">${faisca('M-6 20l3 9 9 3-9 3-3 9-3-9-9-3 9-3z', '#fff')}${faisca('M126 6l4 11 11 4-11 4-4 11-4-11-11-4 11-4z', '#fff')}${faisca('M128 78l2.5 7 7 2.5-7 2.5-2.5 7-2.5-7-7-2.5 7-2.5z', '#fff')}${bola(12, -4, 4, '#94102f')}${bola(-10, 72, 3, '#94102f')}${bola(108, -6, 2.5, '#94102f')}${bola(60, -10, 4.5, '#ffc62b')}${bola(134, 46, 3.5, '#ffc62b')}<g class="presente">${dentroKit(ids.slice(0, 3).map((i) => comDesenho(produto(i) || { id: i, nome: o.itens.find((x) => x.produtoId === i).nome })))}</g></svg>`)}</div>
-  <div class="papel"><h1 class="ok">${I.certo}${entrega ? 'Entrega feita' : 'Venda concluída'}</h1><p class="valor">${reais(N.totalOperacao(o))}</p><p>${plural(n, 'item', 'itens')}${o.clienteNome ? ` para ${o.clienteNome}` : ''}. O estoque já foi atualizado.</p>${Ct.frasefeito(o)}<button class="bt pri cheio" style="margin-top:20px" data-a="${entrega ? 'voltar' : 'novaVenda'}">${entrega ? 'Voltar aos pedidos' : 'Nova venda'}</button><button class="bt cheio" style="margin-top:8px" data-a="desfazerVenda" data-id="${o.id}">Desfazer ${entrega ? 'entrega' : 'venda'}</button></div></div>`;
+  <div class="papel"><h1 class="ok">${I.certo}${entrega ? 'Entrega feita' : 'Venda concluída'}</h1><p class="valor">${reais(N.totalOperacao(o))}</p><p>${plural(n, 'item', 'itens')}${o.clienteNome ? ` para ${o.clienteNome}` : ''}. O estoque já foi atualizado.</p>${Ct.frasefeito(o)}<button class="bt pri cheio" style="margin-top:20px" data-a="${entrega ? 'voltar' : 'novaVenda'}">${entrega ? 'Voltar aos pedidos' : 'Nova venda'}</button>${zap ? h`<a class="bt cheio" style="margin-top:8px" target="_blank" rel="noopener" href="${linkZap(zap, textoResumo(o, Ct.resto(o)))}">${I.zap}Mandar resumo no WhatsApp</a>` : ''}<button class="bt txt cheio" style="margin-top:8px" data-a="desfazerVenda" data-id="${o.id}">Desfazer ${entrega ? 'entrega' : 'venda'}</button></div></div>`;
 };
 T.feito.depois = () => {
   if (!festejar) return;
@@ -1462,11 +1478,13 @@ T.avisos = () => {
   const a = N.avisos(produtos());
   const lembrar = Cq.lembrete();
   const item = (p, sub, botao) => h`<div class="it" style="align-items:center"><button type="button" class="rg" style="flex:1 1 11rem;width:auto;border:0;padding:0;min-height:64px" data-ir="produto/${p.id}">${miniP(p)}<span class="info"><b class="t">${p.nome}</b><small>${sub}</small></span></button>${botao}</div>`;
+  const faltaPeca = Pd.comProblema(), prazo = Pd.vencidas();
   return h`<div class="pg">${topo('Avisos')}
+  ${faltaPeca || prazo ? h`<h2>Pedidos</h2>${faltaPeca ? recadoFalta() : ''}${avisoPrazo(prazo)}` : ''}
   ${a.baixos.length ? h`<h2>Acabando</h2>${a.baixos.map((p) => item(p, N.estoque(p) ? `Só tem ${N.estoque(p)}` : 'Acabou', h`<button class="bt" data-a="entrarCom" data-id="${p.id}">Dar entrada</button>`))}` : ''}
   ${Ct.emAvisos()}
   ${a.vencendo.length ? h`<h2>Validade</h2>${a.vencendo.map((v) => item(v.produto, `${v.dias < 0 ? 'Venceu em' : 'Vence em'} ${validadeNome(v.validade)}, ${pecas(v.qtd)}`, h`<button class="bt" data-a="venderProduto" data-id="${v.produto.id}">Vender</button>`))}` : ''}
-  ${!a.vencendo.length && !a.baixos.length && !Ct.temParaCobrar() ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
+  ${!a.vencendo.length && !a.baixos.length && !Ct.temParaCobrar() && !faltaPeca && !prazo ? h`<p class="vazio">Tudo certo por aqui.</p>` : ''}
   ${Cp.quantos() ? h`<button class="bt cheio" style="margin-top:18px" data-ir="compras">${I.lista}Abrir a lista de compras</button>` : ''}
   ${lembrar ? h`<button class="aviso" data-ir="${lembrar.ir}">${I.sino}<span>${lembrar.texto}</span><b>Abrir</b></button>` : ''}</div>`;
 };
@@ -1780,6 +1798,7 @@ const A = {
     desenhar(true);
   },
   novoQtd(d) { const n = novos.find((x) => x.codigo === d.c); if (!n) return; n.qtd = Math.max(1, n.qtd + Number(d.d)); guardarNovos(); desenhar(true); },
+  cadastrarOutro() { outroPedido = true; delete rolagem.novo; troca('novo'); },
   novoCadastrar(d) { prefill = ''; voltaNovo = d.c; vai('novo/' + encodeURIComponent(d.c)); },
   async novoSomar(d) {
     const n = novos.find((x) => x.codigo === d.c), p = n && (await produtoDoCodigo(n.codigo));
@@ -2120,6 +2139,8 @@ function desenhar(manter) {
   telaAtual = f;
   if (r !== 'novo') { voltaItem = null; voltaNovo = null; prefill = ''; voltaKit = false; voltaSacola = false; }
   if (r !== 'kitEditar' && !voltaKit && !voltaSacola) rascKit = null; // saiu da montagem: descarta
+  if (r === 'novo' && hash !== hashAtual) { dosProdutos = outroPedido || hashAtual === 'produtos' || (hashAtual === 'inicio' && !dados.produtos.size); outroPedido = false; }
+  if (hash !== 'produto/' + recem) recem = null;
   limparRasc();
   guardados = P.reservas(pedidos());
   const y = scrollY, foco = manter === true ? marcaDoFoco() : null;

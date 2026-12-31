@@ -134,3 +134,9 @@ test('link do pedido: some quando o servidor ja pode ter apagado', () => {
   const p = (estado, dias) => L.pedidoJaApagado({ estado, criado: new Date(HOJE - dias * 864e5).toISOString() }, HOJE);
   assert.deepEqual([p('recusado', 29), p('recusado', 31), p('cancelado', 31), p('aprovado', 31), p('aprovado', 91)], [false, true, true, false, true]);
 });
+
+// 1.18: aviso de peca sem foto
+test('sem foto: so o que a loja vai mostrar, sem kit', () => {
+  const d = cena([prod('a', 5), prod('foto', 5, { temFoto: true }), prod('zero', 0), prod('semPreco', 5, { preco: null }), prod('escondido', 5)], [{ id: 'k', nome: 'Kit', preco: 2000, itens: [{ produtoId: 'a', qtd: 1 }] }]);
+  assert.deepEqual(L.semFoto({ ...LOJA, aberta: false, ocultos: ['escondido'] }, d, HOJE), ['a']);
+});

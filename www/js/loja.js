@@ -95,6 +95,12 @@ export function montarVitrine(loja, dados, fotos = new Map(), hoje = new Date())
   };
 }
 
+/** Ids das pecas que a loja vai mostrar sem foto (so com desenho). Kit fica fora. */
+export function semFoto(loja, dados, hoje = new Date()) {
+  const porId = new Map(dados.produtos.map((p) => [p.id, p]));
+  return montarVitrine({ ...loja, aberta: true }, dados, new Map(), hoje).itens.filter((i) => i.t === 'p' && !porId.get(i.id).temFoto).map((i) => i.id);
+}
+
 // ---------- pedidos ----------
 const ID = /^[\w-]{1,64}$/;
 /**

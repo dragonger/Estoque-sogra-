@@ -6,6 +6,7 @@ import * as C from './conta.js';
 
 const filtro = { q: '', tipo: 'Tudo' };
 let erros = {}, enviando = false, falha = null, mudouPreco = false;
+let seguidas = 0; // falhas de envio sem resposta, uma atras da outra
 const sem = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /* ---------- sacola ---------- */
@@ -130,6 +131,24 @@ const sacola = precisaDaLoja(() => {
     <ul>${ls.map((l) => { const x = l.x || l, ref = refDe(l); return `<li class="it">${mini(x)}<div class="info"><b class="t">${esc(x.nome)}</b>${l.x && l.t === 'k' ? `<small>${esc(conteudo(l.x))}</small>` : ''}${l.da < l.qtd ? `<span class="fica">${l.da ? `Agora só dá para pedir ${l.da}` : 'Acabou'}</span>` : ''}${l.x && l.x.preco !== l.preco ? `<span class="fica">Era ${R(l.preco)}, agora é ${R(l.x.preco)} cada</span>` : ''}<div class="linha2${l.da ? '' : ' saiu'}">${l.da ? passo(ref, x.nome) : `<button type="button" class="bt" data-a="tirar" data-ref="${esc(ref)}" aria-label="Tirar ${esc(x.nome)}">Tirar</button>${temZap() ? `<a class="bt txt" target="_blank" rel="noopener" href="${esc(zapLink(S.loja.whatsapp, `Oi, ${V()}! Vi que ${x.nome} saiu da loja. Você ainda tem ou vai ter?`))}" aria-label="Perguntar à ${esc(V())} no WhatsApp: ${esc(x.nome)}">${I.zap}Perguntar</a>` : ''}`}${l.da ? `<span class="preco">${R(l.x.preco * l.da)}</span>` : ''}</div></div></li>`; }).join('')}</ul></div>` };
 });
 
+/** O pedido escrito para a conversa, quando a loja nao recebe. O link tem limite: recado e lista encurtam. */
+function pedidoEscrito() {
+  const d = G.dados, ls = linhas(), cabe = (t, n) => encodeURIComponent(t).length <= n;
+  // emoji cortado ao meio derruba o encodeURIComponent
+  const limpa = (t) => [...String(t)].filter((c) => c.length > 1 || !/[\ud800-\udfff]/.test(c)).join('').replace(/\s+/g, ' ').trim();
+  let obs = [...limpa(d.obs)];
+  if (!cabe(obs.join(''), 900)) { while (!cabe(obs.join(''), 890)) obs.pop(); obs.push('...'); }
+  obs = obs.join('');
+  const nome = limpa(d.nome), entrega = d.entrega === 'entregar';
+  const texto = (n) => {
+    const fora = ls.slice(n).reduce((s, l) => s + l.qtd, 0);
+    const lista = ls.slice(0, n).map((l) => `${l.qtd}x ${limpa(l.x?.nome || l.nome)}`).join(', ') + (fora ? ` e mais ${fora} ${fora === 1 ? 'peça' : 'peças'}` : '');
+    return `Oi! Tentei pedir pela loja e deu erro. Meu pedido: ${lista}, total ${entrega ? 'das peças ' : ''}${R(total())}${d.entrega ? (entrega ? ', quero receber' : ', vou retirar') : ''}.${nome ? ` Meu nome é ${nome}.` : ''}${obs ? ` Recado: ${obs}${/[.!?]$/.test(obs) ? '' : '.'}` : ''} Se ele já chegou aí pela loja, vale o de lá.`;
+  };
+  let n = ls.length;
+  while (n > 1 && !cabe(texto(n), 1900)) n--;
+  return texto(n);
+}
 function caixaFalha() {
   if (!falha) return '';
   const t = {
@@ -139,20 +158,27 @@ function caixaFalha() {
     preco: '<b>O preço mudou.</b> Confira a sacola.',
     servidor: '<b>A loja não respondeu.</b> Nada se perdeu. Tente de novo daqui a pouco.',
   };
-  return bilhete(t[falha] || t.servidor, 'ruim', I.alerta, ' role="alert" id="falha"') + ((falha === 'muitos' && temZap()) || falha === 'dados' ? `<p>${botaoZap(S.loja.whatsapp, `Oi, ${V()}! Não consegui enviar o pedido pela loja.`, `Falar com a ${V()}`)}</p>` : '');
+  // na segunda sem resposta, ou quando insistir nao resolve, o pedido vai pronto pela conversa
+  const insistiu = seguidas > 1 && (falha === 'rede' || falha === 'servidor');
+  const zap = temZap() && (insistiu || falha === 'muitos') ? botaoZap(S.loja.whatsapp, pedidoEscrito(), insistiu ? 'Mandar meu pedido pelo WhatsApp' : `Falar com a ${V()}`)
+    : falha === 'dados' ? botaoZap(S.loja.whatsapp, `Oi, ${V()}! Não consegui enviar o pedido pela loja.`, `Falar com a ${V()}`) : '';
+  return bilhete((t[falha] || t.servidor) + (insistiu && zap ? ' Ou mande seu pedido pelo WhatsApp, no botão abaixo.' : ''), 'ruim', I.alerta, ' role="alert" id="falha"') + (zap ? `<p id="falha-zap">${zap}</p>` : '');
 }
 
+let lendo = false;
+const rotTotal = () => (G.dados.entrega === 'entregar' ? 'Total das peças' : 'Total');
 const dados = precisaDaLoja(() => {
   if (!G.sacola.length || temFalta() || temPreco()) return sacola();
   const d = G.dados, v = esc(V());
   const e = (k) => (erros[k] ? `<p class="erro" id="e-${k}">${erros[k]}</p>` : ''), inv = (k) => (erros[k] ? ` aria-invalid="true" aria-describedby="e-${k}"` : '');
-  return { titulo: 'Seus dados · ' + nomeLoja(), pe: `<button type="submit" form="dadosForm" class="bt pri cheio" data-a="enviar"${enviando ? ' aria-disabled="true"' : ''}>${enviando ? 'Enviando…' : `Enviar pedido para a ${v}`}</button>`,
+  const n = G.sacola.reduce((s, l) => s + l.qtd, 0);
+  return { titulo: 'Seus dados · ' + nomeLoja(), pe: `<p class="resumo"><span>${n} ${n === 1 ? 'peça' : 'peças'}</span><span><span id="rot-total">${rotTotal()}</span> <strong>${R(total())}</strong></span></p><button type="submit" form="dadosForm" class="bt pri cheio" data-a="enviar"${enviando ? ' aria-disabled="true"' : ''}>${enviando ? 'Enviando…' : `Enviar pedido para a ${v}`}</button>`,
     h: `<div class="pg">${volta('sacola', 'Sacola')}<h1>Para quem é o pedido?</h1>${caixaFalha()}<form id="dadosForm" data-form="dados" novalidate>
     <div class="cp"><label for="nome">Seu nome</label><input class="cx" id="nome" data-d="nome" autocomplete="name" maxlength="60" value="${esc(d.nome)}"${inv('nome')}>${e('nome')}</div>
     <div class="cp"><label for="zap">Seu WhatsApp, com DDD</label><input class="cx" id="zap" data-d="zap" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 90000-0000" value="${esc(fone(d.zap))}"${inv('zap')}>${e('zap')}</div>
     <fieldset class="cp"${inv('entrega')}><legend>Como você quer receber?</legend><div class="opcoes"><label class="op"><input type="radio" name="ent" value="retirar"${d.entrega === 'retirar' ? ' checked' : ''}><span>Vou retirar<small>${esc(S.loja.sobreRetirada) || `O lugar e a hora a ${v} combina com você`}</small></span></label><label class="op"><input type="radio" name="ent" value="entregar"${d.entrega === 'entregar' ? ' checked' : ''}><span>Quero receber<small>${esc(S.loja.sobreEntrega) || 'O endereço vocês combinam pelo WhatsApp'}</small></span></label></div>${S.loja.pagamento || S.loja.pixDireto ? `<p class="dica" id="so-pecas"${d.entrega === 'entregar' ? '' : ' hidden'}>${SO_PECAS}</p>` : ''}${e('entrega')}</fieldset>
     <div class="cp"><label for="obs">Quer dizer alguma coisa? (se quiser)</label><textarea class="cx" id="obs" data-d="obs" maxlength="300" placeholder="Ex.: é para presente">${esc(d.obs)}</textarea></div>
-    ${C.temConta() ? C.privacidade() : `<p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido. Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado. Se este número tiver conta na loja, o pedido fica até 1 ano. Com pagamento em aberto, pode ficar mais.</p>`}</form>
+    <p class="dica privacidade"><b>Privacidade:</b> seu nome e WhatsApp vão só para a ${v}, para cuidar do pedido.</p><details class="ler"${lendo ? ' open' : ''}><summary id="ler-priv">Ler sobre privacidade</summary>${C.temConta() ? C.privacidade() : '<p class="dica privacidade">Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado. Se este número tiver conta na loja, o pedido fica até 1 ano. Com pagamento em aberto, pode ficar mais.</p>'}</details></form>
     ${bilhete(`<b>Você não paga nada agora.</b> Só depois que a ${v} confirmar o pedido.`)}${desistir()}</div>` };
 });
 
@@ -186,6 +212,7 @@ async function enviar() {
   try {
     const r = await api(`/v1/lojas/${encodeURIComponent(slug)}/pedidos`, { chave: G.chave, ...corpo });
     if (!ID_PEDIDO.test(r.id) || !Number.isInteger(r.numero)) throw { codigo: 'servidor' };
+    seguidas = 0;
     G.ultimo = { id: r.id, numero: r.numero, criado: new Date().toISOString(), fone: corpo.telefone };
     G.meus = [G.ultimo, ...G.meus.filter((p) => p.id !== r.id)];
     // tira so o que foi enviado: o que entrou na sacola durante o envio fica
@@ -199,6 +226,7 @@ async function enviar() {
   } catch (e) {
     enviando = false;
     if (e.codigo === 'falta') {
+      seguidas = 0;
       await carregarLoja();
       const da = e.da && typeof e.da === 'object' ? e.da : {};
       for (const i of itens) { const n = tem(da, refDe(i)) ? da[refDe(i)] : null; if (Number.isInteger(n) && n < i.qtd) S.falta[refDe(i)] = Math.max(0, n); }
@@ -206,14 +234,15 @@ async function enviar() {
     }
     if (e.codigo === 'preco') {
       mudouPreco = await carregarLoja();
-      if (mudouPreco) return ir('sacola');
+      if (mudouPreco) { seguidas = 0; return ir('sacola'); }
       falha = 'preco';
     } else if (e.codigo === 'fechada') { if (!await carregarLoja()) falha = 'servidor'; }
     else if (e.codigo === 'telefone') erros.zap = 'Confira o número. Precisa do DDD e do telefone.';
     else falha = ['rede', 'muitos', 'dados'].includes(e.codigo) ? e.codigo : 'servidor';
+    seguidas = falha === 'rede' || falha === 'servidor' ? seguidas + 1 : 0;
   }
   pintar();
-  if (erros.zap) focarErro(); else document.querySelector('#falha')?.scrollIntoView({ block: 'nearest' });
+  if (erros.zap) focarErro(); else for (const q of ['#falha', '#falha-zap']) document.querySelector(q)?.scrollIntoView({ block: 'nearest' });
 }
 const focarErro = () => document.querySelector('input[aria-invalid=true], [aria-invalid=true] input')?.focus();
 
@@ -281,9 +310,21 @@ document.addEventListener('input', (e) => {
     if (arrumar) x.value = fone(x.value);
     G.dados.zap = n.slice(0, 20); salvar();
   } else if (x.dataset.d) { G.dados[x.dataset.d] = x.value; salvar(); }
-  else if (x.name === 'ent') { G.dados.entrega = x.value; salvar(); const s = document.querySelector('#so-pecas'); if (s) { s.hidden = x.value !== 'entregar'; sujar(); } }
+  else if (x.name === 'ent') {
+    G.dados.entrega = x.value; salvar();
+    const s = document.querySelector('#so-pecas'), t = document.querySelector('#rot-total');
+    if (s) s.hidden = x.value !== 'entregar';
+    if (t) t.textContent = rotTotal();
+    sujar();
+  }
+  // mudou depois da falha: a mensagem pronta vai com o que esta na tela
+  const z = falha !== 'dados' && document.querySelector('#falha-zap a');
+  if (z) z.href = zapLink(S.loja.whatsapp, pedidoEscrito());
   corrigiu(x);
 });
+
+// a tela redesenha sozinha: o texto que ela abriu continua aberto
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.ler')) lendo = e.target.open; }, true);
 
 /* ---------- aviso ao sair do campo ---------- */
 const ERRO_ZAP = 'Confira o número. Precisa do DDD e do telefone.';

@@ -238,3 +238,28 @@ test('acesso da loja: pede o link, frase clara em cada falha e nada guardado no 
   s.sql.prepare('UPDATE lojas SET chave_hash = ?').run('outra'); await assert.rejects(pedir(), /não aceitou o código/); await Y.sincronizar();
   assert.equal(d.config.lojaSync.recusada, true); n = chamadas.length; await assert.rejects(pedir(), /não aceitou o código/); assert.equal(chamadas.length, n);
 });
+
+// 1.18
+test('avisei a cliente: nada e reenviado, o link continua, e a marca volta com o backup', async () => {
+  const s = ligarServidor(), d = B.dados, codigo = `https://loja.teste/#${SLUG}.${CHAVE}`, puts = [];
+  globalThis.fetch = async (u, o) => { if (o.method === 'PUT' && u.includes('/v1/minha/pedidos/')) puts.push(u); return s.fetch(new Request(u, { method: o.method, headers: o.headers, body: o.body })); };
+  if (d.config.loja) await Y.desligar();
+  await B.restaurar({ produtos: [{ id: 'a', nome: 'Perfume', preco: 1000, lotes: [{ qtd: 9, validade: null }] }], clientes: [], operacoes: [], fotos: {}, kits: [], pedidos: [] });
+  await Y.conectar(codigo); await Y.sincronizar();
+  await B.gravar({ config: { loja: { ...d.config.loja, aberta: true, whatsapp: '11900001234' } } }); await Y.sincronizar();
+  await s.pedir(`/v1/lojas/${SLUG}/pedidos`, { metodo: 'POST', corpo: { chave: 'f'.repeat(32), nome: 'Ana', telefone: '11900001111', entrega: 'retirar', obs: '', itens: [{ t: 'p', id: 'a', qtd: 1, preco: 1000 }] } });
+  await Y.sincronizar();
+  const meu = () => [...d.pedidos.values()][0];
+  await B.gravar({ pedidos: [P.aprovar(meu(), { pedidos: [...d.pedidos.values()], produtoPorId: (i) => d.produtos.get(i), kitPorId: () => null })] });
+  await Y.sincronizar();
+  const link = Y.linkDoPedido(meu()), rev = meu().rev, antes = puts.length;
+  assert.ok(link); assert.equal(meu().avisar, true);
+  const comSelo = structuredClone(await B.exportar());
+  await B.gravar({ pedidos: [P.avisou(meu())] });
+  assert.equal(Y.linkDoPedido(meu()), link); // antes mesmo de sincronizar
+  await Y.sincronizar();
+  assert.deepEqual([meu().rev, meu().avisar, puts.length, Y.linkDoPedido(meu())], [rev, false, antes, link]);
+  const semSelo = structuredClone(await B.exportar());
+  await B.restaurar(comSelo); assert.equal(meu().avisar, true);
+  await B.restaurar(semSelo); assert.equal(meu().avisar, false);
+});

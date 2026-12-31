@@ -2,6 +2,12 @@
 // A primeira da lista tem de ser a versao do aplicativo (o teste confere com o package.json).
 // So entra o que ela usa: a loja online fica fora ate ser publicada.
 export const NOVIDADES = [
+  { versao: '1.18', itens: [
+    ['Resumo no WhatsApp', 'Depois da venda, mande para a cliente as peças, o total e o que ficou para pagar.'],
+    ['Cadastrar outro', 'Salvou um produto? Já dá para cadastrar o próximo, sem voltar.'],
+    ['Aviso de backup sempre à vista', 'Ele não fica mais escondido atrás dos outros avisos.'],
+    ['Trocou de celular?', 'Com o app vazio, a primeira tela mostra como recuperar seus dados.'],
+  ] },
   { versao: '1.17', itens: [
     ['Telefone arrumado sozinho', 'Digite só os números, com o DDD: os parênteses e o traço entram sozinhos.'],
     ['Avisos na hora', 'Nome repetido, preço menor que o custo ou telefone sem DDD: o aviso sai embaixo do campo.'],

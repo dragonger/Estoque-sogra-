@@ -1173,6 +1173,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     await ate(async () => (await page.getByLabel('Seu nome').inputValue()) === 'Rosa Lima', 'dados preenchidos');
     assert.equal(await page.getByLabel('Seu WhatsApp, com DDD').inputValue(), '(11) 90000-1111');
     assert.ok(await page.getByRole('radio', { name: /Quero receber/ }).isChecked());
+    await page.getByText('Ler sobre privacidade').click();
     await ve(page, 'Se você apagar a conta, seu nome, gostos e favoritos somem na hora.');
     await s.pedidos().then((l) => assert.ok(l.some((x) => x.id === q.id)));
     await s.ctx.close();
@@ -1521,6 +1522,7 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
   teste('correcao R5: prazos ditos como sao, com e sem conta', async () => {
     const s = await cena(), { page } = s;
     await s.abrir(); await bt(page, 'Pôr na sacola: Kaiak Masculino 100ml').click(); await s.abrir('dados');
+    await page.getByText('Ler sobre privacidade').click();
     await ve(page, 'Se este número tiver conta na loja, o pedido fica até 1 ano.');
     await s.abrir('entrar'); await page.getByLabel('Seu nome').fill('Lia');
     await page.getByLabel('Seu WhatsApp, com DDD').pressSequentially('11900002222'); await bt(page, 'Criar conta').click();
@@ -2086,6 +2088,166 @@ const VITRINE = { nome: 'Loja da Joana', vendedora: 'Joana', whatsapp: '11900001
     await s.abrir('item/p:p2');
     const d = await page.locator('.ficha .des').boundingBox();
     assert.ok(d.height > 150, `foto sem altura: ${d.height}`);
+    await s.ctx.close();
+  });
+
+  /* ---------- 1.18: total antes de enviar e WhatsApp quando o envio falha ---------- */
+  const PRAZOS = 'Depois são apagados: 30 dias após o fim do pedido, ou no máximo 90 dias se ele ficar parado. Se este número tiver conta na loja, o pedido fica até 1 ano. Com pagamento em aberto, pode ficar mais.';
+  const resumo = async (page) => (await page.locator('#pe .resumo').innerText({ timeout: 2000 })).replace(/\s+/g, ' ');
+  const tresPecas = async (s) => { await s.abrir(); await bt(s.page, 'Pôr na sacola: Creme para mãos').click(); await bt(s.page, /Pôr mais um: Creme/).click(); await bt(s.page, 'Pôr na sacola: Colar coração').click(); await s.abrir('dados'); };
+
+  teste('1.18 rodape dos dados: pecas e total, e a privacidade encurtada', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s);
+    assert.equal(await resumo(page), '1 peça Total R$ 89,90');
+    await s.abrir(); await bt(page, 'Pôr na sacola: Creme para mãos').click(); await bt(page, /Pôr mais um: Creme/).click(); await bt(page, /Pôr mais um: Colar/).click(); await s.abrir('dados');
+    assert.equal(await resumo(page), '4 peças Total R$ 231,60');
+    await page.getByRole('radio', { name: /Quero receber/ }).check();
+    assert.equal(await resumo(page), '4 peças Total das peças R$ 231,60');
+    await page.getByRole('radio', { name: /Vou retirar/ }).check();
+    assert.equal(await resumo(page), '4 peças Total R$ 231,60');
+    await ve(page, 'seu nome e WhatsApp vão só para a Joana, para cuidar do pedido.');
+    assert.equal(await page.getByText(PRAZOS).isVisible(), false);
+    await s.foto('118-dados');
+    await page.getByText('Ler sobre privacidade').click();
+    await page.getByText(PRAZOS).waitFor();
+    await semSobra(page, 'dados'); await alvos(page, 'dados');
+    // com conta: o mesmo curto a vista, e o texto da conta inteiro dentro
+    await s.ctx.close();
+    const c = await cena(); await comConta(c); await naSacola(c);
+    await ve(c.page, 'seu nome e WhatsApp vão só para a Joana, para cuidar do pedido.');
+    assert.equal(await c.page.getByText('A conta é apagada depois de 1 ano sem uso.').isVisible(), false);
+    await c.page.getByText('Ler sobre privacidade').click();
+    for (const t of ['a Joana vê os seus pedidos', 'A conta é apagada depois de 1 ano sem uso.', 'Os pedidos saem em até 90 dias']) await ve(c.page, t);
+    await c.ctx.close();
+  });
+
+  teste('1.18 rodape dos dados cabe em tela pequena, letra grande e teclado aberto', async () => {
+    for (const [largura, altura, letra, n] of [[390, 780, 0, '390'], [320, 640, 0, '320'], [320, 700, 30, 'grande'], [390, 300, 0, '390-teclado'], [320, 300, 0, '320-teclado'], [320, 300, 30, 'grande-teclado']]) {
+      const s = await cena({ largura, altura, letra }), { page } = s;
+      await tresPecas(s);
+      await page.getByRole('radio', { name: /Quero receber/ }).check();
+      await s.foto(`118-rodape-${n}`);
+      const m = await page.locator('#pe').evaluate((e) => ({ alto: e.getBoundingClientRect().height, rola: e.scrollHeight - e.clientHeight, resumo: e.querySelector('.resumo').getBoundingClientRect(), bt: e.querySelector('.bt').getBoundingClientRect(), pe: e.getBoundingClientRect() }));
+      assert.ok(m.alto <= altura * 0.45 + 1, `${n}: rodape com ${m.alto} de ${altura}`);
+      assert.ok(m.resumo.top >= m.pe.top && m.resumo.bottom <= altura + 1, `${n}: total fora da tela`);
+      assert.ok(m.rola <= 1 && m.bt.bottom <= altura + 1, `${n}: botao cortado, sobra ${m.rola}`);
+      await semSobra(page, `rodape ${n}`); await alvos(page, `rodape ${n}`);
+      await s.ctx.close();
+    }
+  });
+
+  const ROTA_PEDIR = `POST /v1/lojas/${SLUG}/pedidos`;
+  const responde = (status, erro) => async (c, rota) => { if (c !== ROTA_PEDIR) return false; await rota.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ erro }) }); return true; };
+  const semRede = async (c, rota) => { if (c !== ROTA_PEDIR) return false; await rota.abort('internetdisconnected'); return true; };
+  const chaves = (s) => { const l = []; s.page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/pedidos')) l.push(r.postDataJSON().chave); }); return l; };
+  const meuZap = (page) => page.getByRole('link', { name: 'Mandar meu pedido pelo WhatsApp' });
+  const tentar = async (s, quebra) => {
+    const antes = s.chamadas.filter((c) => c === ROTA_PEDIR).length;
+    s.intercepta = quebra;
+    await enviar(s.page).click();
+    await ate(async () => s.chamadas.filter((c) => c === ROTA_PEDIR).length > antes, 'envio');
+    await s.page.locator('#pe [data-a=enviar]:not([aria-disabled])').or(s.page.locator('.feito')).first().waitFor();
+  };
+  const textoZap = async (alvo) => { const u = new URL(await alvo.getAttribute('href', { timeout: 2000 })); assert.equal(u.origin + u.pathname, 'https://wa.me/5511900001234'); return u.searchParams.get('text'); };
+
+  teste('1.18 envio falhou: na segunda o pedido vai pelo WhatsApp, e reenviar nao duplica', async () => {
+    const s = await cena(), { page } = s, usadas = chaves(s);
+    await tresPecas(s);
+    await preencher(page, 'Ana');
+    // o pedido grava, a resposta se perde
+    await tentar(s, async (c, rota, passar) => { if (c !== ROTA_PEDIR) return false; await passar(); await rota.abort('internetdisconnected'); return true; });
+    await ve(page, 'Sem internet.');
+    assert.equal(await meuZap(page).count(), 0, 'na primeira, como antes');
+    await tentar(s, responde(500, 'servidor'));
+    assert.equal(await textoZap(meuZap(page)), 'Oi! Tentei pedir pela loja e deu erro. Meu pedido: 2x Creme para mãos, 1x Colar coração, total R$ 141,70, vou retirar. Meu nome é Ana. Se ele já chegou aí pela loja, vale o de lá.'.replace('R$ ', 'R$\u00a0'));
+    await semSobra(page, 'falha'); await alvos(page, 'falha');
+    await s.foto('118-falha-zap');
+    await page.locator('#falha', { hasText: 'Ou mande seu pedido pelo WhatsApp, no botão abaixo.' }).waitFor();
+    // mudou algo sem reenviar: a mensagem vai com o que esta na tela
+    await page.getByLabel('Seu nome').fill('Beatriz'); await page.getByRole('radio', { name: /Quero receber/ }).check(); await page.locator('#obs').fill('Rua Nova, 10');
+    assert.match(await textoZap(meuZap(page)), /total das peças R\$\s141,70, quero receber\. Meu nome é Beatriz\. Recado: Rua Nova, 10\./);
+    await page.getByLabel('Seu nome').fill('Ana'); await page.getByRole('radio', { name: /Vou retirar/ }).check(); await page.locator('#obs').fill('');
+    // outro erro zera a conta
+    await tentar(s, responde(400, 'dados'));
+    await tentar(s, semRede);
+    assert.equal(await meuZap(page).count(), 0);
+    // sair da tela e voltar nao zera: as falhas continuam seguidas
+    await s.page.evaluate(() => { location.hash = 'sacola'; }); await ve(page, 'Sua sacola');
+    await link(page, 'Continuar').click();
+    await tentar(s, semRede);
+    await meuZap(page).waitFor();
+    assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).sacola.length, `loja:${SLUG}`), 2, 'a sacola continua');
+    await tentar(s, null);
+    await ve(page, 'Pedido enviado');
+    assert.equal((await s.pedidos()).length, 1);
+    assert.equal(new Set(usadas).size, 1, 'sempre a mesma chave');
+    // deu certo: a contagem recomeca
+    await s.abrir(); await bt(page, 'Pôr na sacola: Colar coração').click(); await s.abrir('dados');
+    await tentar(s, semRede);
+    assert.equal(await meuZap(page).count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('1.18 envio falhou: erro que a loja nao conhece tambem conta, e a privacidade aberta continua aberta', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s); await preencher(page);
+    await tentar(s, responde(413, 'grande')); await tentar(s, responde(413, 'grande'));
+    await meuZap(page).waitFor();
+    await page.getByText('Ler sobre privacidade').focus(); await page.keyboard.press('Enter');
+    await page.evaluate(() => dispatchEvent(new Event('online'))); await page.waitForTimeout(400);
+    // redesenho de verdade: a segunda falha troca a caixa
+    assert.deepEqual(await page.evaluate(() => [document.querySelector('details.ler').open, document.activeElement.tagName]), [true, 'SUMMARY']);
+    await s.ctx.close();
+  });
+
+  teste('1.18 envio falhou: deu certo zera a contagem na mesma visita', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s); await preencher(page);
+    await tentar(s, semRede); await tentar(s, null); await ve(page, 'Pedido enviado');
+    await link(page, 'Voltar para a loja').click();
+    await bt(page, 'Pôr na sacola: Creme para mãos').click();
+    await page.evaluate(() => { location.hash = 'dados'; }); await ve(page, 'Para quem é o pedido?');
+    await page.getByRole('radio', { name: /Vou retirar/ }).check();
+    await tentar(s, semRede);
+    await ve(page, 'Sem internet.');
+    assert.equal(await meuZap(page).count(), 0);
+    await s.ctx.close();
+  });
+
+  teste('1.18 envio falhou: muitos, recado e nome estranhos no link, sacola grande e loja sem WhatsApp', async () => {
+    const s = await cena(), { page } = s;
+    await naSacola(s);
+    await preencher(page, 'Ana & João #1 😀');
+    await page.getByRole('radio', { name: /Quero receber/ }).check();
+    await page.getByLabel(/Quer dizer alguma coisa/).fill('É presente & é #2 🎁\nação');
+    await tentar(s, responde(429, 'muitos'));
+    assert.equal(await textoZap(link(page, 'Falar com a Joana')), 'Oi! Tentei pedir pela loja e deu erro. Meu pedido: 1x Colar coração, total das peças R$\u00a089,90, quero receber. Meu nome é Ana & João #1 😀. Recado: É presente & é #2 🎁 ação. Se ele já chegou aí pela loja, vale o de lá.');
+    // emoji cortado ao meio nao derruba a tela
+    await page.getByLabel(/Quer dizer alguma coisa/).fill('oi \ud83c');
+    await tentar(s, responde(429, 'muitos'));
+    assert.match(await textoZap(link(page, 'Falar com a Joana')), /Recado: oi/);
+
+    // sacola grande e recado enorme: o link continua curto e o total e o do pedido todo
+    const itens = Array.from({ length: 40 }, (_, i) => P('g' + i, `Perfume Coleção Especial número ${i} com um nome bem comprido 100ml`, 'Perfumes', 'perfume', 1000));
+    await s.publicar({ itens, livre: Object.fromEntries(itens.map((i) => [i.id, 20])) });
+    await page.evaluate(([k, sacola]) => { const g = JSON.parse(localStorage.getItem(k)); g.sacola = sacola; g.dados.obs = '🎁'.repeat(150); localStorage.setItem(k, JSON.stringify(g)); }, [`loja:${SLUG}`, itens.map((i) => ({ t: 'p', id: i.id, qtd: 20, preco: 1000, nome: i.nome }))]);
+    await s.abrir('dados');
+    await tentar(s, responde(429, 'muitos'));
+    const alvo = link(page, 'Falar com a Joana'), grande = await textoZap(alvo);
+    assert.ok((await alvo.getAttribute('href')).length <= 2000, `link com ${(await alvo.getAttribute('href')).length}`);
+    assert.match(grande, /Meu pedido: 20x Perfume.*e mais \d+ peças, total das peças R\$\s8\.000,00.*Meu nome é Ana.*Recado: 🎁+\.\.\..*vale o de lá\.$/u);
+    const ditas = [...grande.matchAll(/20x Perfume/g)].length * 20 + +/e mais (\d+) peças/.exec(grande)[1];
+    assert.equal(ditas, 800);
+
+    // sem WhatsApp na loja, sem botao
+    await s.publicar({ whatsapp: '' });
+    await s.abrir(); await s.abrir('dados'); await s.page.evaluate((k) => { const g = JSON.parse(localStorage.getItem(k)); g.sacola = []; localStorage.setItem(k, JSON.stringify(g)); }, `loja:${SLUG}`);
+    await naSacola(s);
+    await tentar(s, semRede); await tentar(s, semRede); await ve(page, 'Sem internet.');
+    assert.equal(await page.locator('#tela a[href*="wa.me"]').count(), 0);
+    await tentar(s, responde(429, 'muitos')); await ve(page, 'Não deu para receber seu pedido agora.');
+    assert.equal(await page.locator('#tela a[href*="wa.me"]').count(), 0);
     await s.ctx.close();
   });
 

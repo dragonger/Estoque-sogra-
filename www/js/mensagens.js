@@ -1,7 +1,7 @@
 // Textos de WhatsApp dos pedidos. Sem tela e sem banco: tudo aqui e testado em testes/mensagens.test.js.
 // O aplicativo so abre a conversa com o texto; quem manda e ela.
 import { primeiroNome } from './clientes.js';
-import { dinheiro } from './nucleo.js';
+import { dinheiro, linhasOperacao, totalOperacao } from './nucleo.js';
 import { dataDoDia, diaDe, passouDoPrazo, reservaVencida, totalPedido } from './pedidos.js';
 
 const CURTA = 3; // ate aqui a lista cabe numa frase
@@ -9,6 +9,19 @@ const peca = (q, i) => `${q} ${i.nome}`;
 const frase = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0]);
 const lista = (titulo, l) => (l.length ? [titulo, ...l.map((x) => `- ${x}`)].join('\n') : '');
 const juntar = (partes) => partes.filter(Boolean).join('\n\n');
+
+/** Resumo de uma venda para a cliente. deve: so o que ficou desta compra. Divida antiga, custo e lucro nunca entram. */
+export function textoResumo(op, deve = 0) {
+  const linhas = linhasOperacao(op), total = totalOperacao(op), semPreco = linhas.some((l) => l.valor == null);
+  const item = (l) => `${l.qtd} ${l.itens && !/^kit\b/i.test(l.nome) ? 'Kit ' : ''}${l.nome}${l.valor == null ? '' : l.valor ? `: ${dinheiro(l.valor * l.qtd)}` : ': brinde'}`;
+  const para = op.combinado ? `, para ${dataDoDia(op.combinado).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : '';
+  return juntar([
+    `Oi, ${primeiroNome(op.clienteNome)}!`,
+    lista('Sua compra:', linhas.map(item)),
+    [total && `Total: ${dinheiro(total)}${semPreco ? ', fora o que está sem preço' : ''}.`, deve > 0 && `Ficou para pagar: ${dinheiro(deve)}${para}.`].filter(Boolean).join('\n'),
+    'Obrigada!',
+  ]);
+}
 
 /** So quem nao pagou nada pela loja: com dinheiro no meio, ela combina a entrega. */
 export const perguntaSeQuer = (p, pagamento = null, agora = new Date()) => reservaVencida(p, agora) && !pagamento;

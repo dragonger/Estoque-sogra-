@@ -311,3 +311,16 @@ test('+55 com zero antes do DDD', () => {
   }
   assert.equal(P.telefoneInteiro('55 98765-4321'), '55987654321');
 });
+
+// 1.18: "Falta avisar"
+test('falta avisar: so pedido da loja reservado agora; avisar nao muda a revisao e entregar tira', () => {
+  const c = cena([prod('a', 5)]);
+  const daqui = P.aprovar(c.pedir([{ produtoId: 'a', qtd: 1 }]), c, undefined, HOJE);
+  assert(!('avisar' in daqui));
+  const novo = c.pedir([{ produtoId: 'a', qtd: 1 }]), p = P.aprovar({ ...novo, loja: { id: 'x', numero: 1, itens: 1 } }, c, undefined, HOJE);
+  assert.equal(p.avisar, true);
+  const a = P.avisou(p);
+  assert.deepEqual([a.avisar, a.rev], [false, p.rev]);
+  assert.equal(P.entregar(p, { id: null, nome: 'Ana' }, c.produtoPorId, HOJE).pedido.avisar, false);
+  assert(P.pedidosValidos([p, a]));
+});

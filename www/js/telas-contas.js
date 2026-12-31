@@ -173,10 +173,12 @@ export function ligarContas(d) {
   }
 
   // ---------- venda feita, ver a movimentacao, desfazer, apagar ----------
+  const saldoDe = (o) => { const c = cliente(o.clienteId); return c ? conta(c).saldo : o.naConta; };
+  const resto = (o) => C.restoDaCompra(o.naConta, saldoDe(o));
   function frasefeito(o) {
     if (!(o.naConta > 0)) return '';
-    const c = cliente(o.clienteId), saldo = c ? conta(c).saldo : o.naConta;
-    if (saldo < o.naConta) return h`<p class="forte">${saldo > 0 ? `Com o crédito que tinha, ${nomeDe(c)} ficou devendo ${reais(saldo)}${o.combinado ? `, para ${diaMes(o.combinado)}` : ''}.` : `O valor saiu do crédito da ${nomeDe(c)}.`}</p>`;
+    const c = cliente(o.clienteId), saldo = saldoDe(o);
+    if (saldo < o.naConta) return h`<p class="forte">${resto(o) ? `Com o crédito que tinha, ${nomeDe(c)} ficou devendo ${reais(resto(o))}${o.combinado ? `, para ${diaMes(o.combinado)}` : ''}.` : `O valor saiu do crédito da ${nomeDe(c)}.`}</p>`;
     return h`<p class="forte">${reais(o.naConta)} ficaram na conta da ${primeiroNome(o.clienteNome)}${o.combinado ? `, para ${diaMes(o.combinado)}` : ''}.</p>`;
   }
   const noDetalhe = (o) => (o.naConta > 0 ? h`<p class="forte depois">Ficou para pagar depois: ${reais(o.naConta)}</p>` : o.naConta < 0 ? h`<p class="forte depois">Descontado da conta: ${reais(-o.naConta)}</p>` : '');
@@ -347,7 +349,7 @@ export function ligarContas(d) {
   }
 
   return {
-    antesDeGravar, naEntrega, salvouFiado, frasefeito, noDetalhe, textoDesfazer, aoDesfazer, naoApaga, deve, ficha,
+    antesDeGravar, naEntrega, salvouFiado, frasefeito, resto, noDetalhe, textoDesfazer, aoDesfazer, naoApaga, deve, ficha,
     naListaDeClientes, faixaClientes, faixaVender, emAvisos, temParaCobrar: () => paraCobrar().length, noResultado, iniciar,
   };
 }

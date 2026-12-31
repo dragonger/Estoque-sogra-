@@ -125,6 +125,9 @@ export function desfazerPagamento(cliente, id, operacoes) {
 export const aoDesfazer = (operacao, cliente, operacoes) => (cliente && inteiro(operacao.naConta)
   ? comConta(cliente, { combinado: voltarDia(cliente, operacoes.filter((o) => o.id !== operacao.id), operacao.combinado, operacao.combinadoAntes) }) : null);
 
+/** O que ela ficou devendo desta compra: o credito que tinha abate. saldo: o da conta, com a compra. */
+export const restoDaCompra = (naConta, saldo) => Math.max(0, Math.min(naConta || 0, saldo));
+
 // ---- lembretes ----
 export const HORA_AVISO = 9;
 const listaE = (l) => l.join(', ').replace(/, ([^,]*)$/, ' e $1');
